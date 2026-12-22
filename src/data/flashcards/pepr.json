@@ -1,0 +1,228 @@
+{
+  "title": "Pepr",
+  "cards": [
+    {
+      "name": "Admission webhook",
+      "group": "core concepts",
+      "answer": "An HTTPS service the API server calls on every matching write.",
+      "note": "An admission webhook returns a Mutate patch or a Validate verdict at /mutate or /validate on port 3000. Pepr generates the whole supporting service, so you never write a TLS server or parse the request by hand."
+    },
+    {
+      "name": "Mutate action",
+      "group": "core concepts",
+      "answer": "Edits the object before the API server stores it, such as adding a missing label.",
+      "note": "Kubernetes runs all mutating webhooks before any validating webhook, with no guaranteed order among webhooks of the same type. Another webhook can still change the same object afterward, so Validate must always check the final state."
+    },
+    {
+      "name": "Validate action",
+      "group": "core concepts",
+      "answer": "Allows or denies the write, with a reason the person sees.",
+      "note": "Validate runs only after every Mutate callback has already finished changing the object, so it sees the object's final shape via request.Raw. A Deny from any matching Validate blocks the whole write, no matter what any other check decided."
+    },
+    {
+      "name": "Binding",
+      "group": "core concepts",
+      "answer": "One rule naming which object, which event and which action runs.",
+      "note": "A chain such as When(a.Secret).IsCreated().Validate(...) narrows exactly which objects and events trigger the callback behind it. The build generates the webhook rules straight from that chain, so the registered rule and the running code can never drift apart."
+    },
+    {
+      "name": "Capability",
+      "group": "core concepts",
+      "answer": "A named group of related rules, such as a labeling policy.",
+      "note": "A new Capability(...) call can limit all of its bindings to a list of namespaces rather than the whole cluster. Each one also owns a small shared key-value Store that every replica of the module can read and write."
+    },
+    {
+      "name": "Module",
+      "group": "core concepts",
+      "answer": "The deployable unit that bundles a project's whole set of capabilities.",
+      "note": "Its pepr.ts entry point constructs a PeprModule with a list of capabilities, and package.json holds the module's pepr configuration block. Building it packages the generated webhooks, certificates and permissions into a plain manifest, a Helm chart and a Zarf archive."
+    },
+    {
+      "name": "Watch",
+      "group": "core concepts",
+      "answer": "Runs after the API server stores an object, once for each matching event.",
+      "note": "The same object can trigger it more than once for ADDED, MODIFIED or DELETED events, and two events for one object can run at the same time. A Watch callback must be idempotent, so running it twice must leave the exact same result as running it once."
+    },
+    {
+      "name": "Reconcile",
+      "group": "core concepts",
+      "answer": "A watch whose events pass through a queue in strict order.",
+      "note": "Reconcile fits a read-modify-write handler that needs events one at a time, unlike Watch. Like Watch it runs after the API server stores the write, so a slow or failing Reconcile never blocks anyone's write."
+    },
+    {
+      "name": "npx pepr init",
+      "group": "build and deploy",
+      "answer": "Scaffolds a new module folder with a sample capability and settings.",
+      "note": "It asks for a name, a description, a unique ID and the failure behavior, then writes pepr.ts and package.json. Pin the version, as in npx pepr@2.0.9 init, because outside a module folder npx fetches the latest Pepr."
+    },
+    {
+      "name": "npx pepr dev",
+      "group": "build and deploy",
+      "answer": "Runs both roles on your machine against a lab cluster and reloads on save.",
+      "note": "It registers a webhook that points back at your machine with a 30-second timeout, so you can pause in a debugger. When the session ends it removes the webhooks and Store objects it created."
+    },
+    {
+      "name": "npx pepr build",
+      "group": "build and deploy",
+      "answer": "Bundles the code and writes the webhooks, RBAC, manifest, chart and Zarf package.",
+      "note": "Because the webhook rules come from your bindings, read the generated webhook configuration before you apply it. That is the last chance to catch a wrong failure policy or timeout before real traffic hits it."
+    },
+    {
+      "name": "npx pepr monitor",
+      "group": "build and deploy",
+      "answer": "Streams each live allow, deny or change decision from the admission pods.",
+      "note": "It reads the admission pods' logs, so it shows what the logs record, not an independent audit trail. Add a module's ID, as in npx pepr monitor owner-policy, to see only that module."
+    },
+    {
+      "name": "rbacMode",
+      "group": "build and deploy",
+      "answer": "Chooses between cluster-admin for demos and permissions generated from the bindings.",
+      "note": "The default, admin, binds the service account to cluster-admin. With scoped, a callback that reads or writes objects other than the one it received needs its own rule under pepr.rbac."
+    },
+    {
+      "name": "Failure policy",
+      "group": "failure policy and timeout",
+      "answer": "The cluster setting deciding what happens when a webhook cannot answer.",
+      "note": "Pepr sets it from onError: reject, audit or ignore, which maps to failurePolicy: Fail or Ignore on the webhook; it governs only the call failing or timing out, never a Deny a Validate returned. A Deny always blocks the write no matter what onError says."
+    },
+    {
+      "name": "Fail closed",
+      "group": "failure policy and timeout",
+      "answer": "Rejects the write outright when the webhook cannot be reached.",
+      "note": "onError: reject sets failurePolicy: Fail, so a broken webhook blocks every write it was meant to cover rather than admitting anything silently. Use reject for any security control, since audit or ignore lets a down webhook admit writes with no enforcement."
+    },
+    {
+      "name": "Fail open",
+      "group": "failure policy and timeout",
+      "answer": "Admits the write without the intended checks when a webhook fails.",
+      "note": "onError: ignore or audit admits the write when the webhook call never reaches it, and Pepr logs nothing since the call itself failed. Watch apiserver_admission_webhook_fail_open_count instead, and reserve ignore for convenience mutations such as adding a label."
+    },
+    {
+      "name": "webhookTimeout",
+      "group": "failure policy and timeout",
+      "answer": "How many seconds the API server waits for a webhook's answer.",
+      "note": "webhookTimeout, from 1 to 30 seconds and 10 by default, is how long a fail-closed module makes every matching write wait before it gives up. Keep Mutate and Validate callbacks fast, and move slow external calls onto the separate Watch path instead."
+    },
+    {
+      "name": "writes fail with failed calling webhook",
+      "group": "failure modes",
+      "answer": "A fail-closed webhook got no answer: pods down, action too slow, or certificate expired.",
+      "note": "The webhook covers every namespace except the ignored ones, so this can block writes across the cluster. Deleting the webhook configurations is the emergency stop, and it removes enforcement until you redeploy."
+    },
+    {
+      "name": "policy stopped enforcing silently",
+      "group": "failure modes",
+      "answer": "The API server could not reach a fail-open webhook, so it admitted writes unchecked.",
+      "note": "The API server admits the write when the call fails, and Pepr logs nothing because the call never reached it. Watch apiserver_admission_webhook_fail_open_count and a scheduled known-bad dry run to catch it early."
+    },
+    {
+      "name": "two mutations change the same field",
+      "group": "failure modes",
+      "answer": "Mutations run in binding order and the last writer wins without warning.",
+      "note": "Across modules, Kubernetes promises no webhook order at all. Give each field one owner, merge competing bindings, and add a Validate that checks the final value."
+    },
+    {
+      "name": "callbacks fail with forbidden",
+      "group": "failure modes",
+      "answer": "Scoped RBAC lacks the verb; add the rule under pepr.rbac and rebuild.",
+      "note": "The module runs with rbacMode: scoped, and a callback reaching for an object outside its bindings gets an HTTP 403 Forbidden error naming the verb, resource and namespace. Adding the missing rule under pepr.rbac in package.json and rebuilding closes that gap for good."
+    },
+    {
+      "name": "writes fail everywhere after about a year",
+      "group": "failure modes",
+      "answer": "The one-year serving certificate expired, and only a rebuild and redeploy renews it.",
+      "note": "The API server's TLS handshake with the webhook now fails before any Mutate or Validate action runs. Nothing in the cluster renews the certificate, so plan the rebuild and redeploy before the year is up."
+    },
+    {
+      "name": "npx pepr deploy",
+      "group": "build and deploy",
+      "answer": "Builds and applies in one step, meant for CI and development, not production.",
+      "note": "It rebuilds from package.json with default build options, so a flag such as --rbac-mode on an earlier build does not carry over. Keep rbacMode in package.json so every path builds the same module.",
+      "level": "advanced"
+    },
+    {
+      "name": "audit versus ignore",
+      "group": "failure policy and timeout",
+      "answer": "Both fail open; audit also annotates an object that a failing mutation skipped.",
+      "note": "Both map to failurePolicy: Ignore, so neither blocks a write when the webhook is down. Audit leaves an annotation and a log entry when a mutation throws, which tells you after the fact what went unmutated.",
+      "level": "advanced"
+    },
+    {
+      "name": "alwaysIgnore",
+      "group": "failure policy and timeout",
+      "answer": "A list of namespaces for which the API server never calls the generated webhook.",
+      "note": "Listing a namespace the module never needs under alwaysIgnore shrinks how many namespaces an outage of its webhook can affect, beyond the always-excluded kube-system and pepr-system. A capability's own namespaces list works differently, since the API server has already called the webhook before Pepr checks that narrower list.",
+      "level": "advanced"
+    },
+    {
+      "name": "a policy never fires",
+      "group": "failure modes",
+      "answer": "A filter, namespace list or missing registration stops the binding from matching.",
+      "note": "Run with LOG_LEVEL=debug and read the skip reason, or watch requests arrive under npx pepr dev. If no webhook rule exists for the kind and operation, the build never saw the binding.",
+      "level": "advanced"
+    },
+    {
+      "name": "denial reads action failed with error {}",
+      "group": "failure modes",
+      "answer": "A validate callback threw, so it failed closed and lost its message.",
+      "note": "The denial is correct, and the admission log holds the real error. Catch errors inside the callback and return request.Deny with a clear message so users see why.",
+      "level": "advanced"
+    },
+    {
+      "name": "Finalize",
+      "group": "watch path concepts",
+      "answer": "Cleanup code that runs only once an object is deleted.",
+      "note": "Pepr adds the pepr.dev/finalizer to the object during admission, and only once your cleanup succeeds does Pepr remove it so deletion completes. Reach for it when an operator created something outside the cluster that Kubernetes garbage collection alone cannot remove.",
+      "level": "advanced"
+    },
+    {
+      "name": "Relist",
+      "group": "watch path concepts",
+      "answer": "A full re-read of every matching object after a dropped connection.",
+      "note": "Relist exists so the watcher eventually notices a missed event even though its long-lived connection to the API server dropped, running every PEPR_RELIST_INTERVAL_SECONDS. It does not rerun your logic on a timer; use OnSchedule instead when the operator must reapply desired state with nothing changed.",
+      "level": "advanced"
+    },
+    {
+      "name": "Store",
+      "group": "watch path concepts",
+      "answer": "A small shared key-value state object every replica of a module reads.",
+      "note": "Writes go through a PeprStore custom resource in pepr-system, batched and patched every 4 seconds, with whichever write happened last in that window winning. The Store stays eventually consistent rather than transactional, so treat it as a place for small values, never as a real database.",
+      "level": "advanced"
+    },
+    {
+      "name": "PEPR_WATCH_MODE",
+      "group": "watch path concepts",
+      "answer": "The build-time variable telling one running pod which of two roles to play.",
+      "note": "PEPR_WATCH_MODE, set at build time, tells each pod whether it runs as the admission Deployment or the watcher Deployment, though both ship inside the exact same container image. The admission role answers synchronous webhook calls directly, while the watcher role reacts later to events after objects are already stored.",
+      "level": "advanced"
+    },
+    {
+      "name": "Admission server",
+      "group": "admission internals",
+      "answer": "The web server inside a module's pod that answers each webhook call.",
+      "note": "The admission server checks the webhook path token embedded in the call's URL path before it runs any action, and it rejects a wrong token outright. That check confirms the caller read the webhook configuration's path and caBundle, rather than guessing at its address.",
+      "level": "advanced"
+    },
+    {
+      "name": "Serving certificate",
+      "group": "admission internals",
+      "answer": "The TLS certificate a build generates, valid for exactly one year.",
+      "note": "pepr build signs it with a self-signed CA that it embeds in the webhook configuration, and nothing in the cluster rotates it. A restart rereads the mounted Secret but does not renew the certificate.",
+      "level": "advanced"
+    },
+    {
+      "name": "Module code secret",
+      "group": "admission internals",
+      "answer": "The compressed bundle of a module's own code, stored inside the cluster.",
+      "note": "Kubernetes caps a Secret at 1 MiB, so pepr build fails outright with Module secret for pepr-<uuid> is over the 1MB limit once the gzipped code grows past that. Importing only what the module uses, rather than a whole large library, usually keeps a build under that cap.",
+      "level": "advanced"
+    },
+    {
+      "name": "Matching engine",
+      "group": "admission internals",
+      "answer": "The chain of small checks deciding whether a binding fires for a request.",
+      "note": "It tests the event, name, kind, namespace, labels and other filters in order, and the first failing test skips that binding with a reason such as Binding defines name x but Object carries y. Debug logging prints that reason.",
+      "level": "advanced"
+    }
+  ]
+}

@@ -1,0 +1,682 @@
+{
+  "order": [
+    {
+      "title": "Enroll a Laptop and Prove Each Layer",
+      "steps": [
+        "Run sudo netbird up with your management URL",
+        "Complete the sign-in in the browser",
+        "Check that netbird status shows Management and Signal Connected and a NetBird IP",
+        "Run nc -vz against the allowed port on the remote peer's overlay address",
+        "Run the application's own health check"
+      ],
+      "why": "Each step needs the one before it: no sign-in means no mesh address, and no tunnel means nothing to test with nc. A login proves enrollment, a connected status proves the tunnel, a TCP connection proves policy and a listener, and only the application's answer proves the service."
+    },
+    {
+      "title": "Find Why an App Does Not Answer Over the Mesh",
+      "steps": [
+        "Run netbird status and confirm the peer shows connected",
+        "On the destination, confirm a service listens on the port with ss -ltn",
+        "From the source, test the port with nc -vz on the peer's mesh address",
+        "Check that a policy lets the source group reach that port",
+        "Check the application's own login or authorization"
+      ],
+      "why": "Each check rules out one layer, cheapest first: the tunnel, then a listener, then the path through policy, then the application itself. A connected peer proves only the tunnel, and if nothing listens on the port, no policy change can make the test pass."
+    },
+    {
+      "title": "Two NetBird Peers Finding Each Other",
+      "steps": [
+        "Each peer dials out to management and gets its address, keys and allowed partners",
+        "Each peer gathers its possible addresses, including its public one",
+        "The peers swap those addresses through Signal",
+        "The peers try a direct path between the addresses",
+        "If no direct path works, both peers dial the relay instead"
+      ],
+      "why": "A peer reaches out only to partners management says it may reach, and it cannot offer addresses it has not gathered yet. Signal passes the addresses so both sides can try a direct path, and the relay is the fallback used only after every direct attempt fails."
+    },
+    {
+      "title": "Validate an Access Policy Before You Remove the Default",
+      "steps": [
+        "Add the narrow policy and confirm group membership",
+        "Confirm the intended source reaches the allowed port",
+        "Remove the Default policy in the test account",
+        "Repeat the allowed connection",
+        "Test a port the policy does not allow, and a source outside the allowed group",
+        "Record both outcomes and the policy change"
+      ],
+      "why": "The narrow policy must work while the Default policy still exists, or you cannot tell a policy mistake from a lockout. Repeating the allowed connection after the removal proves the narrow policy carries it alone, and only then does a denial test mean anything."
+    },
+    {
+      "title": "Back Up the Self-Hosted Plane and Prove It",
+      "steps": [
+        "Stop the services so nothing writes to the database",
+        "Copy the configuration files and the netbird_data volume into a private backup directory",
+        "Start the services again",
+        "Restore the backup on an isolated test server with disposable clients",
+        "Check that login, peers, groups, policies and DNS settings came back"
+      ],
+      "why": "A copy taken while the server writes can be inconsistent, so the stop comes first and the start follows the copy at once to keep the outage short. A backup counts as usable only after a restore brings back the accounts, peers and policies, and that test runs away from production peers.",
+      "level": "advanced"
+    },
+    {
+      "title": "Restore the Self-Hosted Plane on a New Server",
+      "steps": [
+        "Copy docker-compose.yml, config.yaml and dashboard.env into a new install directory",
+        "Create the netbird-server container without starting it",
+        "Copy the backed up data into the new, empty volume",
+        "Start everything with docker compose up -d",
+        "Confirm existing clients reconnect without enrolling again"
+      ],
+      "why": "Compose needs its files before it can create anything, and secrets from a secret store must be in place before the create, because a container's environment is fixed then. The empty volume gets its data before the server starts reading it, and clients reconnect only once the same domain points at the restored server.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "NetBird Commands Fail With a Permission Error",
+      "stages": [
+        {
+          "evidence": "This server was connected with sudo netbird up. Later, as\nyour own user:\n$ netbird status --detail\nError: failed to connect to daemon: permission denied",
+          "ask": "What do you try first?",
+          "options": [
+            [
+              "Run that same status command again with sudo",
+              true,
+              "Root started this connection, and since v0.83.0 the daemon accepts commands for a profile only from its owner or root. Detailed status needs one of those, so sudo answers it without changing anything."
+            ],
+            [
+              "Restart the netbird service with sudo",
+              false,
+              "A restart keeps the same profile and the same ownership rules, so the next command is refused the same way, and the tunnel drops while it restarts."
+            ],
+            [
+              "Delete the profile and enroll it again",
+              false,
+              "Deleting a profile throws away its saved configuration and machine key. A permission error is about who asks, not about a broken profile."
+            ],
+            [
+              "Disconnect first with sudo netbird down",
+              false,
+              "Disconnecting does not tell you why the command was refused, and it drops a working tunnel to find out."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo netbird profile list --show-owner\ndefault    owner: none\nThe user ops should run netbird commands without sudo.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Claim the default profile for the user ops",
+              true,
+              "sudo netbird profile claim default --owner ops makes ops the owner, and the daemon then accepts that user's commands for the profile without deleting anything."
+            ],
+            [
+              "Give ops full sudo rights on this server",
+              false,
+              "That works, but it hands ops root for everything on the machine when only the NetBird profile needed a new owner."
+            ],
+            [
+              "Add a second profile named after ops",
+              false,
+              "A new profile is a separate saved connection for another account. It does not change who owns the profile that is connected now."
+            ],
+            [
+              "Point ops at the daemon through a TCP socket",
+              false,
+              "The daemon refuses every request on a TCP socket since v0.83.0, so --daemon-addr tcp:// makes the failure worse."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Forbidden Connection Still Works",
+      "stages": [
+        {
+          "evidence": "The operators policy allows reaching web-servers only on TCP\n443. A host in team-a, which is not in operators, still\nreaches web-servers on TCP 8080.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "List every policy covering these two peers",
+              true,
+              "Policies add to each other instead of canceling, so a second policy can be allowing the traffic the first one did not intend."
+            ],
+            [
+              "Check the host firewall rules on web-servers",
+              false,
+              "Change the host firewall only after you rule out a NetBird policy. Checking it first skips the layer most likely at fault."
+            ],
+            [
+              "Re-enroll the team-a host with a new key",
+              false,
+              "A new key does not change which groups the host is in or which policies cover them, so the same traffic is still allowed afterwards."
+            ],
+            [
+              "Restart the NetBird daemon on the team-a host",
+              false,
+              "A restart does not remove a policy that allows traffic. The daemon only enforces what management tells it."
+            ]
+          ]
+        },
+        {
+          "evidence": "Policy list shows:\nDefault (All to All, protocol ALL, enabled)\noperators to web-servers (TCP 443)",
+          "ask": "What is the cause?",
+          "options": [
+            [
+              "The Default policy still allows All to All",
+              true,
+              "A new account starts with a Default policy that lets everything reach everything. Adding a narrow policy on top does not cancel it."
+            ],
+            [
+              "The operators policy is misconfigured",
+              false,
+              "The operators policy does exactly what it says, TCP 443 only. The extra access comes from a different policy."
+            ],
+            [
+              "The web-servers group has the wrong label",
+              false,
+              "Group membership is not in question here. A separate, broader policy is the one granting the unwanted access."
+            ],
+            [
+              "Policies apply in their creation order",
+              false,
+              "NetBird does not evaluate policies in an order where an earlier one overrides a later one. They add together."
+            ]
+          ]
+        },
+        {
+          "evidence": "The team is ready to remove the Default policy.",
+          "ask": "What is the fix, and how do you confirm it?",
+          "options": [
+            [
+              "Test the replacements, remove Default, retest",
+              true,
+              "Removing the Default policy can cut off access people still need, so the replacements are tested first. Retesting 8080, where a service listens, proves policy now denies it; a closed port could not tell you that."
+            ],
+            [
+              "Keep Default and add more specific policies",
+              false,
+              "More specific policies stack on top of the Default policy instead of replacing it, so the broad access keeps working either way."
+            ],
+            [
+              "Block team-a with a host firewall rule instead",
+              false,
+              "Change the host firewall only after ruling out policy. The cause here is the Default policy, which a host firewall rule elsewhere does not fix."
+            ],
+            [
+              "Delete the operators policy and start over",
+              false,
+              "That removes the access operators are supposed to have, while the Default policy keeps allowing everyone else anyway."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Name Does Not Resolve",
+      "stages": [
+        {
+          "evidence": "$ resolvectl query app.example.com\napp.example.com: resolution failed",
+          "ask": "What do you check next?",
+          "options": [
+            [
+              "Query 192.0.2.53 directly with dig",
+              true,
+              "dig @192.0.2.53 app.example.com A skips the host's normal path. Comparing it with the failed lookup tells you whether the resolver works or whether the problem is in how the host reaches it."
+            ],
+            [
+              "Add app.example.com to the hosts file",
+              false,
+              "A hosts file entry hides a broken DNS path and pins an address that may change. Find the cause first."
+            ],
+            [
+              "Restart the NetBird client on the laptop",
+              false,
+              "Nothing yet shows the client itself is at fault. Check the resolver directly before restarting anything."
+            ],
+            [
+              "Ask the DNS team to add the record",
+              false,
+              "You have not asked the resolver directly yet, so nothing shows the record is missing rather than unreachable."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ dig @192.0.2.53 app.example.com A\n;; ANSWER SECTION:\napp.example.com.  300  IN  A  192.0.2.20",
+          "ask": "The direct query succeeded. What does that tell you?",
+          "options": [
+            [
+              "The resolver is fine; the host asks elsewhere",
+              true,
+              "A direct success rules out the resolver and the zone. What is left is whether the client sends this query to that resolver at all."
+            ],
+            [
+              "The resolver is unreachable from the laptop",
+              false,
+              "The query reached the resolver and got an answer. Unreachable is the opposite of what happened."
+            ],
+            [
+              "The zone is missing the app.example.com record",
+              false,
+              "The answer section returned the record. The zone holds exactly what was asked for."
+            ],
+            [
+              "The policy to the resolver is missing UDP 53",
+              false,
+              "This query reached the resolver over UDP and got an answer, so UDP 53 is already allowed."
+            ]
+          ]
+        },
+        {
+          "evidence": "The nameserver group for 192.0.2.53 lists the match domain\nexample.org. Its distribution group is operators, and this\nlaptop is in operators.",
+          "ask": "What is the cause?",
+          "options": [
+            [
+              "The match domain list does not cover example.com",
+              true,
+              "A nameserver group with match domains handles only those domains and their subdomains. Add example.com as a match domain and the query goes to the resolver that holds the record."
+            ],
+            [
+              "The laptop is not in the distribution group",
+              false,
+              "The laptop is in operators, the group the nameserver group goes to. The domain list is what leaves this name out."
+            ],
+            [
+              "The resolver at 192.0.2.53 is down now",
+              false,
+              "The direct query a moment ago got an answer from it. The resolver works; the host does not ask it for this name."
+            ],
+            [
+              "The policy to the resolver is missing TCP 53",
+              false,
+              "A small A record fits in a UDP answer, and the direct UDP query already succeeded. TCP 53 matters for large answers, not for this lookup."
+            ]
+          ]
+        },
+        {
+          "evidence": "After the fix, app.example.com resolves. A name with a long\nrecord list still fails:\n$ dig @192.0.2.53 big.example.com A\n;; Truncated, retrying in TCP mode.\n;; connection timed out; no servers could be reached",
+          "ask": "What is the cause?",
+          "options": [
+            [
+              "The policy allows UDP 53 but not TCP 53",
+              true,
+              "DNS falls back to TCP when an answer is too large for UDP. A UDP-only policy passes simple lookups and fails exactly these."
+            ],
+            [
+              "The match domain still leaves out this name",
+              false,
+              "app.example.com now resolves through the same match domain, which covers its subdomains, so the domain list is fine."
+            ],
+            [
+              "The resolver crashed after the first query",
+              false,
+              "The UDP attempt got a truncated answer back, so the resolver is running. Only the TCP retry fails."
+            ],
+            [
+              "The zone is missing the big.example.com record",
+              false,
+              "A truncated reply means the resolver has an answer that is too big for UDP. A missing record returns no answer, not a truncated one."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "A Client Cannot Reach a Server Behind a Routing Peer",
+      "stages": [
+        {
+          "evidence": "The network db-net publishes 192.0.2.10 through routing peer\nrp-01, with masquerading turned off. On rp-01:\n$ nc -vz 192.0.2.10 443\nConnection to 192.0.2.10 443 port [tcp/https] succeeded!\nFrom an authorized laptop the same test times out.",
+          "ask": "The routing peer reaches the server itself. What do you do next?",
+          "options": [
+            [
+              "Capture the flow on rp-01 during a retry",
+              true,
+              "A capture on rp-01 while the laptop retries splits the path in two. Requests arriving with no replies put the fault past the routing peer; no requests at all put it on the client side."
+            ],
+            [
+              "Turn on masquerading and see if it helps",
+              false,
+              "That may hide the fault without telling you where it was, and it changes what the destination logs as the source. Find the broken half first."
+            ],
+            [
+              "Re-enroll the laptop with a fresh setup key",
+              false,
+              "Nothing points at enrollment. The laptop is connected and authorized, and re-enrolling loses its peer record."
+            ],
+            [
+              "Add a second routing peer for this network",
+              false,
+              "A second routing peer is a failover, not a load balancer. It inherits the same return path and fails the same way."
+            ]
+          ]
+        },
+        {
+          "evidence": "rp-01$ sudo tcpdump -ni any host 192.0.2.10 and port 443\nIP 100.64.0.10.51234 > 192.0.2.10.443: Flags [S]\nIP 100.64.0.10.51234 > 192.0.2.10.443: Flags [S]\nIP 100.64.0.10.51234 > 192.0.2.10.443: Flags [S]",
+          "ask": "Requests leave rp-01 with the laptop's overlay address as the source, and nothing comes back. What is the cause?",
+          "options": [
+            [
+              "The access policy denies the laptop's group",
+              false,
+              "A denied request would never reach rp-01 at all. These requests passed policy and left toward the server."
+            ],
+            [
+              "192.0.2.0/24 has no route back to the mesh",
+              true,
+              "With masquerading off, the server answers the laptop's 100.64.0.0/10 address directly. Without a return route through rp-01, its replies go to its default gateway and never arrive."
+            ],
+            [
+              "The laptop has not selected the db-net network",
+              false,
+              "An unselected network sends nothing toward rp-01. The capture shows the laptop's requests arriving."
+            ],
+            [
+              "The tunnel between laptop and rp-01 is relayed",
+              false,
+              "A relayed tunnel still delivers traffic, and these packets arrived. Connection type explains speed, not missing replies."
+            ]
+          ]
+        },
+        {
+          "evidence": "The network team cannot add a route to 100.64.0.0/10 this week.",
+          "ask": "What gets the laptop working now?",
+          "options": [
+            [
+              "Turn masquerading back on for the db-net network",
+              true,
+              "With masquerading, the server sees rp-01's LAN address as the source and replies to it, so no return route is needed. The server logs now show rp-01 instead of each client."
+            ],
+            [
+              "Select db-net with netbird networks select -a",
+              false,
+              "The laptop already sends its requests. Selection was never the problem; the replies are."
+            ],
+            [
+              "Widen the policy to allow ALL protocols",
+              false,
+              "The requests already pass policy. A wider policy only grants more access while the replies still go nowhere."
+            ],
+            [
+              "Run the client on rp-01 with --force-relay",
+              false,
+              "Relay mode changes how peers reach each other, not where the server sends its replies."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "An Enrollment Script That Joins the Wrong Server",
+      "context": "This script enrolls a server into the self-hosted mesh at netbird.example.com. It stops at the enroll step because the setup key is rejected, yet the dashboard shows the key as new and unused.",
+      "lines": [
+        "#!/usr/bin/env bash",
+        "set -euo pipefail",
+        "KEY_FILE=/run/netbird-setup-key",
+        "MGMT_URL=https://netbird.example.com",
+        "sudo apt install -y netbird",
+        "sudo netbird up --setup-key-file \"$KEY_FILE\"",
+        "sudo netbird status",
+        "rm -f \"$KEY_FILE\""
+      ],
+      "bad": 5,
+      "why": "Without --management-url, netbird up enrolls against the hosted service at api.netbird.io, which never issued this key, so it rejects it. The script sets MGMT_URL but never passes it.",
+      "fix": "sudo netbird up --management-url \"$MGMT_URL\" --setup-key-file \"$KEY_FILE\""
+    },
+    {
+      "title": "A Self-Hosted Server That Upgrades Itself Without Warning",
+      "context": "After a routine docker compose pull, the management server came up on a release nobody had planned or backed up for. The dashboard stayed on the version the team tested.",
+      "lines": [
+        "services:",
+        "  dashboard:",
+        "    image: netbirdio/dashboard:v2.35.0",
+        "    restart: unless-stopped",
+        "    env_file: ./dashboard.env",
+        "    ports:",
+        "      - \"127.0.0.1:8080:80\"",
+        "  netbird-server:",
+        "    image: netbirdio/netbird-server:latest",
+        "    restart: unless-stopped",
+        "    command: [\"--config\", \"/etc/netbird/config.yaml\"]",
+        "    volumes:",
+        "      - netbird_data:/var/lib/netbird",
+        "      - ./config.yaml:/etc/netbird/config.yaml:ro"
+      ],
+      "bad": 8,
+      "why": "A latest tag means any later docker compose pull upgrades the server on its own, with no plan or backup. Pin it to the version you tested, the same way the dashboard image already is.",
+      "fix": "    image: netbirdio/netbird-server:0.85.0"
+    },
+    {
+      "title": "Every Peer Pair Falls Back to the Relay",
+      "context": "Every pair of peers shows Connection type Relayed, even two laptops on ordinary home networks. In netbird status --detail, the STUN server, the UDP service that tells each peer its public address, is not Available. The dashboard loads fine over 443.",
+      "lines": [
+        "  netbird-server:",
+        "    image: netbirdio/netbird-server:0.85.0",
+        "    restart: unless-stopped",
+        "    command: [\"--config\", \"/etc/netbird/config.yaml\"]",
+        "    ports:",
+        "      - \"127.0.0.1:8081:80\"",
+        "      - \"3478:3478/tcp\"",
+        "    volumes:",
+        "      - netbird_data:/var/lib/netbird",
+        "      - ./config.yaml:/etc/netbird/config.yaml:ro"
+      ],
+      "bad": 6,
+      "why": "Peers reach STUN over UDP 3478 to learn their public addresses. Published as TCP, nothing answers the UDP probe, so peers gather no public candidates and fall back to the relay, which they reach over TCP 443.",
+      "fix": "      - \"3478:3478/udp\""
+    },
+    {
+      "title": "A Container That Reports Unhealthy While It Answers Fine",
+      "context": "The netbird-server container restarts repeatedly on unhealthy, even though the management API answers fine from the host at 127.0.0.1:8081.",
+      "lines": [
+        "  netbird-server:",
+        "    image: netbirdio/netbird-server:0.85.0",
+        "    command: [\"--config\", \"/etc/netbird/config.yaml\"]",
+        "    ports:",
+        "      - \"127.0.0.1:8081:80\"",
+        "      - \"3478:3478/udp\"",
+        "    volumes:",
+        "      - netbird_data:/var/lib/netbird",
+        "      - ./config.yaml:/etc/netbird/config.yaml:ro",
+        "    healthcheck:",
+        "      test: [\"CMD\", \"bash\", \"-c\", \"exec 3<>/dev/tcp/127.0.0.1/8081\"]",
+        "      interval: 30s",
+        "      timeout: 3s",
+        "      retries: 3"
+      ],
+      "bad": 10,
+      "why": "The healthcheck runs inside the container, where the server listens on its own port 80. Port 8081 is only the host side of the published ports mapping, and nothing inside the container listens there.",
+      "fix": "      test: [\"CMD\", \"bash\", \"-c\", \"exec 3<>/dev/tcp/127.0.0.1/80\"]",
+      "level": "advanced"
+    },
+    {
+      "title": "An API Token That the Server Always Rejects",
+      "context": "Automation keeps its token in a curl config file so it never appears in shell history, but every request to the management API answers 401 Unauthorized.",
+      "lines": [
+        "fail",
+        "silent",
+        "show-error",
+        "max-time = 10",
+        "retry = 2",
+        "header = \"Authorization: Bearer cfb1f9e2d8a34c0eab1f\""
+      ],
+      "bad": 5,
+      "why": "The NetBird API reads a personal access token only from an Authorization: Token header. Sent as Bearer, the same valid token is not accepted, so every request fails with 401.",
+      "fix": "header = \"Authorization: Token cfb1f9e2d8a34c0eab1f\"",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Show the report that says, peer by peer, whether each tunnel is direct or relayed.",
+      "base": [
+        "netbird",
+        "status"
+      ],
+      "flags": [
+        "--detail"
+      ],
+      "extras": [
+        "--ipv4",
+        "--anonymize",
+        "version"
+      ],
+      "why": "--detail adds a block for every peer with its connection type, P2P or Relayed, instead of only the overall summary."
+    },
+    {
+      "prompt": "You are retiring this machine. Remove its peer record from the dashboard, from the machine itself.",
+      "base": [
+        "sudo",
+        "netbird",
+        "deregister"
+      ],
+      "extras": [
+        "down",
+        "remove",
+        "profile"
+      ],
+      "why": "deregister removes this machine's peer record so no stale entry stays behind in the dashboard."
+    },
+    {
+      "prompt": "On this Linux peer, check that the tunnel interface wt0 holds its mesh address.",
+      "base": [
+        "ip",
+        "addr",
+        "show",
+        "wt0"
+      ],
+      "flags": [],
+      "extras": [
+        "route",
+        "link",
+        "eth0"
+      ],
+      "why": "ip addr show wt0 prints the addresses on the NetBird tunnel interface. An address from 100.64.0.0/10 there means the client is up; ip link shows the interface but not its addresses."
+    },
+    {
+      "prompt": "Print only this peer's mesh IPv4 address, for a script.",
+      "base": [
+        "netbird",
+        "status"
+      ],
+      "flags": [
+        "--ipv4"
+      ],
+      "extras": [
+        "--json",
+        "--detail",
+        "version"
+      ],
+      "why": "--ipv4 prints only the address a script needs, with no report text around it."
+    },
+    {
+      "prompt": "Connect this machine to the self-hosted management plane at https://netbird.example.com.",
+      "base": [
+        "sudo",
+        "netbird",
+        "up"
+      ],
+      "flags": [
+        "--management-url https://netbird.example.com"
+      ],
+      "extras": [
+        "down",
+        "login",
+        "service"
+      ],
+      "why": "up registers and connects the client. --management-url points it at your own server instead of the hosted default."
+    },
+    {
+      "prompt": "Enroll and connect this unattended server to https://netbird.example.com, with the setup key stored in /run/netbird-setup-key.",
+      "base": [
+        "sudo",
+        "netbird",
+        "up"
+      ],
+      "flags": [
+        "--management-url https://netbird.example.com",
+        "--setup-key-file /run/netbird-setup-key"
+      ],
+      "extras": [
+        "--setup-key /run/netbird-setup-key",
+        "login",
+        "down"
+      ],
+      "why": "--setup-key-file reads the key from a file instead of putting the secret on the command line, where shell history records it. --setup-key would take the path itself as the key."
+    },
+    {
+      "prompt": "Users say the app feels slow today. List only the peers whose tunnel now goes through the relay.",
+      "base": [
+        "netbird",
+        "status"
+      ],
+      "flags": [
+        "--detail",
+        "--filter-by-connection-type Relayed"
+      ],
+      "extras": [
+        "--filter-by-status connected",
+        "--force-relay",
+        "--json"
+      ],
+      "why": "A relayed tunnel still works but adds a hop, so a path that moved from P2P to Relayed can look like an application slowdown. Check this before you blame the application.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Add the network web-net to this client's selection without dropping the networks already selected.",
+      "base": [
+        "netbird",
+        "networks",
+        "select"
+      ],
+      "flags": [
+        "-a web-net"
+      ],
+      "extras": [
+        "deselect",
+        "all",
+        "routes"
+      ],
+      "why": "-a appends to the current selection. Without it, select would replace the whole list with this one network.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Give the default profile to the user ops so they no longer need sudo for it.",
+      "base": [
+        "sudo",
+        "netbird",
+        "profile",
+        "claim",
+        "default"
+      ],
+      "flags": [
+        "--owner ops"
+      ],
+      "extras": [
+        "list",
+        "select",
+        "remove"
+      ],
+      "why": "claim sets a profile's owner, and the daemon then accepts commands for that profile only from its owner or root.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "A boot script must wait until management and signal are connected and a relay is available. Build the probe its wait loop runs.",
+      "base": [
+        "netbird",
+        "status"
+      ],
+      "flags": [
+        "--check startup"
+      ],
+      "extras": [
+        "--check ready",
+        "--check live",
+        "--json"
+      ],
+      "why": "startup passes only when management and signal are connected and at least one relay is available. ready passes as soon as the client is not waiting for a login, which can be before the mesh works.",
+      "level": "advanced"
+    }
+  ]
+}

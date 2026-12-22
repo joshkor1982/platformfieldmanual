@@ -1,0 +1,138 @@
+{
+  "order": [
+    {
+      "title": "Build the Factory One Step at a Time",
+      "steps": [
+        "Set up source control and a pipeline that builds and tests every change",
+        "Add a registry and automatic deployment from Git",
+        "Add scanning, a parts list and a signature to every package",
+        "Turn on a gate that refuses anything unsigned"
+      ],
+      "why": "Each step pays off only once the one before it exists. A signature protects nothing until a repeatable path carries the package, and a gate turned on before anything is signed would block every deploy."
+    },
+    {
+      "title": "One Change Travels Through the Build Half",
+      "steps": [
+        "A developer merges a reviewed change into source control",
+        "CI builds the change once and runs the tests",
+        "A scanner checks the package for known flaws and lists every part inside",
+        "The pipeline signs the package, proving who built it and that it is unchanged",
+        "The registry stores the signed package under its digest"
+      ],
+      "why": "Each step acts on what the one before produced: CI builds what was merged, and the scanner reads the bytes CI built. The signature comes after the scan so it covers a package already checked, and the registry stores the finished result for the run half to fetch."
+    },
+    {
+      "title": "One Release Travels From the Registry to Users",
+      "steps": [
+        "The registry holds the signed package under its digest",
+        "A reviewed change in Git names that digest as the version to deploy",
+        "The GitOps controller sees the cluster differ from Git and applies the change",
+        "The admission gate checks the signature and lets the package run",
+        "Monitoring watches the new version for errors users feel"
+      ],
+      "why": "Each step acts on what the one before produced: the controller applies only what Git names, and the gate checks what the controller submits. Nothing runs until the gate accepts it, and there is nothing to watch until it runs."
+    }
+  ],
+  "triage": [
+    {
+      "title": "An Unsigned Image Is Running in Production",
+      "stages": [
+        {
+          "evidence": "A security review finds a running container in production with no signature on record, though the build half signs every package it produces.",
+          "ask": "Choose what to check first.",
+          "options": [
+            ["Check whether an admission gate checks signatures", true, "If nothing checks the signature before the cluster runs a package, a signed one and an unsigned one deploy the same way. Confirming the gate exists explains how this one got in and whether the next one will."],
+            ["Sign the running image so the record is complete", false, "Signing it now hides the symptom. It does not explain how an unsigned image got in, and the same gap lets the next one through."],
+            ["Run the vulnerability scan against the image again", false, "A scan finds known flaws in the bytes. It says nothing about whether the cluster checks a signature on the way in."],
+            ["Delete the workload and redeploy it from CI", false, "That replaces one copy but leaves open the path that let it in, so you learn nothing about the cause."]
+          ]
+        },
+        {
+          "evidence": "No admission gate runs in the cluster. Any image that reaches the registry can be deployed.",
+          "ask": "Choose the fix.",
+          "options": [
+            ["Add an admission gate that refuses unsigned images", true, "The gate is what makes the signature mean something. Once the cluster refuses an unsigned image, signing in the build half becomes a requirement instead of a habit."],
+            ["Publish a written rule that every image must be signed", false, "A written rule with nothing to enforce it is the same gap with a document attached. The next unsigned image still runs."],
+            ["Have teams check signatures by hand before deploys", false, "A manual check misses the one time someone forgets, and a factory exists so a person does not have to remember."],
+            ["Rotate the signing key and sign every image again", false, "The key was never the problem. Nothing checks the signature it produces, so new signatures change nothing."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Disconnected Site Cannot Get the Deploy Running",
+      "stages": [
+        {
+          "evidence": "The build half signs and stores the package normally. At a site with no live connection to the registry, the deploy never starts.",
+          "ask": "Choose what to check first.",
+          "options": [
+            ["Check for a step that carries packages to the site", true, "A disconnected site can only run what something already carried there. With no packaging step, nothing on that side exists to pull."],
+            ["Open a temporary internet link so the site can pull", false, "The site is disconnected on purpose. A temporary link breaks that reason, and the next deploy needs the same exception."],
+            ["Retry the pull on a longer interval until it answers", false, "The site has no route to the registry, so every retry fails the same way, however long it waits."],
+            ["Rebuild the package at the site from the same commit", false, "The run half never builds. A local rebuild produces bytes the build half never scanned or signed, so the proof is lost and the gate refuses them."]
+          ]
+        },
+        {
+          "evidence": "The factory has no packaging step. Every other step assumed a live connection to the registry.",
+          "ask": "Choose the fix.",
+          "options": [
+            ["Add a packaging step that carries everything together", true, "Packaging moves the registry pull earlier, onto media or a one-time transfer, so the site holds everything locally and the signatures travel with the bytes."],
+            ["Give the site a faster, always-on registry link", false, "The site is disconnected by design. A faster link does not change that, and it opens the gap the site exists to avoid."],
+            ["Copy the image onto a laptop by hand and load it", false, "That is packaging without a step that makes it repeatable. Dependencies are easy to miss, and every deploy needs the same manual carry."],
+            ["Drop the signature check for disconnected sites", false, "Removing the proof does not get the package there. It only removes what packaging was meant to protect."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Teams Wait Two Weeks to Get Onto the Factory",
+      "stages": [
+        {
+          "evidence": "To put a new service on the factory, a team files a ticket with the platform team. Tickets wait two weeks on average, and three teams have started deploying by hand to avoid the wait.",
+          "ask": "Choose how to read this.",
+          "options": [
+            ["The queue costs teams more than the factory gives", true, "A factory works only when it is the easiest way to ship. Teams deploying by hand are telling you the ticket queue costs them more than the factory gives back."],
+            ["The three teams are breaking process and must stop", false, "Ordering them back into a two-week queue stops their delivery and hides the problem. The workaround shows where the factory costs too much."],
+            ["The platform team needs a stricter deadline per ticket", false, "A deadline makes each ticket a little faster but keeps every team waiting on another team for routine work."],
+            ["These services are too unusual for a standard path", false, "Nothing in the evidence says the requests differ. Check what the tickets ask for before deciding each one is special."]
+          ]
+        },
+        {
+          "evidence": "Most tickets ask for the same thing: a new repository wired to CI, the registry and GitOps delivery, with the standard policies applied.",
+          "ask": "Choose the fix.",
+          "options": [
+            ["Make that setup self-service, with the policies built in", true, "When the guardrails come with the template, a team can set itself up in minutes and the policies still hold, so nobody needs to approve each request."],
+            ["Hire more platform engineers to clear tickets faster", false, "More people shorten the queue for a while, but the work still grows with every new service, and teams still wait on someone else."],
+            ["Add an approval board to review each request first", false, "Another review step makes the wait longer and pushes more teams toward deploying by hand."],
+            ["Block all manual deploys with an admission policy", false, "Blocking the workaround before the standard path is faster forces every team into the two-week queue and stops their delivery."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Five Teams Built Five Different Pipelines",
+      "stages": [
+        {
+          "evidence": "Each of five teams runs its own CI setup, its own scanner and its own way of deploying. Costs are high and no two pipelines work the same way.",
+          "ask": "Choose the first move.",
+          "options": [
+            ["Offer one standard path easier than each team's own", true, "A factory wins by being the path teams choose. Measure adoption: it shows whether the path costs less than what it replaces, and each holdout shows where it does not yet."],
+            ["Mandate the new pipeline for every team this quarter", false, "A mandate with no easier path adds a deadline to five pipelines that already work, and teaches teams to route around the new one."],
+            ["Let each team keep its own pipeline, since each works", false, "Five pipelines mean five places a vulnerability can hide and five answers to every audit question. That duplication is the cost the factory removes."],
+            ["Shut down four pipelines and keep the most popular", false, "The surviving pipeline was built for one team's needs. The other four lose their path to production and route around it."]
+          ]
+        },
+        {
+          "evidence": "Six months later, two teams still run their own pipeline instead of the standard path.",
+          "ask": "Choose the next move.",
+          "options": [
+            ["Find out what the standard path lacks for those two", true, "A workaround is evidence, not defiance. Each one shows a place the standard path costs more than it gives, for a job the factory does not yet cover."],
+            ["Block their deploys until they move to the standard path", false, "Blocking a team's path to production over a tooling choice stops the software they ship, not the gap in the standard path."],
+            ["Conclude the two teams are not following the process", false, "That treats the gap as the team's choice rather than something the standard path does not yet support."],
+            ["Add a third supported pipeline so teams have a choice", false, "A third option brings back the spread of pipelines the standard path exists to remove."]
+          ]
+        }
+      ]
+    }
+  ]
+}

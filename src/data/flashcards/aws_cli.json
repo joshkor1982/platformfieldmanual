@@ -1,0 +1,240 @@
+{
+  "title": "AWS CLI",
+  "cards": [
+    {
+      "name": "Credentials",
+      "group": "Core Concepts",
+      "answer": "an access key, a secret key and sometimes a temporary session token",
+      "note": "A long term access key belonging to an IAM user never expires on its own, while a temporary credential set usually expires within about an hour. Credentials that expire automatically are the safer default, since a leaked temporary credential stops working on its own."
+    },
+    {
+      "name": "Profile",
+      "group": "Core Concepts",
+      "answer": "a named group of settings in the config file picking account and Region",
+      "note": "You pick a profile per command with a flag, or once per shell with a variable, and each one can point at a different account and role. Leaving the default profile with no credentials at all makes a command with no profile chosen fail instead of acting somewhere unnoticed."
+    },
+    {
+      "name": "Region",
+      "group": "Core Concepts",
+      "answer": "a location such as eu-west-1, which holds its own separate resources",
+      "note": "Most endpoints are tied to one Region, so the same command run against a different Region can see different resources. A command that finds nothing where you expected something is often pointed at the wrong Region."
+    },
+    {
+      "name": "[default]",
+      "group": "Core Concepts",
+      "answer": "the settings the CLI uses when a command names no profile",
+      "note": "If [default] holds keys that reach production, every command with a forgotten profile reaches production. Leaving it with no credentials turns that mistake into an error on screen instead."
+    },
+    {
+      "name": "aws configure sso",
+      "group": "Signing In and Checking",
+      "answer": "a wizard that creates a profile tied to a single sign on session",
+      "note": "Running aws configure sso once asks for a start URL, lists every account and role you can reach, and then writes a finished profile for you. The sign in session aws configure sso creates is shared, so any other profile pointing at that same session needs no separate browser step."
+    },
+    {
+      "name": "aws sso login",
+      "group": "Signing In and Checking",
+      "answer": "signs in once in a browser for every profile on that session",
+      "note": "One run of aws sso login at the start of a day can serve every profile that shares the same named session, not only the profile you pass. Over a remote connection with no browser of its own, a device code flow prints a URL and code to open elsewhere."
+    },
+    {
+      "name": "aws sts get-caller-identity",
+      "group": "Signing In and Checking",
+      "answer": "prints which account and role your current keys belong to",
+      "note": "It needs no permission, so it works for any identity that holds valid keys. Run it before any command that changes something, to confirm the account number."
+    },
+    {
+      "name": "aws configure list",
+      "group": "Signing In and Checking",
+      "answer": "shows each setting the CLI uses and where it came from",
+      "note": "The TYPE column names the source, such as env for keys exported in the shell. When nothing is set, every row shows <not set>, which explains an Unable to locate credentials error."
+    },
+    {
+      "name": "aws s3 ls",
+      "group": "S3 Commands",
+      "answer": "lists your buckets, or the objects under a bucket path",
+      "note": "With no path it lists the buckets you can see. Add a bucket path and --recursive to list every object under a prefix instead."
+    },
+    {
+      "name": "aws s3 cp",
+      "group": "S3 Commands",
+      "answer": "uploads or downloads one file, replacing a matching key without asking",
+      "note": "Copying in either direction works the same way, whether the source is a local file or an object already sitting in a bucket. An object already sitting at the destination key gets replaced by aws s3 cp, with no prompt asking to confirm that first."
+    },
+    {
+      "name": "aws s3 sync",
+      "group": "S3 Commands",
+      "answer": "copies only the new and changed files between a folder and a bucket",
+      "note": "Only files that are new, or whose size and modification time have changed, get copied across on each run of aws s3 sync. Adding --delete removes files missing from the source side from the destination too, so read a preview first."
+    },
+    {
+      "name": "aws s3 rm --dryrun",
+      "group": "S3 Commands",
+      "answer": "lists what a recursive delete would remove without deleting anything",
+      "note": "Running aws s3 rm --dryrun first lists every single object a real recursive delete would remove, without touching any of them yet. Skipping that preview step on a bucket with no versioning turned on risks losing every one of those objects for good in one single run."
+    },
+    {
+      "name": "--output",
+      "group": "Output Shaping",
+      "answer": "chooses the printed format, such as json, text, table or yaml",
+      "note": "json is the default and suits other programs, text suits piping into shell tools, and table suits a person reading by eye. Set it per command with the flag, or once in the profile."
+    },
+    {
+      "name": "--query",
+      "group": "Output Shaping",
+      "answer": "filters and reshapes the response on your machine with a small query language",
+      "note": "It runs on your machine after AWS has replied, so it does not make the call any faster. Paired with --output text, it prints one bare value, such as an account number, for a script to use."
+    },
+    {
+      "name": "--filters",
+      "group": "Output Shaping",
+      "answer": "asks the service itself to return only matching items, saving time",
+      "note": "Cutting the data down at the service, before it leaves AWS, saves time in a large account full of resources. The exact filter names differ by service, so check the help page of the command you run."
+    },
+    {
+      "name": "--no-cli-pager",
+      "group": "Output Shaping",
+      "answer": "sends long output straight to the terminal instead of through less",
+      "note": "Version 2 shows long output through less, which waits for a key at (END). A script with nobody to press a key hangs there, so scripts turn it off or set AWS_PAGER to empty."
+    },
+    {
+      "name": "--profile",
+      "group": "Scripting Safety",
+      "answer": "names which saved settings, and so which account, one command uses",
+      "note": "A typed flag beats everything the shell has exported, including stray access keys. Passing it on every line of a script keeps the account in plain sight."
+    },
+    {
+      "name": "AWS_PROFILE",
+      "group": "Scripting Safety",
+      "answer": "a shell variable that picks the named settings for every later command",
+      "note": "Exported access keys still beat it, so old keys left in a shell can act in another account. Showing it in your shell prompt puts the account on screen before you press Enter."
+    },
+    {
+      "name": "--dry-run",
+      "group": "Scripting Safety",
+      "answer": "checks permissions and parameters for one call without acting",
+      "note": "On EC2 commands, the reply says whether the real call would have succeeded or been denied, and nothing changes. Running it first against something destructive catches a missing permission before the real call touches a resource."
+    },
+    {
+      "name": "--debug",
+      "group": "Scripting Safety",
+      "answer": "logs where credentials came from, the endpoint and every raw request and response",
+      "note": "Everything the CLI sent and received ends up in the --debug log, down to the exact headers carrying a live access key and session token. Because of that, nobody should ever run --debug inside a pipeline job, where the resulting log would otherwise be kept forever."
+    },
+    {
+      "name": "Unable to locate credentials",
+      "group": "Common Errors",
+      "answer": "no profile is selected and [default] holds no keys to sign with",
+      "note": "The CLI checked every source in order and found nothing, and it exits with code 253. Run aws configure list, then pass --profile or export AWS_PROFILE."
+    },
+    {
+      "name": "ExpiredToken",
+      "group": "Common Errors",
+      "answer": "the temporary keys in use are too old, often stale exported ones",
+      "note": "If aws configure list shows env as the source, the keys are exported in your shell, and the CLI cannot refresh keys it did not fetch. Unset them and sign in through a profile."
+    },
+    {
+      "name": "SignatureDoesNotMatch",
+      "group": "Common Errors",
+      "answer": "AWS could not verify the request's hash, most often because the clock is off",
+      "note": "The signature is a hash made with your secret key and the current time, so a clock that is minutes wrong breaks it. Check with date -u, especially in a virtual machine after a suspend."
+    },
+    {
+      "name": "AccessDenied",
+      "group": "Common Errors",
+      "answer": "the caller is not allowed this action; check the identity before the policy",
+      "note": "Many of these come from running as the wrong account or role, not from a missing policy. Run aws sts get-caller-identity first, and fix the profile if the account is wrong."
+    },
+    {
+      "name": "STS",
+      "group": "Core Concepts",
+      "answer": "the service that hands out temporary credentials when a role is assumed",
+      "note": "Assuming a role, trading a web identity token, or signing in through single sign on all end up calling STS underneath. What comes back is never a long term key, only a credential set that expires after some bounded time.",
+      "level": "advanced"
+    },
+    {
+      "name": "Waiter",
+      "group": "Core Concepts",
+      "answer": "polls a resource's status until it reaches a named state",
+      "note": "A create call commonly returns long before the resource it created is ready to use, which is exactly the gap a waiter fills. Each waiter has its own fixed interval and limit, and gives up with a failure once that limit is reached.",
+      "level": "advanced"
+    },
+    {
+      "name": "Partition",
+      "group": "Core Concepts",
+      "answer": "a group of Regions with its own accounts and endpoints, such as GovCloud",
+      "note": "Commercial accounts, the government cloud and the China Regions are each a separate Partition, with their own accounts, credentials and endpoints that never cross over. Picking a Region automatically decides which Partition a call lands in.",
+      "level": "advanced"
+    },
+    {
+      "name": "aws login",
+      "group": "Signing In and Checking",
+      "answer": "reuses a console sign in to grant temporary credentials for the shell",
+      "note": "aws login reuses whatever identity already signed in through the ordinary web console, rather than asking for a separate single sign on setup. The signed in identity still needs one particular managed policy attached before aws login is allowed to hand out credentials.",
+      "level": "advanced"
+    },
+    {
+      "name": "aws-vault",
+      "group": "Signing In and Checking",
+      "answer": "keeps long term keys in the operating system keychain, not on disk",
+      "note": "Long term keys sit only in the operating system's own keychain under aws-vault's control, never written out as plain text on disk. For each command aws-vault runs, it swaps those stored keys for a short lived session and hands only that session to the one process.",
+      "level": "advanced"
+    },
+    {
+      "name": "Web Identity Federation",
+      "group": "Signing In and Checking",
+      "answer": "trades a signed pipeline token for temporary credentials with no stored secret",
+      "note": "A pipeline job's signed token, naming its own repository and branch, is exactly what Web Identity Federation exchanges for a short lived credential set. Nothing about a long term key ever needs to be typed into the pipeline's own settings or stored anywhere for that exchange to work.",
+      "level": "advanced"
+    },
+    {
+      "name": "credential_process",
+      "group": "Signing In and Checking",
+      "answer": "runs an outside program and reads credentials from its printed output",
+      "note": "Whatever program credential_process names must print a fixed JSON shape on its own standard output, with a version field and the key fields the CLI expects. Nothing about the result gets cached locally, so that outside helper program runs fresh on every single call that needs credentials.",
+      "level": "advanced"
+    },
+    {
+      "name": "--page-size",
+      "group": "Output Shaping",
+      "answer": "shrinks each individual call behind the scenes without changing the final output",
+      "note": "Making each individual call smaller with --page-size never changes what finally gets printed at the end, only how many separate round trips it takes. --page-size mainly helps when a single large call would otherwise be slow enough to time out before it can finish.",
+      "level": "advanced"
+    },
+    {
+      "name": "--generate-cli-skeleton",
+      "group": "Scripting Safety",
+      "answer": "prints a blank template of one operation's nested input fields",
+      "note": "What comes back is a blank, correctly shaped file naming every possible field for one single operation's nested input, ready to fill in. Deleting whatever fields are not needed before running the real call is the normal way the skeleton then gets used.",
+      "level": "advanced"
+    },
+    {
+      "name": "--cli-error-format",
+      "group": "Scripting Safety",
+      "answer": "prints a failed call's code and message as JSON for a script to read",
+      "note": "A script can branch on the JSON error code, such as AccessDenied, instead of scraping English text that may change between releases. The default format is enhanced, and legacy keeps the old plain form for older scripts.",
+      "level": "advanced"
+    },
+    {
+      "name": "--client-token",
+      "group": "Scripting Safety",
+      "answer": "makes a repeated create call return the first result instead of a duplicate",
+      "note": "Passing the exact same --client-token on a retried create call is what makes that retry return the original result instead of building a second resource. Without --client-token, a request that timed out after the work already succeeded risks creating a duplicate the next time it is retried.",
+      "level": "advanced"
+    },
+    {
+      "name": "aws s3 presign",
+      "group": "S3 Commands",
+      "answer": "creates a time limited download link for one object",
+      "note": "Anyone holding the resulting link can read that one object directly for as long as the link stays valid, with no credentials of their own. The longest a presigned link can stay valid is bounded at exactly seven days from the moment it gets created.",
+      "level": "advanced"
+    },
+    {
+      "name": "aws s3api",
+      "group": "S3 Commands",
+      "answer": "maps the storage service's API one to one, for policies and versioning",
+      "note": "Every one of aws s3api's many subcommands maps straight onto one underlying storage API operation, unlike the friendlier aws s3 command set. Turning on versioning for a bucket is one example of a setting that only aws s3api can reach.",
+      "level": "advanced"
+    }
+  ]
+}

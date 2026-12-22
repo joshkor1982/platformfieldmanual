@@ -1,0 +1,182 @@
+{
+  "title": "Backstage",
+  "cards": [
+    {
+      "name": "Software Catalog",
+      "group": "Core Concepts",
+      "answer": "a database of every service, library and website an organization runs",
+      "note": "Every other Backstage feature, such as templates, docs rendering and plugins, builds directly on top of the catalog. A payments team's service becomes searchable only once a record describing it exists inside the catalog."
+    },
+    {
+      "name": "Entity",
+      "group": "Core Concepts",
+      "answer": "a record saying a piece of software exists and who owns it",
+      "note": "An entity is a record, not the running service itself, naming the service's owner, dependencies and where its code and docs live. A new engineer who once asked around to find a service now opens that entity record instead."
+    },
+    {
+      "name": "catalog-info.yaml",
+      "group": "Core Concepts",
+      "answer": "the file at a repository's root that defines its entity record",
+      "note": "A catalog-info.yaml file's annotations are plain key value labels that various plugins separately read for their own purposes. Kept beside the code a catalog-info.yaml file describes, it stays accurate in a way a separate wiki page rarely does."
+    },
+    {
+      "name": "Discovery Provider",
+      "group": "Core Concepts",
+      "answer": "scans a whole organization on a schedule and registers every file it finds",
+      "note": "The Backstage documentation calls discovery the preferred way to bring entities in, because nobody registers each repository by hand. With a 30 minute schedule, it finds a new repository within about 30 minutes, and catalog processing then adds its own delay."
+    },
+    {
+      "name": "Location",
+      "group": "Core Concepts",
+      "answer": "a pointer to one file, telling the catalog where to look",
+      "note": "Adding a location by hand through the UI validates the file first and shows any error before anything is registered. Registering every repository as a separate location one at a time is the approach a discovery provider exists to replace."
+    },
+    {
+      "name": "Entity Reference",
+      "group": "Core Concepts",
+      "answer": "a kind:namespace/name string, such as group:default/payments-team, pointing at one record",
+      "note": "An owner field uses the kind, namespace and name format to point at the Group or User responsible for a given record. An entity reference that leaves out an explicit namespace is placed into the default namespace instead."
+    },
+    {
+      "name": "Component kind",
+      "group": "Catalog Kinds",
+      "answer": "a piece of software such as a service, a library or a website",
+      "note": "With no catalog.rules key, the catalog accepts only Component, API and Location entities. Most records a team writes describe a service, library or website, so this is the kind most catalog-info.yaml files use."
+    },
+    {
+      "name": "Group kind",
+      "group": "Catalog Kinds",
+      "answer": "a team of people that owns services and other catalog records",
+      "note": "A person's membership in a Group kind entity is what the catalog's owned filter checks against on their behalf. Services point back at a Group kind record through their own owner field."
+    },
+    {
+      "name": "System kind",
+      "group": "Catalog Kinds",
+      "answer": "a group of components and APIs that work together as one unit",
+      "note": "A System kind named billing might gather a payments API alongside several supporting components underneath a single umbrella record. Grouping entities into a System kind makes a large catalog easier to browse by area rather than by individual service."
+    },
+    {
+      "name": "Template kind",
+      "group": "Catalog Kinds",
+      "answer": "the entity type for a scaffolding form a developer runs from the Create page",
+      "note": "Registering a Software Template requires that the catalog's rules setting first allow the Template kind. Running a template through the form it provides is how a brand new service gets scaffolded with a correct record already attached."
+    },
+    {
+      "name": "Software Template",
+      "group": "Software Templates",
+      "answer": "a form that scaffolds a new service with a catalog entry already attached",
+      "note": "Filling in a Software Template runs a short list of steps instead of a developer copying an old repository by hand. The resulting service already appears owned and documented inside the catalog from its first commit."
+    },
+    {
+      "name": "Scaffolder Step",
+      "group": "Software Templates",
+      "answer": "one named action in a template's ordered list of actions to run",
+      "note": "Because scaffolder steps run strictly in order, a step that fails partway through leaves whatever earlier steps already did undone. Reading the failed step's own log in the task view is the quickest way to find which input that step needs fixed."
+    },
+    {
+      "name": "fetch:template action",
+      "group": "Software Templates",
+      "answer": "copies a skeleton directory and fills in the form's own answers",
+      "note": "fetch:template replaces a placeholder written inside a file in the fetched skeleton with whatever value the form's matching field held. It is ordinarily the first step in a template's list of steps."
+    },
+    {
+      "name": "publish:github action",
+      "group": "Software Templates",
+      "answer": "creates a new repository and pushes the fetched files into it",
+      "note": "The integration token publish:github relies on must be allowed to create repositories, or the step fails with a permission error. Running the same template twice without cleaning up first fails at this step, since the repository already exists."
+    },
+    {
+      "name": "catalog:register action",
+      "group": "Software Templates",
+      "answer": "records the newly pushed repository's entity file so it shows up in the portal",
+      "note": "The skeleton fetched earlier must contain the file catalog:register is asked to add to the catalog. A catalog:register failure often traces back to a path given in the step that the skeleton never included."
+    },
+    {
+      "name": "TechDocs",
+      "group": "TechDocs and Plugins",
+      "answer": "turns Markdown files kept in a repository into pages inside the portal",
+      "note": "Keeping documentation source beside the code it describes stops a separate wiki page from going stale instead. TechDocs' own builder, generator and publisher are three separate parts, each handling one piece of that job."
+    },
+    {
+      "name": "Plugin",
+      "group": "TechDocs and Plugins",
+      "answer": "a package that adds one feature, such as CI status, to the portal",
+      "note": "Backstage is built from these: the catalog, TechDocs and the scaffolder are all examples. Most read one annotation from an entity and use it to look up data in an outside system."
+    },
+    {
+      "name": "Kubernetes Plugin",
+      "group": "TechDocs and Plugins",
+      "answer": "adds a tab showing a component's own pods and their current health",
+      "note": "The Kubernetes Plugin locates which pods belong to a given component through one specific annotation placed on that component's record. A separate block of its own configuration still has to list which clusters the plugin should query and how."
+    },
+    {
+      "name": "mkdocs.yml",
+      "group": "TechDocs and Plugins",
+      "answer": "the configuration file for the static site generator TechDocs relies on",
+      "note": "TechDocs needs it beside a docs directory with an index.md before it can render a page. Because MkDocs is a Python tool, running the generator locally means keeping Python inside an otherwise Node.js image."
+    },
+    {
+      "name": "backstage.io/techdocs-ref annotation",
+      "group": "TechDocs and Plugins",
+      "answer": "tells the docs renderer exactly where a component's doc source lives",
+      "note": "Setting it to dir: and a dot means the same repository and directory already holding the component's catalog file. Setting it to url: instead points the docs renderer at a different repository."
+    },
+    {
+      "name": "create-app",
+      "group": "Sign-In and Operations",
+      "answer": "the generator that writes a new portal's code into your own repository",
+      "note": "Backstage ships no ready production image, so you build, configure and deploy the generated code as your own. Later upgrades never change the files it wrote, so you compare them by hand."
+    },
+    {
+      "name": "Guest Provider",
+      "group": "Sign-In and Operations",
+      "answer": "the default sign-in method a brand new app ships with",
+      "note": "A production build disables the Guest Provider, so a deployed instance loads fine while this sign in method fails. Replacing the Guest Provider with a real provider is one of the handful of jobs any production rollout must do first."
+    },
+    {
+      "name": "Sign-In Resolver",
+      "group": "Sign-In and Operations",
+      "answer": "matches a person who recently signed in to a User entity in the catalog",
+      "note": "Listing more than a single resolver is discouraged, since every extra resolver adds another way to sign in as somebody else. When more than one resolver is listed anyway, each runs only after the resolver before it already found no match."
+    },
+    {
+      "name": "memberOf",
+      "group": "Sign-In and Operations",
+      "answer": "lists a User's groups, which decide everything that person owns in the catalog",
+      "note": "It must name the same group as a service's spec.owner, namespace included, or the Owned filter stays empty. A group with the same name in another namespace is a different owner."
+    },
+    {
+      "name": "versions:bump",
+      "group": "Sign-In and Operations",
+      "answer": "moves every one of an app's own packages to one release together",
+      "note": "By default, versions:bump moves to whichever monthly release currently sits on the main line rather than the weekly preview line. It only touches package versions, never the separate files the scaffolding tool once generated into the app's repository."
+    },
+    {
+      "name": "Database-Per-Plugin",
+      "group": "Sign-In and Operations",
+      "answer": "the default layout of one separate PostgreSQL store per feature, so back up all of them",
+      "note": "The catalog's data sits in backstage_plugin_catalog, not in a database named backstage. A backup that covers only the backstage database misses nearly everything."
+    },
+    {
+      "name": "Readiness Endpoint",
+      "group": "Sign-In and Operations",
+      "answer": "the path a probe calls to check whether the backend can serve requests",
+      "note": "Returning a successful response from the Readiness Endpoint does not prove the catalog found every file its locations name. A separate liveness path only confirms that the backend process is still running.",
+      "level": "advanced"
+    },
+    {
+      "name": "Static Access Token",
+      "group": "Sign-In and Operations",
+      "answer": "lets a terminal script call a plugin API that otherwise demands credentials",
+      "note": "Without a Static Access Token, even an ordinary request to a plugin path returns an unauthorized response by default. A Static Access Token carries full access to every plugin unless a separate restriction is added, so treat it like a password.",
+      "level": "advanced"
+    },
+    {
+      "name": "New Backend System",
+      "group": "TechDocs and Plugins",
+      "answer": "the backend built as a list of plugin packages passed to one function",
+      "note": "The New Backend System is the default arrangement for any app a current release of the scaffolding tool generates. Adding a plugin to a backend built this way takes a single added line naming its package.",
+      "level": "advanced"
+    }
+  ]
+}

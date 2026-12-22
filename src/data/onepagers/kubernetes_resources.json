@@ -1,0 +1,102 @@
+{
+  "title": "Kubernetes Resource Types",
+  "one_line": "Everything you create in Kubernetes is an object of some resource type, such as Pod or Service, and the type decides what it does.",
+  "panels": [
+    {
+      "title": "One Object, Four Fields",
+      "diagram": { "kind": "stack", "nodes": ["apiVersion: apps/v1", "kind: Deployment", "metadata: name web", "spec: replicas 3"], "note": "Kubernetes adds status beside spec after you apply." },
+      "bullets": [
+        "You describe each object in a short YAML file and apply it.",
+        "The kind, such as Deployment, decides which fields the object may hold.",
+        "You write spec, the wanted state; Kubernetes reports status and works toward it."
+      ]
+    },
+    {
+      "title": "Namespaces Divide Things",
+      "diagram": { "kind": "set", "container": "One cluster", "nodes": ["Namespace: team-a", "Namespace: team-b", "Cluster-wide kinds"] },
+      "bullets": [
+        "A namespace is a named area, usually one per team or app.",
+        "Two objects can share a name if they sit in different namespaces.",
+        "Nodes, storage classes and namespaces themselves are cluster-wide."
+      ]
+    },
+    {
+      "title": "Things That Run",
+      "diagram": { "kind": "set", "container": "Workloads", "nodes": ["Pod", "Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob"] },
+      "bullets": [
+        "A Pod is the smallest unit: containers that run together.",
+        "A Deployment keeps a set number of identical Pods running.",
+        "A Job runs a task to completion; a CronJob repeats on schedule."
+      ]
+    },
+    {
+      "title": "Reaching the Pods",
+      "diagram": { "kind": "flow", "nodes": ["Outside traffic", "Ingress or Gateway", "Service", "Pods"] },
+      "bullets": [
+        "Pods come and go, so a Service gives them one stable address.",
+        "A Service finds its Pods by label, a tag such as app=web.",
+        "Ingress routes outside web traffic to a Service by host and path."
+      ]
+    },
+    {
+      "title": "Config and Storage",
+      "diagram": { "kind": "set", "nodes": ["ConfigMap", "Secret", "Volume claim", "StorageClass"] },
+      "bullets": [
+        "A ConfigMap or Secret hands settings to Pods as files or variables.",
+        "A Secret is base64 text, not encryption, unless the cluster adds it.",
+        "A volume claim asks for storage that outlives any one Pod."
+      ]
+    },
+    {
+      "title": "Identity and Limits",
+      "diagram": { "kind": "set", "nodes": ["ServiceAccount", "Role and binding", "ResourceQuota", "LimitRange"] },
+      "bullets": [
+        "A ServiceAccount is the identity a Pod uses to call the API.",
+        "A Role lists permissions; a RoleBinding gives them to someone.",
+        "A ResourceQuota caps the CPU, memory and objects a namespace uses."
+      ]
+    },
+    {
+      "title": "Object Relationships",
+      "diagram": { "kind": "flow", "nodes": ["Deployment", "ReplicaSet", "Pods"] },
+      "bullets": [
+        "A Deployment owns ReplicaSets, and each ReplicaSet owns its Pods.",
+        "Delete a Pod under a ReplicaSet and a replacement appears in seconds.",
+        "A CustomResourceDefinition adds a new kind that an add-on then manages."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["Empty Service", "Claim Pending", "Exceeded quota"] },
+      "bullets": [
+        "A Service with no endpoints: compare its selector with the Pod labels.",
+        "A volume claim stuck Pending: check that its StorageClass exists.",
+        "Exceeded quota on create: add resources.requests to every container."
+      ]
+    }
+  ],
+  "core": {
+    "title": "Pick the Right Kind",
+    "items": [
+      "Stateless app with interchangeable copies: a Deployment.",
+      "Database needing stable names and its own disk: a StatefulSet.",
+      "One agent on every node, like a log shipper: a DaemonSet.",
+      "A one-off task: a Job; a recurring task: a CronJob.",
+      "One stable address inside the cluster: a Service.",
+      "Outside web traffic by host and path: Ingress or Gateway.",
+      "Plain settings: a ConfigMap; passwords and certificates: a Secret.",
+      "Data that must survive restarts: a PersistentVolumeClaim.",
+      "Replica count that follows load: a HorizontalPodAutoscaler.",
+      "Pods kept up during node maintenance: a PodDisruptionBudget."
+    ]
+  },
+  "nuggets": [
+    "kubectl explain <kind> prints any kind's fields from the cluster.",
+    "kubectl api-resources lists every kind your cluster serves.",
+    "A Deployment's selector cannot change after you create it.",
+    "An autoscaler showing <unknown> targets lacks metrics-server or requests.",
+    "An empty pod selector in a NetworkPolicy selects every pod.",
+    "A Role can never grant cluster-wide kinds; use a ClusterRole."
+  ],
+  "remember": "Every object is desired state of one kind; pick the kind, and Kubernetes does the rest."
+}

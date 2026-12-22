@@ -1,0 +1,97 @@
+{
+  "title": "Pepr",
+  "one_line": "Pepr lets you write short TypeScript rules that check, change or block every change sent to a Kubernetes cluster, and react after changes land.",
+  "panels": [
+    {
+      "title": "Guarding Cluster Changes",
+      "diagram": { "kind": "flow", "nodes": ["You send a change", "API server", "Your check", "Stored"] },
+      "bullets": [
+        "Kubernetes accepts every create, update and delete through one API server.",
+        "A webhook is a service the API server asks before storing.",
+        "Pepr builds that webhook for you from a few lines of TypeScript."
+      ]
+    },
+    {
+      "title": "Writing Bindings",
+      "diagram": { "kind": "flow", "nodes": ["Kind: ConfigMap", "Event: created", "Action: validate"] },
+      "bullets": [
+        "A binding is one rule: which object, which event, which action.",
+        "Bindings group into capabilities; you build and deploy them as one module.",
+        "Example: When(a.ConfigMap).IsCreated().Validate(...) checks each new ConfigMap."
+      ]
+    },
+    {
+      "title": "Before the Write",
+      "diagram": { "kind": "set", "nodes": ["Mutate: edit it", "Validate: allow/deny"] },
+      "bullets": [
+        "A Mutate action edits the object, such as adding a missing label.",
+        "A Validate action allows or denies the write, with a reason.",
+        "Both run inside the write, so the person waits for them."
+      ]
+    },
+    {
+      "title": "After the Write",
+      "diagram": { "kind": "flow", "nodes": ["Object stored", "Watcher sees event", "Your code reacts"] },
+      "bullets": [
+        "Watch and Reconcile actions run after the object is stored.",
+        "They never block a write; a stalled watcher only stops reacting.",
+        "This lets a module create or update other resources in response."
+      ]
+    },
+    {
+      "title": "Build and Deploy",
+      "diagram": { "kind": "flow", "nodes": ["Write TypeScript", "pepr build", "Apply output"] },
+      "bullets": [
+        "The build generates webhook settings, certificates, permissions and pods.",
+        "It outputs Kubernetes files ready to apply, in three packaging formats.",
+        "Build with scoped permissions; the default grants full cluster admin."
+      ]
+    },
+    {
+      "title": "If the Check Fails",
+      "diagram": { "kind": "set", "nodes": ["reject: block write", "audit: let through", "ignore: let through"] },
+      "bullets": [
+        "A setting decides what happens when the webhook cannot answer.",
+        "Reject blocks writes; audit and ignore admit them, unchecked and silent.",
+        "Use reject for any security rule, and keep actions fast."
+      ]
+    },
+    {
+      "title": "Common Failures",
+      "diagram": { "kind": "set", "nodes": ["Expired certificate", "Slow action", "Clashing edits"] },
+      "bullets": [
+        "The webhook certificate expires a year after the build; rebuild first.",
+        "An action slower than the timeout fails every matching write.",
+        "When two mutations set one field, the last one wins silently."
+      ]
+    },
+    {
+      "title": "Removing a Module",
+      "diagram": { "kind": "flow", "nodes": ["Delete webhooks", "Then delete pods"] },
+      "bullets": [
+        "Pepr has no uninstall command, so you delete its objects yourself.",
+        "Delete webhook settings first, so the API server stops calling it.",
+        "Deleting pods first leaves a reject module blocking every covered write."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "npx pepr init", "does": "Scaffold a module" },
+    { "code": "npx pepr dev", "does": "Run locally with reload" },
+    { "code": "npx pepr build --rbac-mode scoped", "does": "Build with least privilege" },
+    { "code": "npx pepr monitor", "does": "Stream live decisions" },
+    { "code": "npx pepr uuid", "does": "List deployed modules" },
+    { "code": "kubectl apply -f <file> --dry-run=server", "does": "Test a write, store nothing" }
+  ],
+  "nuggets": [
+    "Error \"failed calling webhook\": pods down, action slow, or certificate expired.",
+    "Simple field rules need no webhook: try the built-in ValidatingAdmissionPolicy.",
+    "Kyverno, a YAML policy engine, suits teams that avoid code.",
+    "webhookTimeout starts at 10 seconds; allowed values run 1 to 30.",
+    "The webhook never sees kube-system or pepr-system.",
+    "Outside a module folder, npx fetches the latest Pepr; pin versions.",
+    "Move slow lookups to Watch or Reconcile, out of the write.",
+    "In scoped mode, a missing permission logs 403 Forbidden."
+  ],
+  "remember": "A webhook set to reject blocks every covered write while it is down."
+}

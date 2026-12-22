@@ -1,0 +1,720 @@
+{
+  "order": [
+    {
+      "title": "Lula 1 Turning Drift Into a Failed Build",
+      "steps": [
+        "You commit a reviewed result with sc-8 satisfied as the threshold",
+        "A later change sets transport.tls.enabled to false in config.yaml",
+        "lula validate appends a not-satisfied result and still exits 0",
+        "lula evaluate compares the newest result with the threshold",
+        "evaluate finds sc-8 went from satisfied to not satisfied and exits 1, failing the build"
+      ],
+      "why": "validate only records what it finds; the build fails only because evaluate compares the new result with a threshold that already exists, so the threshold has to be in place before the drift happens."
+    },
+    {
+      "title": "crawl Putting a Compliance Reviewer in Front of a Change",
+      "steps": [
+        "A pull request edits code wrapped in @lulaStart and @lulaEnd comments",
+        "crawl fetches each changed file at the base and head commits",
+        "crawl compares the annotated blocks between the two versions",
+        "crawl posts a review that requests changes, naming the changed block",
+        "A compliance reviewer reads the change before the pull request can merge"
+      ],
+      "why": "crawl cannot compare a block until it has both versions of the file, and it cannot post a finding until the comparison is done; the review it posts is what holds the merge until a person judges the change."
+    },
+    {
+      "title": "Checking a Cluster Validation Reads the Right Cluster",
+      "steps": [
+        "Run kubectl config current-context to see which cluster Lula will read",
+        "Switch to the lab cluster if the context points anywhere else",
+        "Run lula validate with --save-resources",
+        "Open the saved resources and confirm they list the pods you expect",
+        "Only then treat the pass as proof that no pod is privileged"
+      ],
+      "why": "Lula reads whatever cluster the current context names, and a rule like no pod is privileged passes on an empty list, so you confirm the cluster before the run and the collected evidence after it before you trust the pass."
+    },
+    {
+      "title": "Proving a Kubernetes Validation Before Trusting Its Pass",
+      "steps": [
+        "Run lula dev validate against saved resources that include a privileged pod, with -e=false",
+        "Confirm the observation names the privileged pod",
+        "Run lula validate against the lab cluster with --save-resources",
+        "Read the saved resources to confirm the domain collected the pods you expect"
+      ],
+      "why": "Testing against saved resources first proves the policy can fail; reading what the live run collected then proves a pass means compliant pods, not an empty list that nothing could break.",
+      "level": "advanced"
+    },
+    {
+      "title": "Proving an Offline npm Cache Before You Carry It",
+      "steps": [
+        "On a connected machine, install lula2 into a staging directory, which fills the npm cache",
+        "Install from that cache into a fresh directory with --offline to prove it is complete",
+        "Carry the npm cache across to the disconnected network",
+        "Run the same offline install inside the disconnected network"
+      ],
+      "why": "An --offline install fails if any package is missing from the cache, so proving it on the connected side catches a gap while there is still internet to fill it.",
+      "level": "advanced"
+    },
+    {
+      "title": "Getting a Component Definition Ready for a Disconnected Network",
+      "steps": [
+        "Link the validation from the component definition with a file: href",
+        "Run lula tools compose to pull the validation into the document's back-matter",
+        "Carry the composed definition with config.yaml and the pinned catalog file",
+        "Run lula validate inside the disconnected network"
+      ],
+      "why": "compose can only inline a validation the document links to, and the composed file still carries none of the evidence, so the inputs the validation reads must travel with it before validate can run on the other side.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Lula Records a Failure but CI Stays Green",
+      "stages": [
+        {
+          "evidence": "The Compliance workflow on a pull request is green. The\nassessment-results.yaml it uploaded shows sc-8 | not-satisfied,\nand the result before it was satisfied.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Look for a workflow step that runs lula evaluate",
+              true,
+              "lula validate exits 0 whenever it completes, even with unsatisfied controls, so only an evaluate step can turn a regression into a failed job."
+            ],
+            [
+              "Rewrite the validation's Rego policy so it fails",
+              false,
+              "The results already show the right finding, not-satisfied, so the policy did its job; the question is why nothing failed on it."
+            ],
+            [
+              "Re-run lula validate with the --confirm-execution flag",
+              false,
+              "That flag only allows validations that create resources or make executable calls; it does not change the exit code."
+            ],
+            [
+              "Delete the uploaded assessment-results.yaml artifact",
+              false,
+              "That throws away the evidence of the regression and changes nothing about what the pipeline gates on."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ grep -rn \"lula evaluate\" .github/workflows/\n(no output)",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "No workflow step runs lula evaluate at all",
+              true,
+              "grep found lula evaluate in no workflow, so nothing compares results against the threshold. With only validate in the pipeline, every completed run exits 0, which is why a regression passes."
+            ],
+            [
+              "lula evaluate runs but with the wrong file path",
+              false,
+              "grep found the command nowhere, so there is no evaluate step to point at the wrong file."
+            ],
+            [
+              "The workflow file has a syntax error in its steps",
+              false,
+              "A workflow that fails to parse does not run and turn green."
+            ],
+            [
+              "The threshold result was never committed to the repo",
+              false,
+              "That may also be true, but grep searched the workflow files, not the results file; this output is about the missing step."
+            ]
+          ]
+        },
+        {
+          "evidence": "The only Lula step in the job is:\n\nlula validate -f compliance/component.yaml \\\n  -o compliance/assessment-results.yaml --non-interactive\n\nThe committed results file already holds a satisfied threshold.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Add a lula evaluate step after the validate step",
+              true,
+              "A step running lula evaluate -f compliance/assessment-results.yaml compares the new result with the committed threshold and exits 1 when a control got worse, so the job fails on drift."
+            ],
+            [
+              "Make lula validate fail when a control is unsatisfied",
+              false,
+              "validate has no such switch; its exit code reports whether the run completed, and judging a regression needs a baseline, which is evaluate's job."
+            ],
+            [
+              "Add a step that fails if the file contains not-satisfied",
+              false,
+              "That fails on any unsatisfied control ever recorded, including old ones, instead of on a control that got worse than the threshold."
+            ],
+            [
+              "Switch the check from the file domain to Kubernetes",
+              false,
+              "The domain decides where evidence comes from; it has nothing to do with whether the job fails."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Kubernetes Validation Passes a Privileged Pod",
+      "stages": [
+        {
+          "evidence": "A validation that requires no privileged pod in namespace shop\npasses, but the team can see a privileged pod running there.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Run validate with --save-resources and read the evidence",
+              true,
+              "A rule like no pod is privileged passes on an empty list, because nothing in it breaks the rule, so you first need to know whether the domain saw any pods."
+            ],
+            [
+              "Rewrite the Rego policy so it looks harder for the pod",
+              false,
+              "The policy may be fine; if it never received the pod, no rewrite catches it."
+            ],
+            [
+              "Switch the provider from OPA to Kyverno and run again",
+              false,
+              "The provider only judges what the domain collected, so an empty collection passes under either one."
+            ],
+            [
+              "Delete the privileged pod and run the check again",
+              false,
+              "That removes the one object that shows the check is broken before you learn why the check missed it."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ lula validate -f component.yaml --non-interactive --save-resources\n\nThe saved resources for pods hold an empty list: []",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "The domain collected no pods, so the rule had nothing to flag",
+              true,
+              "The pod exists, so an empty list means the validation looked in the wrong place: the wrong cluster, the wrong namespaces, or a resource-rule that matches nothing."
+            ],
+            [
+              "Someone deleted the privileged pod just before the run",
+              false,
+              "The team can see it running now; the validation never reached it."
+            ],
+            [
+              "The policy returned true because of a bug in its logic",
+              false,
+              "On an empty list, true is the correct output for this rule; the fault is in what was collected."
+            ],
+            [
+              "The component definition names the wrong control-id",
+              false,
+              "A wrong control-id records the result against the wrong control; it does not empty the resource list."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl config current-context\nkind-ci\n\nThe kind-ci cluster has no shop namespace. The privileged pod runs\nin the lab cluster.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Use the lab context and add count(input.pods) > 0",
+              true,
+              "Switching the context to the lab cluster gets the real pods into the evidence, and adding count(input.pods) > 0 to the rule that passes makes a future empty collection fail instead of passing in silence."
+            ],
+            [
+              "Add a wait field so Lula waits for the pods to appear",
+              false,
+              "wait helps when a resource is not ready yet; pods in a namespace that does not exist in this cluster never appear."
+            ],
+            [
+              "Add Rego rules that catch other kinds of privileged access",
+              false,
+              "More rules still judge an empty list; fix the collection first."
+            ],
+            [
+              "Print more values in output.observations to debug",
+              false,
+              "Observations add to the evidence trail; they do not change which cluster the domain reads."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "crawl Fails With 403 on One Pull Request",
+      "stages": [
+        {
+          "evidence": "The Lula Scan workflow grants pull-requests: write, and crawl posts\nits review on most pull requests. On pull request 42 it fails:\n\n403 Resource not accessible by integration",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "See whether pull request 42 comes from a fork",
+              true,
+              "The workflow already grants write access and works elsewhere, which leaves the other known cause: GitHub gives a fork's pull request a read-only token."
+            ],
+            [
+              "Re-run the failed workflow on pull request 42",
+              false,
+              "The token GitHub issues for this pull request is the same on every run, so the post fails the same way."
+            ],
+            [
+              "Give the workflow token admin access to the repo",
+              false,
+              "crawl only needs pull-requests: write, which the workflow already grants; more permission in the file does not change a token GitHub restricted."
+            ],
+            [
+              "Upgrade lula2 to the newest published version",
+              false,
+              "A 403 is GitHub refusing a write, not a bug in the tool, and an unpinned upgrade brings breaking changes the project warns about."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ gh pr view 42 --json isCrossRepository\n{\n  \"isCrossRepository\": true\n}",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "The branch lives in a fork, so the token is read-only",
+              true,
+              "isCrossRepository true means the pull request comes from another repository, the case where GitHub withholds write access from the workflow token."
+            ],
+            [
+              "The workflow file is missing pull-requests: write",
+              false,
+              "This field says where the branch lives, not what the workflow grants, and the file already grants write."
+            ],
+            [
+              "The GITHUB_TOKEN secret expired before this run",
+              false,
+              "GitHub creates a new token for every run, so it cannot expire between runs."
+            ],
+            [
+              "crawl cannot reach the GitHub API from the runner",
+              false,
+              "A 403 is an answer from the API, so crawl reached the API; the API refused the write."
+            ]
+          ]
+        },
+        {
+          "evidence": "A maintainer has the GitHub CLI signed in on a workstation with\nwrite access to the repository.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Have the maintainer run crawl from the workstation",
+              true,
+              "Given OWNER, REPO, PULL_NUMBER and a token from gh, crawl runs as the maintainer, whose token can write to the pull request, so the review posts even though the fork's workflow token cannot."
+            ],
+            [
+              "Add pull-requests: write to the workflow file again",
+              false,
+              "The workflow already grants it; GitHub limits the token for fork pull requests regardless of what the file asks for."
+            ],
+            [
+              "Merge this one pull request without the crawl review",
+              false,
+              "That skips the one step that puts a compliance reviewer in front of changes to mapped code."
+            ],
+            [
+              "Ask the contributor to grant write in their fork's workflow",
+              false,
+              "A fork's workflow file cannot grant write access back into the upstream repository."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "lula generate Fails With error creating catalog",
+      "stages": [
+        {
+          "evidence": "$ lula generate component -c <catalog-url> -r sc-8 -o component.yaml\nERROR: error creating catalog\n\nThe same Lula 1 binary generated components last month.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Read the oscal-version the catalog declares",
+              true,
+              "Lula 1 reads OSCAL up to 1.1.3, and this error is what it prints on a newer catalog, so the declared version confirms or rules out the likely cause."
+            ],
+            [
+              "Download a fresh copy of the Lula 1 binary",
+              false,
+              "The same binary worked last month, so the binary is not what changed."
+            ],
+            [
+              "Try the command again with a different control ID",
+              false,
+              "The error names the catalog, not a control; Lula failed before it looked for sc-8."
+            ],
+            [
+              "Switch to lula generate profile for this catalog",
+              false,
+              "Every generate command reads the same catalog first, so it fails the same way."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ curl -s <catalog-url> | jq -r '.catalog.metadata[\"oscal-version\"]'\n1.2.0",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "The catalog uses OSCAL 1.2.0, newer than Lula 1 reads",
+              true,
+              "Lula 1 reads OSCAL up to 1.1.3. oscal-content moved to OSCAL 1.2.x on its main branch and from tag v1.5.0, and Lula 1 is in maintenance mode, so no Lula 1 release reads the newer format."
+            ],
+            [
+              "The catalog URL is unreachable from this machine",
+              false,
+              "curl returned a version, so curl reached the URL and the file parsed."
+            ],
+            [
+              "The catalog file was corrupted during the download",
+              false,
+              "A corrupted file would not parse into a clean version field."
+            ],
+            [
+              "sc-8 is missing from this version of the catalog",
+              false,
+              "The version a catalog declares says nothing about which controls it holds."
+            ]
+          ]
+        },
+        {
+          "evidence": "The catalog URL in the command points at the main branch of\noscal-content.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Pin the catalog URL to oscal-content tag v1.4.0",
+              true,
+              "v1.4.0 is the last tag that carries OSCAL 1.1.3, and pinning it everywhere a catalog URL appears stops the next run from drifting to main again."
+            ],
+            [
+              "Upgrade Lula 1 to a newer release that reads 1.2.0",
+              false,
+              "v0.16.0 is the last Lula 1 release, so there is nothing newer; the fix has to be on the catalog side."
+            ],
+            [
+              "Edit the downloaded catalog to say oscal-version 1.1.3",
+              false,
+              "Changing the label does not change the document's structure, and the file now claims a version it does not follow."
+            ],
+            [
+              "Write the component definition by hand this time",
+              false,
+              "That works once, but the unpinned URL fails the next person who runs generate."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Gate Step That Never Fails the Build",
+      "context": "A pull request turned sc-8 from satisfied to not-satisfied, the committed results file holds a satisfied threshold, and the Compliance job still finishes green.",
+      "lines": [
+        "name: Compliance",
+        "on:",
+        "  pull_request:",
+        "    branches: [\"main\"]",
+        "jobs:",
+        "  compliance:",
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        "      - uses: actions/checkout@v7",
+        "      - name: Run the checks and record the result",
+        "        run: >",
+        "          lula validate -f compliance/component.yaml",
+        "          -o compliance/assessment-results.yaml --non-interactive",
+        "      - name: Fail the job if a control got worse",
+        "        run: lula validate -f compliance/assessment-results.yaml"
+      ],
+      "bad": 14,
+      "why": "lula validate records a result and exits 0 even when a control is not satisfied. Only lula evaluate compares the newest result with the threshold and exits 1 when a control got worse, so the gate step must run evaluate.",
+      "fix": "        run: lula evaluate -f compliance/assessment-results.yaml"
+    },
+    {
+      "title": "A Code Change That crawl Never Flags",
+      "context": "A pull request raises the TLS minimum version inside this existing annotated block, and crawl posts no finding. The mapping's UUID is 3c7f9a12-5b4e-4d8a-9e61-0f2b7c4d8a15.",
+      "lines": [
+        "package server",
+        "",
+        "import \"crypto/tls\"",
+        "",
+        "func tlsConfig() *tls.Config {",
+        "\t// @lulaStart 3C7F9A12-5B4E-4D8A-9E61-0F2B7C4D8A15",
+        "\tcfg := &tls.Config{MinVersion: tls.VersionTLS13}",
+        "\t// @lulaEnd 3c7f9a12-5b4e-4d8a-9e61-0f2b7c4d8a15",
+        "\treturn cfg",
+        "}"
+      ],
+      "bad": 5,
+      "why": "crawl matches annotation UUIDs as lowercase hexadecimal only, and both tags must carry the identical UUID. The uppercase start tag matches nothing, so crawl never sees a block to compare. On macOS, uuidgen prints uppercase, a common source of this mistake.",
+      "fix": "\t// @lulaStart 3c7f9a12-5b4e-4d8a-9e61-0f2b7c4d8a15"
+    },
+    {
+      "title": "A Scan Workflow That Cannot Post Its Review",
+      "context": "Every pull request opened from a branch in the same repository gets 403 Resource not accessible by integration from the Lula Scan workflow.",
+      "lines": [
+        "name: Lula Scan",
+        "on:",
+        "  pull_request:",
+        "    branches: [\"main\"]",
+        "    types: [opened, reopened, synchronize]",
+        "permissions:",
+        "  contents: read",
+        "  pull-requests: read",
+        "jobs:",
+        "  scan-pr:",
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        "      - uses: actions/checkout@v7",
+        "      - name: Run Lula crawl",
+        "        run: npx --yes lula2@0.9.5 crawl",
+        "        env:",
+        "          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}"
+      ],
+      "bad": 7,
+      "why": "crawl posts a review on the pull request, which is a write. With pull-requests: read the token can only look, so GitHub refuses the post with 403 even for pull requests from the same repository.",
+      "fix": "  pull-requests: write"
+    },
+    {
+      "title": "A Policy That Never Sees the File It Checks",
+      "context": "config.yaml contains transport.tls.enabled: true, yet sc-8 comes back not-satisfied on every run.",
+      "lines": [
+        "domain:",
+        "  type: file",
+        "  file-spec:",
+        "    filepaths:",
+        "      - name: config",
+        "        path: config.yaml",
+        "provider:",
+        "  type: opa",
+        "  opa-spec:",
+        "    rego: |",
+        "      package validate",
+        "      import rego.v1",
+        "      default validate := false",
+        "      validate if {",
+        "        input.transport.tls.enabled == true",
+        "      }"
+      ],
+      "bad": 14,
+      "why": "The file domain hands the parsed file to the policy under the name you give it, here config, so the value lives at input.config.transport.tls.enabled. Reading input.transport finds nothing, and the default false wins.",
+      "fix": "        input.config.transport.tls.enabled == true",
+      "level": "advanced"
+    },
+    {
+      "title": "A Resource Rule That Collects Nothing",
+      "context": "The validation runs without error and passes, but --save-resources shows an empty list even though privileged pods run in the shop namespace of the current context.",
+      "lines": [
+        "domain:",
+        "  type: kubernetes",
+        "  kubernetes-spec:",
+        "    resources:",
+        "      - name: pods",
+        "        resource-rule:",
+        "          version: v1",
+        "          resource: Pod",
+        "          namespaces: [shop]"
+      ],
+      "bad": 7,
+      "why": "The Kubernetes domain asks the API for a resource name, pods, not the kind, Pod. A rule naming the kind matches nothing, the domain collects an empty list, and a rule like no pod is privileged passes on it.",
+      "fix": "          resource: pods",
+      "level": "advanced"
+    },
+    {
+      "title": "A Component Definition Link Lula Cannot Follow",
+      "context": "validation.yaml sits next to component.yaml, but lula validate cannot resolve the link to it and runs no validation for sc-8.",
+      "lines": [
+        "          implemented-requirements:",
+        "            - uuid: 9c3e1b7a-6d24-4f8e-b059-1a7e3c5d9f20",
+        "              control-id: sc-8",
+        "              description: The service encrypts all transport with TLS.",
+        "              links:",
+        "                - href: ./validation.yaml",
+        "                  rel: lula"
+      ],
+      "bad": 5,
+      "why": "A Lula link takes one of three forms: #<uuid> for a validation in back-matter, a local path prefixed file:, or an https: URL. A bare relative path matches none of them, so Lula cannot tell it is a file.",
+      "fix": "                - href: file:./validation.yaml",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Compare the newest result in assessment-results.yaml against the threshold, so the job fails if a control got worse.",
+      "base": [
+        "lula",
+        "evaluate"
+      ],
+      "flags": [
+        "-f assessment-results.yaml"
+      ],
+      "extras": [
+        "--non-interactive",
+        "--save-resources",
+        "validate"
+      ],
+      "why": "evaluate is the gate: it exits 1 when a control regressed from the threshold, while validate exits 0 whenever it completes."
+    },
+    {
+      "prompt": "Before a cluster check, print only the name of the kubeconfig context Lula reads.",
+      "base": [
+        "kubectl",
+        "config",
+        "current-context"
+      ],
+      "flags": [],
+      "extras": [
+        "use-context",
+        "get-contexts",
+        "set-context"
+      ],
+      "why": "current-context prints one name, the cluster the Kubernetes domain reads. get-contexts prints a table of every context, and use-context changes which one is active."
+    },
+    {
+      "prompt": "Check an OSCAL component definition, component.yaml, against the schema.",
+      "base": [
+        "lula",
+        "tools",
+        "lint"
+      ],
+      "flags": [
+        "-f component.yaml"
+      ],
+      "extras": [
+        "dev",
+        "validate",
+        "compose"
+      ],
+      "why": "tools lint understands OSCAL documents only; pointed at a validation file it fails with a confusing key-count error."
+    },
+    {
+      "prompt": "Run component.yaml's checks without prompts and keep the evidence they collected, so you can confirm it is not empty.",
+      "base": [
+        "lula",
+        "validate"
+      ],
+      "flags": [
+        "-f component.yaml",
+        "--non-interactive",
+        "--save-resources"
+      ],
+      "extras": [
+        "--confirm-execution",
+        "-e=false",
+        "evaluate"
+      ],
+      "why": "--save-resources writes what each domain collected to a resources directory. An empty list there means the check judged nothing, so its pass proves nothing."
+    },
+    {
+      "prompt": "In CI, run the validations in compliance/component.yaml, append the result to compliance/assessment-results.yaml, and never stop for a prompt.",
+      "base": [
+        "lula",
+        "validate"
+      ],
+      "flags": [
+        "-f compliance/component.yaml",
+        "-o compliance/assessment-results.yaml",
+        "--non-interactive"
+      ],
+      "extras": [
+        "--confirm-execution",
+        "--save-resources",
+        "evaluate"
+      ],
+      "why": "-o appends to the results file that holds the committed threshold, and --non-interactive keeps the job from waiting on a prompt nobody can answer."
+    },
+    {
+      "prompt": "Check a Lula Validation file, validation.yaml, which is not an OSCAL document.",
+      "base": [
+        "lula",
+        "dev",
+        "lint"
+      ],
+      "flags": [
+        "-f validation.yaml"
+      ],
+      "extras": [
+        "tools",
+        "validate",
+        "compose"
+      ],
+      "why": "Validation files are Lula's own format, not OSCAL, so they have their own linter under dev.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Pull every linked validation into component.yaml's back-matter and write the result to component-composed.yaml, before handing it to another team.",
+      "base": [
+        "lula",
+        "tools",
+        "compose"
+      ],
+      "flags": [
+        "-f component.yaml",
+        "-o component-composed.yaml"
+      ],
+      "extras": [
+        "dev",
+        "generate",
+        "report"
+      ],
+      "why": "compose inlines each linked validation and rewrites its link to #<uuid>, so the document no longer depends on validation files the other team may not have.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Start the current Lula's web interface for the ./compliance control set on port 3000, without it opening a browser.",
+      "tiles": [
+        "npx",
+        "--yes",
+        "lula2@0.9.5",
+        "ui",
+        "--dir ./compliance",
+        "--port 3000",
+        "--no-open-browser"
+      ],
+      "extras": [
+        "--host 0.0.0.0",
+        "crawl",
+        "--post-mode=comment"
+      ],
+      "why": "--dir points the interface at the control set and --no-open-browser stops the browser launch; the interface has no authentication, so run it only on your own workstation.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "A validation creates a privileged test pod to prove the admission policy rejects it. In the disposable test cluster, run component.yaml's validations without prompts and allow that write.",
+      "base": [
+        "lula",
+        "validate"
+      ],
+      "flags": [
+        "-f component.yaml",
+        "--non-interactive",
+        "--confirm-execution"
+      ],
+      "extras": [
+        "--save-resources",
+        "-e=false",
+        "evaluate"
+      ],
+      "why": "Validations that create resources or make executable API calls run only with --confirm-execution, so a check that writes to a cluster never runs by accident; keep it to a cluster you can throw away.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Test k8s-validation.yaml against the saved pods in resources.json, stating that you expect the validation to fail.",
+      "base": [
+        "lula",
+        "dev",
+        "validate"
+      ],
+      "flags": [
+        "-f k8s-validation.yaml",
+        "-r resources.json",
+        "-e=false"
+      ],
+      "extras": [
+        "--save-resources",
+        "--confirm-execution",
+        "evaluate"
+      ],
+      "why": "-e=false makes the command exit 0 only when the result matches your expectation, so a policy edit that stops catching the privileged pod fails the test.",
+      "level": "advanced"
+    }
+  ]
+}

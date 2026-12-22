@@ -1,0 +1,584 @@
+{
+  "order": [
+    {
+      "title": "Sign an Image With a Key Pair and Check It",
+      "steps": [
+        "Create cosign.key and cosign.pub with cosign generate-key-pair",
+        "Sign the image digest with cosign.key",
+        "Verify the same digest with cosign.pub",
+        "Deploy the image once the check passes"
+      ],
+      "why": "The private key has to exist before it can sign, and verify can pass only after you attach a signature. You check before you deploy, so an image that fails the check never runs."
+    },
+    {
+      "title": "Find Why a Copied Image Has No Signatures",
+      "steps": [
+        "See cosign verify fail on the digest in the destination registry",
+        "Run cosign tree there and see that nothing is attached",
+        "Run cosign tree on the same digest in the source and see its signature",
+        "Copy again with a tool that brings attached signatures along",
+        "Run cosign verify in the destination registry again"
+      ],
+      "why": "cosign tree shows what is attached without needing any key. An empty list at the destination, while the source still lists a signature, means the copy left the signature behind. The digest did not change, so copying the signature across makes verify pass again."
+    },
+    {
+      "title": "Keyless Signing From CI to Verification",
+      "steps": [
+        "cosign gets a login token from the CI system",
+        "cosign sends the token and a temporary public key to Fulcio",
+        "Fulcio returns a 10-minute certificate tying the identity to that key",
+        "cosign signs the digest and records the signature in Rekor",
+        "cosign stores the signature beside the image and throws the private key away",
+        "A verifier checks the signer's identity and the Rekor record"
+      ],
+      "why": "Each step hands a proof to the next: the certificate ties the identity to the key, Rekor records the signature while that certificate is still valid, and the signature stored beside the image carries that record. That is why a verifier can trust it long after the 10 minutes are over."
+    },
+    {
+      "title": "Rotate a Signing Key",
+      "steps": [
+        "Generate the new key under a distinct name",
+        "Add its public half to every verifier, beside the old one",
+        "Switch signing to the new key and re-sign the images that must stay deployable",
+        "Confirm with cosign tree that each of those images carries the new signature",
+        "Remove the old public key from verifiers"
+      ],
+      "why": "Verifiers must accept the new key before you sign anything with it, or they reject new images. The old key stays trusted until every image that must keep running carries a signature under the new one, or withdrawing it blocks those images.",
+      "level": "advanced"
+    },
+    {
+      "title": "Respond to a Compromised Signing Key",
+      "steps": [
+        "Remove the compromised public key from every verifier immediately",
+        "Search the transparency log for entries made with that key",
+        "Decide which of those images you still trust",
+        "Re-sign the images you still trust under a clean key"
+      ],
+      "why": "Removing trust first blocks anything the attacker signs next, before you spend time working out what they already signed.",
+      "level": "advanced"
+    },
+    {
+      "title": "Carry Trust and Images Across an Air Gap",
+      "steps": [
+        "On the connected side, refresh the TUF cache and copy out the trusted root file",
+        "Save the image with its signatures and attestations to a directory",
+        "Carry the directory and the trusted root across the gap",
+        "On the disconnected side, verify the saved image against the carried trusted root",
+        "Load the verified image into the disconnected registry"
+      ],
+      "why": "The bundle already carries the inclusion proof, so offline verification needs only the trusted root to check the certificate and the log's key. That is why the trusted root has to cross the gap too.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Verify Finds No Signatures",
+      "stages": [
+        {
+          "evidence": "$ cosign verify --key cosign.pub\n  registry.example.test/app@sha256:<digest>\nError: no matching signatures",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "Run cosign tree on that exact digest",
+              true,
+              "cosign tree lists what is attached in either signature format, without any key, so it settles whether anything is there before you suspect the key."
+            ],
+            [
+              "Check the cosign.pub file for damage",
+              false,
+              "A damaged key file fails with a read or parse error, not no matching signatures."
+            ],
+            [
+              "Sign the same digest again yourself",
+              false,
+              "Signing again does not explain why verify did not find the existing signature, and your signature is not the one the release needs."
+            ],
+            [
+              "Verify with an identity check instead",
+              false,
+              "Changing how you verify does not tell you whether anything is attached to this digest at all."
+            ]
+          ]
+        },
+        {
+          "evidence": "You took the digest from crane digest app:1.4.0\ntoday. cosign tree on it lists nothing. The\nrelease notes name a different digest for 1.4.0.",
+          "ask": "Decide the likely cause.",
+          "options": [
+            [
+              "The tag moved to a build that nobody signed",
+              true,
+              "A tag can move to new bytes; a digest never does. The release signature names a digest, so the image the tag points at now carries nothing."
+            ],
+            [
+              "The registry deleted the signature by itself",
+              false,
+              "Registries do not remove attached signatures on their own, and the release notes already point at a different image."
+            ],
+            [
+              "cosign tree needs the public key to list anything",
+              false,
+              "cosign tree lists what is attached without any key, so a key problem cannot make the list empty."
+            ],
+            [
+              "The Rekor log is unreachable from this machine",
+              false,
+              "cosign tree reads what the registry holds; it does not need Rekor to list attached signatures."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "None of the Expected Identities Matched",
+      "stages": [
+        {
+          "evidence": "$ cosign verify --certificate-identity ...\nError: none of the expected identities\nmatched what was in the certificate",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "Print the identity and issuer in the certificate",
+              true,
+              "Printing the real subject and issuer with a match-anything check shows exactly what differs from your flags. Read it; never ship that check as the fix."
+            ],
+            [
+              "Change the identity check to accept any signer",
+              false,
+              "A match-anything check proves only that somebody signed, not who, and defeats the point of keyless verification."
+            ],
+            [
+              "Sign the image again from your own laptop",
+              false,
+              "Your signature carries your identity, not the workflow's, so it would not match either. The error says a certificate exists; read what it holds first."
+            ],
+            [
+              "Verify with cosign.pub instead of an identity",
+              false,
+              "A keyless signature has no key pair behind it, so there is no public key that could check it."
+            ]
+          ]
+        },
+        {
+          "evidence": "Printed subject:\nhttps://github.com/example-org/app/.github/workflows\n  /release.yml@refs/tags/v1.4.0\nExpected: ...@refs/heads/main",
+          "ask": "Decide the cause.",
+          "options": [
+            [
+              "The check pins main; this build ran from a tag",
+              true,
+              "The repository and workflow file match; only the ref differs, so the verify command's branch pin is too narrow for this image."
+            ],
+            [
+              "A later commit renamed the release workflow file",
+              false,
+              "The printed subject still names release.yml, the same file the check expects."
+            ],
+            [
+              "The issuer URL in the verify command is wrong",
+              false,
+              "The evidence shows a mismatch in the ref at the end of the subject, not in the issuer."
+            ],
+            [
+              "Another repository's workflow signed the image",
+              false,
+              "The printed subject names the same repository, example-org/app, that the check expects."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "No Pod Can Start in an Opted-In Namespace",
+      "stages": [
+        {
+          "evidence": "Every new pod in namespace shop fails with:\nfailed calling webhook ... connection refused\nshop carries policy.sigstore.dev/include=true.",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "Check the policy webhook pods in cosign-system",
+              true,
+              "failed calling webhook means the API server could not reach the service that checks signatures. With failurePolicy Fail, no answer means the API server refuses every pod, so see whether those pods run."
+            ],
+            [
+              "Sign every image in the namespace again",
+              false,
+              "Nothing checked the signatures: the webhook did not answer at all, so new signatures change nothing."
+            ],
+            [
+              "Run cosign verify on one failing image",
+              false,
+              "A passing verify proves the signature is fine, but the pods still fail because the service that checks them is not answering."
+            ],
+            [
+              "Delete the failing pods so new ones start",
+              false,
+              "New pods go through the same webhook call and fail the same way."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl -n cosign-system get pods\npolicy-controller-webhook-5d9f  0/1  CrashLoopBackOff\nThe chart runs one webhook replica.",
+          "ask": "Decide the next move.",
+          "options": [
+            [
+              "Fix the webhook pod, then run two replicas",
+              true,
+              "Read the pod's events and logs to see why it is not ready. Once it runs, a second replica keeps one crash from blocking every pod in the namespace."
+            ],
+            [
+              "Remove the include label from shop for good",
+              false,
+              "That switches off signature checks for the namespace. Use it only to restore service for a short time, record that you did, and add the label back."
+            ],
+            [
+              "Scale the app Deployment down and back up",
+              false,
+              "New pods still need the webhook's answer, so they fail the same way."
+            ],
+            [
+              "Switch the policy from enforce to warn mode",
+              false,
+              "Warn mode still needs the webhook to answer. While no webhook pod is ready, the API server refuses the pods either way."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Cluster Rejects an Image That Verifies From Your Workstation",
+      "stages": [
+        {
+          "evidence": "cosign verify passes locally.\npolicy-controller rejects the pod in the\nnamespace production.",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "Read the message in the FailedCreate event",
+              true,
+              "The webhook's own message names which check failed, which narrows the cause before you touch any configuration."
+            ],
+            [
+              "Rebuild and re-sign the image, then retry",
+              false,
+              "Nothing yet points at a changed image, and you have not read the event message."
+            ],
+            [
+              "Delete the pod so the ReplicaSet recreates it",
+              false,
+              "A new pod from the same controller meets the same policy and fails the same way."
+            ],
+            [
+              "Turn off enforcement for the namespace",
+              false,
+              "That restores the pod without ever finding out why the policy rejected it."
+            ]
+          ]
+        },
+        {
+          "evidence": "Event message: no matching signatures found\nfor authority release-workflow",
+          "ask": "Decide the likely cause.",
+          "options": [
+            [
+              "cosign v3 wrote a bundle; the policy reads legacy",
+              true,
+              "The default signatureFormat only reads the .sig tag cosign v2 wrote, so a v3 bundle signature looks like no signature at all to it."
+            ],
+            [
+              "The pod lacks imagePullSecrets for the registry",
+              false,
+              "A missing pull credential produces a different message about reading the registry, not no matching signatures."
+            ],
+            [
+              "The namespace lacks the policy.sigstore.dev label",
+              false,
+              "This policy would not check an unlabeled namespace at all, so it would reject nothing."
+            ],
+            [
+              "The policy trusts a different OIDC issuer URL",
+              false,
+              "An issuer mismatch would name the identity in the rejection, not report no matching signatures found."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Namespace That Never Opted In",
+      "context": "Unsigned images start without complaint in namespace payments, while namespace shop, set up the same week, refuses them. The signature policy covers both.",
+      "lines": [
+        "apiVersion: v1",
+        "kind: Namespace",
+        "metadata:",
+        "  name: payments",
+        "  labels:",
+        "    team: payments",
+        "    policy.sigstore.dev/include: \"false\""
+      ],
+      "bad": 6,
+      "why": "Policy-controller checks only namespaces labeled policy.sigstore.dev/include=true. With the value false the namespace never opts in, so every image there runs unchecked.",
+      "fix": "    policy.sigstore.dev/include: \"true\""
+    },
+    {
+      "title": "A Workflow With No Token to Sign With",
+      "context": "Keyless signing needs the job to get a login token from GitHub. The sign step fails every run with no ambient credential found, while the same job pushes the image without trouble.",
+      "lines": [
+        "permissions:",
+        "  contents: read",
+        "  packages: write",
+        "  id-token: read",
+        "",
+        "jobs:",
+        "  release:",
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        "      - uses: actions/checkout@v7",
+        "      - uses: sigstore/cosign-installer@v4.1.4",
+        "        with:",
+        "          cosign-release: \"v3.1.6\""
+      ],
+      "bad": 3,
+      "why": "id-token: write lets the job request a login token, an OIDC token, to exchange at Fulcio for a certificate. Set to read, the job has no ambient credential, so the sign step fails.",
+      "fix": "  id-token: write"
+    },
+    {
+      "title": "A Release Script That Signs the Tag",
+      "context": "The release log says it signed app@sha256:<digest>, but cosign tree on that digest sometimes lists nothing. Another build pushed app:1.4.0 between the lookup and the sign.",
+      "lines": [
+        "#!/usr/bin/env bash",
+        "set -euo pipefail",
+        "IMAGE=registry.example.test/app",
+        "docker build -t \"$IMAGE:1.4.0\" .",
+        "docker push \"$IMAGE:1.4.0\"",
+        "DIGEST=$(crane digest \"$IMAGE:1.4.0\")",
+        "cosign sign --key cosign.key \"$IMAGE:1.4.0\"",
+        "echo \"signed $IMAGE@$DIGEST\""
+      ],
+      "bad": 6,
+      "why": "Signing a tag signs whatever the tag points at when cosign runs, and a tag can move. Signing the digest the script looked up binds the signature to exactly the bytes it reports.",
+      "fix": "cosign sign --key cosign.key \"$IMAGE@$DIGEST\""
+    },
+    {
+      "title": "A Cluster Image Policy That Reads the Wrong Format",
+      "context": "The policy rejects images signed in cosign v3's default bundle format with no matching signatures, even though cosign verify passes against the same image from a workstation.",
+      "lines": [
+        "apiVersion: policy.sigstore.dev/v1beta1",
+        "kind: ClusterImagePolicy",
+        "metadata:",
+        "  name: signed-by-release-workflow",
+        "spec:",
+        "  mode: enforce",
+        "  images:",
+        "    - glob: \"registry.example.test/**\"",
+        "  authorities:",
+        "    - name: release-workflow",
+        "      signatureFormat: legacy",
+        "      keyless:",
+        "        url: https://fulcio.sigstore.dev",
+        "        identities:",
+        "          - issuer: https://token.actions.githubusercontent.com",
+        "            subjectRegExp: \"^https://github.com/example-org/app/.*$\""
+      ],
+      "bad": 10,
+      "why": "cosign v3 signs by default as a Sigstore bundle attached through OCI referrers. The legacy signatureFormat only reads the .sig tag that cosign v2 wrote, so it finds nothing for a v3 signature.",
+      "fix": "      signatureFormat: bundle",
+      "level": "advanced"
+    },
+    {
+      "title": "A CUE Policy That Fails a Valid Attestation",
+      "context": "Every attestation fails this policy, even though cosign verify-attestation --type slsaprovenance1 confirms a valid, correctly signed attestation exists.",
+      "lines": [
+        "predicateType: \"https://slsa.dev/provenance/v0.2\"",
+        "predicate: {",
+        "    runDetails: {",
+        "        builder: {",
+        "            id: =~\"^https://github.com/actions/runner/\"",
+        "        }",
+        "    }",
+        "}"
+      ],
+      "bad": 0,
+      "why": "Policy evaluation reads the whole statement, so the predicateType it expects must match the type the workflow attached the attestation with. The workflow attaches slsaprovenance1, whose predicate type URI is v1, not v0.2.",
+      "fix": "predicateType: \"https://slsa.dev/provenance/v1\"",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Find the digest that the tag app:1.4.0 points at right now, so you can sign it.",
+      "base": [
+        "crane",
+        "digest",
+        "registry.example.test/app:1.4.0"
+      ],
+      "flags": [],
+      "extras": [
+        "manifest",
+        "copy",
+        "registry.example.test/app:latest"
+      ],
+      "why": "crane digest prints the sha256 fingerprint the tag names at this moment. You sign that digest, because the tag can move later."
+    },
+    {
+      "prompt": "List every signature and attestation attached to the image, without needing any key.",
+      "base": [
+        "cosign",
+        "tree",
+        "registry.example.test/app@sha256:<digest>"
+      ],
+      "flags": [],
+      "extras": [
+        "verify",
+        "download",
+        "clean"
+      ],
+      "why": "cosign tree reads both the legacy tag format and the v3 referrer format, so it shows what is attached no matter which version signed it."
+    },
+    {
+      "prompt": "Sign the image by digest with the key cosign.key.",
+      "base": [
+        "cosign",
+        "sign",
+        "registry.example.test/app@sha256:<digest>"
+      ],
+      "flags": [
+        "--key cosign.key"
+      ],
+      "extras": [
+        "verify",
+        "attest",
+        "--key cosign.pub"
+      ],
+      "why": "Signing by digest, not a tag, binds the signature to the exact bytes the digest names. The private key cosign.key signs; the public key only checks."
+    },
+    {
+      "prompt": "Check the image's signature with the public key cosign.pub before you deploy it.",
+      "base": [
+        "cosign",
+        "verify",
+        "registry.example.test/app@sha256:<digest>"
+      ],
+      "flags": [
+        "--key cosign.pub"
+      ],
+      "extras": [
+        "sign",
+        "attest",
+        "--key cosign.key"
+      ],
+      "why": "verify checks a signature with the public half of the pair. Exit code 0 means at least one valid signature matched."
+    },
+    {
+      "prompt": "Attach the facts in facts.json to the image as a signed attestation, signing with cosign.key.",
+      "base": [
+        "cosign",
+        "attest",
+        "registry.example.test/app@sha256:<digest>"
+      ],
+      "flags": [
+        "--key cosign.key",
+        "--predicate facts.json"
+      ],
+      "extras": [
+        "sign",
+        "verify",
+        "--key cosign.pub"
+      ],
+      "why": "attest wraps the facts in a signed statement about this one digest and attaches it beside the image. cosign tree then lists it."
+    },
+    {
+      "prompt": "Verify that the release.yml workflow of example-org/app, run on the main branch in GitHub Actions, signed the image.",
+      "base": [
+        "cosign",
+        "verify",
+        "registry.example.test/app@sha256:<digest>"
+      ],
+      "flags": [
+        "--certificate-identity https://github.com/example-org/app/.github/workflows/release.yml@refs/heads/main",
+        "--certificate-oidc-issuer https://token.actions.githubusercontent.com"
+      ],
+      "extras": [
+        "--key cosign.pub",
+        "--certificate-identity-regexp '.*'",
+        "sign"
+      ],
+      "why": "Pinning both the identity and the issuer is the whole check keyless verification runs. A match-anything pattern proves only that somebody signed.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Sign a multi-arch image and every platform image it indexes.",
+      "base": [
+        "cosign",
+        "sign",
+        "registry.example.test/app@sha256:<digest>"
+      ],
+      "flags": [
+        "--key cosign.key",
+        "--recursive"
+      ],
+      "extras": [
+        "verify",
+        "attest",
+        "--yes"
+      ],
+      "why": "--recursive signs the index and each platform image, so a client that pulls only one platform still finds a signature.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Sign a release file with a CI identity, writing a bundle.",
+      "base": [
+        "cosign",
+        "sign-blob",
+        "release.tar.gz"
+      ],
+      "flags": [
+        "--yes",
+        "--bundle release.tar.gz.sigstore.json"
+      ],
+      "extras": [
+        "verify-blob",
+        "attest-blob",
+        "--key cosign.key"
+      ],
+      "why": "A file has no registry to hold a signature, so cosign writes everything a verifier needs into one bundle file beside it.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Verify a provenance attestation of type slsaprovenance1 signed by a given GitHub Actions workflow.",
+      "base": [
+        "cosign",
+        "verify-attestation",
+        "registry.example.test/app@sha256:<digest>"
+      ],
+      "flags": [
+        "--type slsaprovenance1",
+        "--certificate-identity https://github.com/example-org/app/.github/workflows/release.yml@refs/heads/main",
+        "--certificate-oidc-issuer https://token.actions.githubusercontent.com"
+      ],
+      "extras": [
+        "attest",
+        "verify",
+        "--policy"
+      ],
+      "why": "--type must match the type cosign attest gave the attestation, or cosign reports no attestations even though one exists.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Copy the image to another registry, including its signatures and attestations.",
+      "base": [
+        "oras",
+        "cp",
+        "registry.example.test/app@sha256:<digest>",
+        "registry.internal.test/app:1.4.0"
+      ],
+      "flags": [
+        "--recursive"
+      ],
+      "extras": [
+        "pull",
+        "push",
+        "--plain-http"
+      ],
+      "why": "A copy that ignores referrers leaves the signatures behind, so verify fails at the far registry. --recursive makes oras cp follow referrers too, and the digest does not change, so the signatures stay valid.",
+      "level": "advanced"
+    }
+  ]
+}

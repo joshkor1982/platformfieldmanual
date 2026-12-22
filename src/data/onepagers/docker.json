@@ -1,0 +1,99 @@
+{
+  "title": "Docker",
+  "one_line": "Docker packages an app with everything it needs into an image, then runs that image as a container that behaves the same on any Linux machine.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": { "kind": "flow", "nodes": ["Your app", "Image", "Container"] },
+      "bullets": [
+        "Apps break when the next machine has different libraries or versions.",
+        "An image bundles the app with every file it needs to run.",
+        "A container is that image running as an isolated process."
+      ]
+    },
+    {
+      "title": "Not a Virtual Machine",
+      "diagram": { "kind": "stack", "container": "One Linux host", "nodes": ["Container A", "Container B", "Shared kernel"], "note": "Containers share the host's kernel instead of booting their own." },
+      "bullets": [
+        "A container gets its own files, network and process list.",
+        "It shares the host's kernel, so it starts in milliseconds.",
+        "A different kernel, such as Windows, needs a virtual machine instead."
+      ]
+    },
+    {
+      "title": "Building an Image",
+      "diagram": { "kind": "flow", "nodes": ["Dockerfile", "Build steps", "Stacked layers", "Image"] },
+      "bullets": [
+        "A Dockerfile is a recipe of steps that build the image.",
+        "Each step that changes files adds a read-only layer.",
+        "Unchanged steps reuse cached layers, so rebuilds run fast."
+      ]
+    },
+    {
+      "title": "Naming an Image",
+      "diagram": { "kind": "set", "nodes": ["Registry", "Repository", "Tag", "Digest"] },
+      "bullets": [
+        "A registry is the server that stores images, grouped into repositories.",
+        "A tag like 1.4.2 is a label the owner can move later.",
+        "A digest is a fingerprint that always names the same image."
+      ]
+    },
+    {
+      "title": "Client and Daemon",
+      "diagram": { "kind": "flow", "nodes": ["docker command", "Docker daemon", "containerd", "runc"] },
+      "bullets": [
+        "The docker command only sends requests to a background service.",
+        "That daemon hands the work to containerd, which manages containers.",
+        "runc makes the kernel calls that create the isolated process."
+      ]
+    },
+    {
+      "title": "Keeping Data",
+      "diagram": { "kind": "flow", "nodes": ["Container removed", "Its changes gone", "Volume remains"] },
+      "bullets": [
+        "Each container writes to a thin layer that Docker deletes with it.",
+        "A volume is storage that outlives any container using it.",
+        "Put databases and uploads in a volume, never the container layer."
+      ]
+    },
+    {
+      "title": "Running a Stack",
+      "diagram": { "kind": "flow", "nodes": ["compose.yaml", "docker compose up", "Apps, network, data"] },
+      "bullets": [
+        "Compose describes several containers that work together in one file.",
+        "One command starts the whole stack with its network and volumes.",
+        "Containers in a stack reach each other by service name."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["Cannot connect", "Port allocated", "Exits at once"] },
+      "bullets": [
+        "Cannot connect to the Docker daemon: check systemctl status docker first.",
+        "Port is already allocated: find the holder with docker ps --filter publish=8080.",
+        "Container exits at once: docker logs shows its last output."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "docker version", "does": "Check client and daemon" },
+    { "code": "docker run -d --name web -p 8080:80 nginx:1.27", "does": "Run nginx on port 8080" },
+    { "code": "docker build -t <name>:<tag> .", "does": "Build an image" },
+    { "code": "docker ps -a", "does": "List all containers" },
+    { "code": "docker logs --since 10m <name>", "does": "Read recent output" },
+    { "code": "docker exec -it <name> sh", "does": "Open a shell inside" },
+    { "code": "docker compose up -d", "does": "Start a stack" },
+    { "code": "docker compose down", "does": "Stop a stack" },
+    { "code": "docker push <registry>/<repo>:<tag>", "does": "Upload an image" },
+    { "code": "docker system df -v", "does": "Show disk usage" }
+  ],
+  "nuggets": [
+    "Membership in the docker group equals root on the host.",
+    "Pin production images by digest, never by latest.",
+    "Podman runs rootless by default and runs the same images.",
+    "Pass secrets as build secrets, not build arguments.",
+    "EXPOSE documents a port; only -p publishes it.",
+    "Rootless mode limits the damage if Docker is compromised."
+  ],
+  "remember": "An image is the read-only package; only volumes keep data a container writes."
+}

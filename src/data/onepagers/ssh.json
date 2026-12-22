@@ -1,0 +1,125 @@
+{
+  "title": "SSH",
+  "one_line": "SSH gives you an encrypted, authenticated connection to another machine, so you can run a shell, run commands, copy files and reach its ports.",
+  "panels": [
+    {
+      "title": "SSH Defined",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Your machine", "Encrypted link", "Remote server"]
+      },
+      "bullets": [
+        "SSH lets you work in a shell on a machine across the network.",
+        "Everything on the link is encrypted, so nobody in between can read it.",
+        "The same connection also copies files and carries other network traffic."
+      ]
+    },
+    {
+      "title": "Two Kinds of Keys",
+      "diagram": {
+        "kind": "set",
+        "container": "Two Jobs",
+        "nodes": ["Host key: the server", "User key: you"]
+      },
+      "bullets": [
+        "A key pair is a private half you keep and a public copy.",
+        "The server's host key proves you reached the machine you meant.",
+        "Your user key proves who you are, with no password sent."
+      ]
+    },
+    {
+      "title": "The Login Flow",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Agree encryption", "Server proves", "You prove", "Shell opens"]
+      },
+      "bullets": [
+        "Your client checks the server's key against its saved list, known_hosts.",
+        "You sign a challenge with your private key, which never leaves you.",
+        "The server checks that signature against the public keys in authorized_keys."
+      ]
+    },
+    {
+      "title": "The First Connection",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Unknown server", "Show fingerprint", "You confirm", "Saved"]
+      },
+      "bullets": [
+        "The first time, ssh shows the server key's fingerprint and asks you.",
+        "Confirm that fingerprint through a trusted channel before you type yes.",
+        "Later, a changed key is refused, because it may be an attacker."
+      ]
+    },
+    {
+      "title": "Set Up Key Login",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Generate pair", "Copy public half", "Log in"]
+      },
+      "bullets": [
+        "ssh-keygen makes the pair; protect the private half with a passphrase.",
+        "ssh-copy-id adds your public half to the server's authorized_keys file.",
+        "The agent holds your unlocked key, so you type the passphrase once."
+      ]
+    },
+    {
+      "title": "Reach Hidden Machines",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["You", "Jump host", "Internal server"]
+      },
+      "bullets": [
+        "Many networks expose one jump host and keep other machines internal.",
+        "ssh -J goes through it, encrypted all the way to the target.",
+        "A config file entry saves the address, user and jump host."
+      ]
+    },
+    {
+      "title": "Tunnels",
+      "diagram": {
+        "kind": "set",
+        "container": "Where the Port Opens",
+        "nodes": ["Local: your machine", "Remote: the server", "Dynamic: a proxy"]
+      },
+      "bullets": [
+        "A local forward brings a remote service to a port on your machine.",
+        "A remote forward lets the server reach a service on your machine.",
+        "A dynamic forward makes ssh a proxy that reaches many destinations."
+      ]
+    },
+    {
+      "title": "Failed Logins",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["Permission denied", "Host key changed", "Timed out"]
+      },
+      "bullets": [
+        "Permission denied (publickey): your key is not in authorized_keys.",
+        "Host identification changed: confirm the rebuild, then run ssh-keygen -R <host>.",
+        "Timeout: a firewall or wrong address drops packets; refused: sshd is down."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "ssh <user>@<host>", "does": "Connect to a host" },
+    { "code": "ssh -p 2222 <user>@<host>", "does": "Connect on another port" },
+    { "code": "ssh-keygen -t ed25519 -C \"<label>\"", "does": "Generate a key pair" },
+    { "code": "ssh-copy-id -i <key>.pub <user>@<host>", "does": "Install a public key" },
+    { "code": "ssh-add <key>", "does": "Add key to agent" },
+    { "code": "ssh -J <bastion> <user>@<host>", "does": "Jump through a bastion" },
+    { "code": "ssh -L 5432:localhost:5432 <host>", "does": "Forward a local port" },
+    { "code": "ssh -vvv <host>", "does": "Debug a connection" }
+  ],
+  "nuggets": [
+    "known_hosts protects you; authorized_keys protects the server.",
+    "Never set StrictHostKeyChecking no to silence a changed key.",
+    "Keys need mode 600; a group-writable .ssh is ignored.",
+    "For many machines, certificates replace editing authorized_keys everywhere.",
+    "Forward your agent only to hosts you trust.",
+    "Keep a second session open while you change server settings.",
+    "The SSH server listens on TCP port 22 by default.",
+    "Ed25519 is the key type to generate today."
+  ],
+  "remember": "The host key proves the server, and your user key proves you."
+}

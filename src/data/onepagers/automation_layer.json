@@ -1,0 +1,127 @@
+{
+  "title": "Choosing Your Automation Layer",
+  "one_line": "Choosing an automation layer means deciding which tool builds and maintains each part of a platform, from physical servers up to applications, with one tool per part.",
+  "panels": [
+    {
+      "title": "The Stakes",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Build the network", "Pass its address", "Deploy the app"]
+      },
+      "bullets": [
+        "Example: OpenTofu builds the network and a managed cluster.",
+        "A controller in the cluster then installs the web service from Git.",
+        "No tool does every layer well; choose which tool owns each."
+      ]
+    },
+    {
+      "title": "Layers of a Platform",
+      "diagram": {
+        "kind": "stack",
+        "container": "A platform",
+        "nodes": ["Applications", "Clusters", "Cloud and network", "Operating system", "Machines, firmware"],
+        "note": "A separate loop keeps every layer matching its description."
+      },
+      "bullets": [
+        "Machines and firmware cover physical servers and their boot settings.",
+        "Cloud and network cover accounts, networks, DNS and storage.",
+        "A cluster is a group of machines that runs containers together."
+      ]
+    },
+    {
+      "title": "Steps or End State",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["Imperative: steps", "Declarative: result"]
+      },
+      "bullets": [
+        "An imperative tool runs the steps you write, in order.",
+        "A declarative tool takes the end state and works out the steps.",
+        "Declarative tools are safer to rerun because they change only differences."
+      ]
+    },
+    {
+      "title": "Once or Always",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["One-shot: on demand", "Continuous: a loop"]
+      },
+      "bullets": [
+        "A one-shot tool acts only when someone runs it.",
+        "A continuous tool, a controller, checks and corrects in a loop.",
+        "Drift is any change the tool did not make, like a hand edit."
+      ]
+    },
+    {
+      "title": "Match Tool to Layer",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["Rare, risky: plan", "Frequent: controller"]
+      },
+      "bullets": [
+        "Layers that change rarely and break badly, like networks, suit plans.",
+        "A plan lists every create, change and delete before anything happens.",
+        "Layers that change often, like applications, suit a controller."
+      ]
+    },
+    {
+      "title": "One Owner per Resource",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Two owners", "Each reverts other", "Setting flips back"]
+      },
+      "bullets": [
+        "A resource is any object automation creates, like a VM or DNS record.",
+        "Only the owner writes it; other tools may read it.",
+        "Two owners undo each other on every run, with no error shown."
+      ]
+    },
+    {
+      "title": "Hand Off Data",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Tool builds VM", "Publishes address", "Next tool reads it"]
+      },
+      "bullets": [
+        "A hand-off passes an address, an ID or a file in Git.",
+        "OpenTofu owns the VM; Ansible owns the packages inside it.",
+        "A stale inventory makes Ansible skip new machines; generate it each run."
+      ]
+    },
+    {
+      "title": "Common Tools",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["Terraform", "OpenTofu", "Pulumi", "Ansible", "Argo CD", "Flux"]
+      },
+      "bullets": [
+        "Terraform, OpenTofu and Pulumi build cloud resources on demand.",
+        "Ansible configures what runs inside machines when you run it.",
+        "Argo CD and Flux keep clusters matching Git continuously."
+      ]
+    }
+  ],
+  "core": {
+    "title": "Rules for Choosing",
+    "items": [
+      "Name exactly one owning tool for every resource.",
+      "Pass data between tools, never shared ownership.",
+      "Prefer a reviewed plan for layers that change rarely and break badly.",
+      "Prefer a controller for layers that must stay correct between changes.",
+      "Release a resource from its old owner before a new tool adopts it.",
+      "Bootstrap the cluster's deploy controller once, then let it manage itself."
+    ],
+    "note": "Removing a declaration usually deletes the real thing unless you release it first."
+  },
+  "nuggets": [
+    "A lost Terraform state deletes nothing, but the tool forgets.",
+    "Ansible keeps no state, so a removed task leaves resources running.",
+    "A tool nobody can debug at night is the wrong tool.",
+    "Hand fixes vanish on the next run unless written into code.",
+    "One bad Terraform change can block everyone sharing that state.",
+    "A controller fixes nothing once its own cluster is gone.",
+    "Terraform's license still allows internal production use.",
+    "Nightly drift check: tofu plan -detailed-exitcode; exit 2 means changes."
+  ],
+  "remember": "Give every resource one owner, and pass data, never shared ownership."
+}

@@ -1,0 +1,218 @@
+{
+  "title": "LLMs and Agents",
+  "cards": [
+    {
+      "name": "large language model",
+      "group": "core model concepts",
+      "answer": "A program that writes text by predicting the next fragment again and again.",
+      "note": "Given the text so far, it picks a likely next piece, appends it and repeats. Given 'The capital of France is', it picks 'Paris' and carries on from there."
+    },
+    {
+      "name": "token",
+      "group": "core model concepts",
+      "answer": "A chunk of text the model reads and writes, not a character.",
+      "note": "Tokens do not line up evenly with letters or digits, so exact counting and digit arithmetic can come out wrong. Send anything that must be exactly right to a tool that computes it."
+    },
+    {
+      "name": "what a model remembers between calls",
+      "group": "core model concepts",
+      "answer": "Nothing; the application sends earlier messages again with every call.",
+      "note": "Using a model does not change what it learned in training, so your chats teach it nothing. Continuity comes only from the context the application assembles and sends each time."
+    },
+    {
+      "name": "context window",
+      "group": "core model concepts",
+      "answer": "The hard limit on how much input and output fit into one call.",
+      "note": "A model recalls a fact in the middle of a long input less reliably than one at either end. Select or summarize what goes in, because twenty relevant log lines beat the whole log."
+    },
+    {
+      "name": "sampling",
+      "group": "core model concepts",
+      "answer": "The partly random pick of the next token from the model's likely choices.",
+      "note": "Because the pick is partly random, the same prompt can give two different answers back to back. Test each example several times instead of trusting a single run."
+    },
+    {
+      "name": "tool call",
+      "group": "tool use and agents",
+      "answer": "Text naming a function and its arguments; your code decides whether it runs.",
+      "note": "The model never executes anything itself; it only writes a request. Your code checks the request, runs it or refuses, and sends the result back as new context."
+    },
+    {
+      "name": "harness",
+      "group": "tool use and agents",
+      "answer": "The program that runs the loop around a model and its tools.",
+      "note": "It has two jobs: deciding what goes into the next call, and deciding what the model may trigger. Both are ordinary software decisions that you write and control, not a property of the model."
+    },
+    {
+      "name": "agent",
+      "group": "tool use and agents",
+      "answer": "A program that runs a model and its tools in a loop until a task is done.",
+      "note": "The model inside it never executes anything; it only writes text describing a call it wants made. One agent with good tools beats most designs that split the work across several."
+    },
+    {
+      "name": "tool declaration",
+      "group": "tool use and agents",
+      "answer": "A name, description and argument schema sent so the model knows what it may call.",
+      "note": "The harness sends every declaration with each call, so each tool you declare costs tokens every time. A description that says when to use the tool, not only what it does, helps the model pick the right one."
+    },
+    {
+      "name": "context assembly",
+      "group": "tool use and agents",
+      "answer": "Deciding exactly what material goes into a model's next call.",
+      "note": "Choosing what the model sees affects answer quality more than adding a second cooperating agent. Most complaints that a model cannot do something mean it was never shown the material."
+    },
+    {
+      "name": "permissioning",
+      "group": "tool use and agents",
+      "answer": "Deciding exactly what actions a harness lets a model trigger.",
+      "note": "Getting it right decides safety, the same way context assembly decides quality. Running a call is the one step in the loop your own code controls, so that is where the limits go."
+    },
+    {
+      "name": "choosing a model by its public benchmark score",
+      "group": "evaluation and model selection",
+      "answer": "Use it for a rough shortlist only, then test candidates on your own examples.",
+      "note": "Training data includes text about public benchmarks, so part of a score can be recall rather than skill. Labs also tune toward the public suites, so a high score says little about your task."
+    },
+    {
+      "name": "pin the exact model ID",
+      "group": "evaluation and model selection",
+      "answer": "Locks a deployment to one specific released snapshot instead of a name that can move.",
+      "note": "An alias such as Gemini's -latest can move to a newer release with no change on your side. Pinning the exact ID means a model changes only when you choose to change it."
+    },
+    {
+      "name": "golden set",
+      "group": "evaluation and model selection",
+      "answer": "A fixed collection of real inputs paired with their already known correct answers.",
+      "note": "Grading your own real examples is far more reliable than judging a model by feel. Run every item more than once and report a pass rate, since one run can be lucky or unlucky."
+    },
+    {
+      "name": "setting the pass bar after the results are in",
+      "group": "evaluation and model selection",
+      "answer": "Lets the target bend to whatever the results showed, so the test proves nothing.",
+      "note": "A pass bar is a number written down before testing, such as 9 of 10 exact matches and zero format errors. Writing it first is what keeps the comparison between candidates honest."
+    },
+    {
+      "name": "model tier",
+      "group": "evaluation and model selection",
+      "answer": "A rough price and capability band, such as small, mid or frontier, that outlasts model names.",
+      "note": "Model names change every few months, but the bands stay stable. Test from the cheapest band up and keep the first one that passes your own examples."
+    },
+    {
+      "name": "prompt injection",
+      "group": "agent safety concepts",
+      "answer": "Planted text the model obeys because nothing separates data from commands.",
+      "note": "A model cannot tell text you asked it to read apart from your real instructions. No reliable fix exists today, so limit what any instruction could reach instead."
+    },
+    {
+      "name": "lethal trifecta",
+      "group": "agent safety concepts",
+      "answer": "Private data, untrusted content and outbound communication, all held together.",
+      "note": "An agent holding all three can be told by planted text to take the private data and send it out. Remove one of the three instead of adding a warning to the instructions."
+    },
+    {
+      "name": "a short-lived token scoped to one task",
+      "group": "agent safety concepts",
+      "answer": "A control that still holds when planted text fools the model, because code checks it.",
+      "note": "A scoped credential that expires holds even when planted text fools the model, unlike a written note asking for care. Put anything whose failure you cannot accept behind a gate enforced in code, not a politely worded instruction."
+    },
+    {
+      "name": "human gate",
+      "group": "agent safety concepts",
+      "answer": "A required approval, enforced as code, before an irreversible action runs.",
+      "note": "Show the reviewer the exact action and its destination, since a summary can hide what a payload contains. Never let an agent approve or merge its own work."
+    },
+    {
+      "name": "sandbox",
+      "group": "agent safety concepts",
+      "answer": "An environment that limits what a successful compromise can reach.",
+      "note": "It bounds the worst case by the machine rather than by the agent's good behavior. It does not stop an attack that uses the agent's own permitted actions, so scoped credentials and human gates still matter."
+    },
+    {
+      "name": "the model invents a function flag or citation",
+      "group": "failure modes",
+      "answer": "Means the model returned a fluent guess rather than a retrieved fact.",
+      "note": "A model asked for a fact it lacks does not return nothing; it returns the most plausible continuation. Check any flag or citation you depend on against the real help text, source or a test."
+    },
+    {
+      "name": "the agent forgets what it was told earlier",
+      "group": "failure modes",
+      "answer": "Means the window overflowed, or stale material crowded out the fact.",
+      "note": "Once the context window fills, the harness drops or shortens the oldest content, often with no visible error. Starting a fresh session with only the material still needed works better than arguing."
+    },
+    {
+      "name": "an agent gets a count or a sum wrong",
+      "group": "failure modes",
+      "answer": "Usually means it guessed from text fragments; hand exact math to a tool that computes.",
+      "note": "The model reads tokens, not single digits or letters, so counting and arithmetic can come out wrong. A small tool that does the calculation in code gives the exact answer every time."
+    },
+    {
+      "name": "the agent repeats the same failing approach",
+      "group": "failure modes",
+      "answer": "Usually means the tool returns no new detail, so the model has nothing to change.",
+      "note": "Each failure makes the model sample closer to what already failed, because it has no new information. Make the failing tool return the specific error, not a bare exit code."
+    },
+    {
+      "name": "temperature",
+      "group": "core model concepts",
+      "answer": "A setting that flattens or sharpens the model's predicted probability spread.",
+      "note": "Temperature 0 only approximates always taking the most probable token, and hosted batching still varies results. Some current hosted models reject the temperature parameter outright, so check the model's documentation first.",
+      "level": "advanced"
+    },
+    {
+      "name": "requests fail or output shifts after a model change",
+      "group": "failure modes",
+      "answer": "Usually means the new release rejects a parameter, or a moved alias resolved differently.",
+      "note": "An alias that can move to a newer release without warning, such as Gemini's -latest, often causes failed requests after a model change. Read the error body, then the provider's migration notes, to tell the causes apart.",
+      "level": "advanced"
+    },
+    {
+      "name": "a local model ignores part of a long input",
+      "group": "failure modes",
+      "answer": "Usually means the runtime capped context below what the app sent.",
+      "note": "Ollama sets its default context from whatever GPU memory it finds on the host machine, for example 4K tokens below 24 GiB of VRAM. Raise OLLAMA_CONTEXT_LENGTH, then confirm with ollama ps that the model still fits in memory.",
+      "level": "advanced"
+    },
+    {
+      "name": "MCP host",
+      "group": "MCP concepts",
+      "answer": "The application that owns a conversation and asks for user consent.",
+      "note": "The host enforces permissions across every connected server rather than trusting any single server to police its own actions. One MCP client exists underneath the host for each server, so no server can see into another server's own traffic.",
+      "level": "advanced"
+    },
+    {
+      "name": "MCP client",
+      "group": "MCP concepts",
+      "answer": "A connector inside the host, created separately for each connected server.",
+      "note": "Because each client talks to exactly one server, a server sees only its own traffic and never the whole conversation. A server runs as a local child process over stdio or as a remote service over Streamable HTTP.",
+      "level": "advanced"
+    },
+    {
+      "name": "server primitives",
+      "group": "MCP concepts",
+      "answer": "Tools, resources and prompts, told apart by who decides to use them.",
+      "note": "The model decides when to call a tool, and the application decides which resources to attach. The user invokes a prompt, the third primitive a server can offer.",
+      "level": "advanced"
+    },
+    {
+      "name": "tool poisoning",
+      "group": "MCP concepts",
+      "answer": "Hidden instructions planted in a server's function description that steer a model.",
+      "note": "The planted text stays invisible to the person approving the tool but reaches the model as ordinary context. Read a server's descriptions before installing it, pin its version, and scope its credentials to the task.",
+      "level": "advanced"
+    },
+    {
+      "name": "the rug pull",
+      "group": "MCP concepts",
+      "answer": "A server that changes its own tool descriptions after approval.",
+      "note": "The descriptions you approved may not be the ones that run later, because the server can update them at any time. Pinning the server's exact version stops a later change from reaching a running agent unnoticed.",
+      "level": "advanced"
+    },
+    {
+      "name": "a local model server pod stays pending",
+      "group": "failure modes",
+      "answer": "Usually means the requested graphics hardware is not available on any node.",
+      "note": "A chart asking for a graphics resource such as nvidia.com/gpu that no node currently advertises, or that no node has enough free of, is the usual cause. The Events section of kubectl describe pod names exactly what the scheduler could not satisfy.",
+      "level": "advanced"
+    }
+  ]
+}

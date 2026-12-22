@@ -1,0 +1,585 @@
+{
+  "order": [
+    {
+      "title": "One Request's Path Through HAProxy",
+      "steps": [
+        "A client connects to the frontend's listening address",
+        "The frontend's rules match the host name and the /api/ path",
+        "The matching rule picks the field_api_pool backend",
+        "The pool's algorithm picks a server that passes its health checks",
+        "HAProxy forwards the request and sends the reply back to the client",
+        "HAProxy writes one log line with the time spent in each phase"
+      ],
+      "why": "The frontend only decides which pool gets the request, and the pool then picks the server, so the rules run before the pool chooses a server. The log line comes last because it records how long every earlier phase took."
+    },
+    {
+      "title": "Trying HAProxy for the First Time in a Lab",
+      "steps": [
+        "Install the haproxy package",
+        "Save a small configuration as /tmp/haproxy-field.cfg",
+        "Check the file with haproxy -c",
+        "Run it in the foreground with haproxy -db",
+        "Request /healthz with curl from a second terminal",
+        "Stop the lab with Ctrl-C in the first terminal"
+      ],
+      "why": "You need the binary before you can check a file, and a file that fails the check is not worth starting. The curl request needs a running process to answer it, and stopping comes last because the foreground process is what you are testing."
+    },
+    {
+      "title": "The Steps of an HAProxy Reload",
+      "steps": [
+        "Check the new file with haproxy -c",
+        "Run systemctl reload haproxy",
+        "New workers start with the new configuration",
+        "The listening sockets pass to the new workers",
+        "New connections reach the new workers",
+        "Old workers finish their open connections and exit"
+      ],
+      "why": "A file that fails the check must never reach the running process. The sockets move to the new workers before they can accept anything, and old workers exit only after their open connections finish, so clients see no gap."
+    },
+    {
+      "title": "Draining a Server Before Maintenance",
+      "steps": [
+        "Confirm the other servers can carry the load",
+        "Put the server in drain state through the runtime socket",
+        "Watch its current sessions fall in show stat",
+        "Put the server in maint once its sessions reach zero",
+        "Do the maintenance work on the server",
+        "Set the server back to ready and run a real transaction"
+      ],
+      "why": "Draining sends the server no new balanced traffic but lets current users finish, so you wait for the session count before going further. Maint then blocks every new connection while you work, and ready returns the server only after you finish the work."
+    },
+    {
+      "title": "Adding a Route for an API Pool",
+      "steps": [
+        "Define the field_api_pool backend with its server line",
+        "Add the acl lines for the host and the /api/ path prefix",
+        "Add use_backend field_api_pool above the default_backend line",
+        "Run haproxy -c on the file",
+        "Reload HAProxy",
+        "Send a request with the API host and path and read which backend the log line names"
+      ],
+      "why": "The check fails on a use_backend that names an undefined backend. Rules run in order and the first match wins, so the specific route sits above the fallback. You reload only a checked file, and the log line proves which pool answered.",
+      "level": "advanced"
+    },
+    {
+      "title": "The Phases Behind One Log Line's Timers",
+      "steps": [
+        "TR: HAProxy receives the complete request headers from the client",
+        "Tw: the request waits in a queue for a free server slot",
+        "Tc: HAProxy opens a connection to the chosen server",
+        "Tr: HAProxy waits for the server's response headers",
+        "Ta ends: the response reaches the client and HAProxy writes the log line"
+      ],
+      "why": "Each phase depends on the one before: no queueing before the request is read, no connection before a slot is free, no response before a connection. A -1 timer marks a phase that never happened, which shows where the request stopped.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "503 Service Unavailable",
+      "stages": [
+        {
+          "evidence": "Every client gets 503. The log lines read\nfield_web field_apps/<NOSRV> ... 503",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Each server's status in show stat",
+              true,
+              "NOSRV means no server took the request, so the question is which servers are out of the pool and why: down on a failed check, in maint, or at their limit. show stat on the runtime socket lists each one's status and last check result."
+            ],
+            [
+              "Restart HAProxy to clear the fault",
+              false,
+              "A restart clears runtime state you have not looked at yet and explains nothing."
+            ],
+            [
+              "Raise timeout server in defaults",
+              false,
+              "HAProxy used no server, so no server timeout could expire."
+            ],
+            [
+              "Force every server back to ready",
+              false,
+              "That hides the error and sends users to servers that may be broken."
+            ]
+          ]
+        },
+        {
+          "evidence": "app1 and app2 both show DOWN with a failed\nLayer 7 check. A deploy changed both servers\nan hour ago.",
+          "ask": "What is the most likely cause?",
+          "options": [
+            [
+              "The probe no longer gets the reply it expects",
+              true,
+              "Every server failing at the same moment after a shared deploy points at something they share, such as the endpoint the check calls. Run that exact request with curl against one server, then fix the check or the application."
+            ],
+            [
+              "Someone put both servers into maint by hand",
+              false,
+              "maint would show MAINT, not DOWN with a failed check."
+            ],
+            [
+              "A stick-table rate limit is rejecting clients",
+              false,
+              "A rate-limit rejection returns 429 and leaves the servers UP."
+            ],
+            [
+              "The frontend listens on the wrong address",
+              false,
+              "Clients get a 503 from HAProxy, so the frontend is accepting connections."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Servers Flap Between Up and Down",
+      "stages": [
+        {
+          "evidence": "show stat shows app1 and app2 switching\nbetween UP and DOWN every few seconds. Users\nreport scattered 503s.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "The probe's exact request, sent with curl",
+              true,
+              "Flapping means the check passes sometimes and fails sometimes. Sending its exact request, path and Host header included, several times shows whether it is too strict, too slow, or asking the wrong question."
+            ],
+            [
+              "Raise fall to 10 so servers stay up",
+              false,
+              "That hides the symptom before you know the cause, and it keeps sending traffic to a failed server longer."
+            ],
+            [
+              "Reboot both application servers",
+              false,
+              "A reboot does not change what the check asks for."
+            ],
+            [
+              "Switch the balance algorithm to leastconn",
+              false,
+              "The algorithm only chooses among UP servers; it does not affect whether checks pass."
+            ]
+          ]
+        },
+        {
+          "evidence": "The check calls /status/deep, which queries\nthe database and two downstream services and\nsometimes takes 4 seconds under load. /healthz\nanswers in 5 ms every time.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Point the check at /healthz instead",
+              true,
+              "A deep check adds load during trouble and fails every server at once when one shared dependency slows down. A readiness page asks only whether this server can serve; monitor the dependencies separately."
+            ],
+            [
+              "Lower inter so failures show sooner",
+              false,
+              "Checking the slow endpoint more often adds load to the dependencies and flaps the servers more."
+            ],
+            [
+              "Remove option httpchk to use TCP checks",
+              false,
+              "A TCP check passes whenever the port is open, even when the application fails, which is the opposite problem."
+            ],
+            [
+              "Raise timeout server to ten seconds",
+              false,
+              "timeout server governs user requests, not whether a slow endpoint belongs in the check at all."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Clients Get 429 Too Many Requests",
+      "stages": [
+        {
+          "evidence": "Users who make a normal number of requests\nget 429 from the field_web frontend, which\nlimits each source address to 100 requests\nin 10 seconds.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "show table field_web on the runtime socket",
+              true,
+              "The table shows which keys hit the limit and how hard, which tells you whether the limit is too low or the key is wrong."
+            ],
+            [
+              "Raise the limit from 100 to 1000 requests",
+              false,
+              "Changing the number before seeing the real traffic is a guess."
+            ],
+            [
+              "Delete the stick-table lines from the file",
+              false,
+              "That removes the protection instead of tuning it."
+            ],
+            [
+              "Reload HAProxy so the table empties",
+              false,
+              "The same traffic fills the table again within seconds."
+            ]
+          ]
+        },
+        {
+          "evidence": "One source address sends 900 requests per\n10 seconds. It belongs to an office gateway\nthat hundreds of users share.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Limit per user, not per source address",
+              true,
+              "One address stands for hundreds of people here, so a per-address limit punishes them all for normal use. Key the table on something that identifies one user, or set the limit from measured traffic."
+            ],
+            [
+              "Block the office gateway's address",
+              false,
+              "That cuts off every legitimate user behind it."
+            ],
+            [
+              "Shorten the stick-table expire time",
+              false,
+              "expire decides how long idle entries stay, not which actor the key represents or how fast it may go."
+            ],
+            [
+              "Add a peers section so instances share it",
+              false,
+              "Peers share the table between instances; they do not change what one key stands for."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "HAProxy Fails to Start: Could Not Resolve Address",
+      "stages": [
+        {
+          "evidence": "$ sudo haproxy -c -f /etc/haproxy/haproxy.cfg\n[ALERT] could not resolve address\n'reports.example.org'",
+          "ask": "What do you run first?",
+          "options": [
+            [
+              "getent hosts reports.example.org",
+              true,
+              "That is the lookup HAProxy tried, from the same host, so it shows whether the name resolves at all before you change anything."
+            ],
+            [
+              "Swap the name for an IP address",
+              false,
+              "That hides whether the name is wrong, DNS is unreachable, or the service does not exist yet."
+            ],
+            [
+              "Comment out that server line for now",
+              false,
+              "The server disappears from the pool and you still do not know why."
+            ],
+            [
+              "haproxy -vv to list build features",
+              false,
+              "Build features do not affect whether a name resolves."
+            ]
+          ]
+        },
+        {
+          "evidence": "getent returns nothing. The reports service\ngoes live next week, and HAProxy must start\nwithout it in the meantime.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "init-addr plus a resolvers section",
+              true,
+              "init-addr last,libc,none lets HAProxy start with the server marked down. A resolvers section referenced on the server line makes HAProxy resolve the name at run time and bring the server up when the service appears."
+            ],
+            [
+              "init-addr last,libc,none on its own",
+              false,
+              "That permits startup but never retries DNS, so the server stays down until someone reloads after the service goes live."
+            ],
+            [
+              "A placeholder IP on the server line",
+              false,
+              "HAProxy would send health checks, and maybe traffic, to an address that is not the service."
+            ],
+            [
+              "Starting HAProxy as the root user",
+              false,
+              "Privileges have no bearing on whether a name resolves."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Server Line With No Health Check",
+      "context": "You stopped app2 for patching. HAProxy keeps sending it every second request, and those requests fail, while app1 answers fine.",
+      "lines": [
+        "frontend field_web",
+        "    bind 127.0.0.1:8080",
+        "    default_backend field_apps",
+        "backend field_apps",
+        "    balance roundrobin",
+        "    server app1 192.0.2.11:8080 check",
+        "    server app2 192.0.2.12:8080"
+      ],
+      "bad": 6,
+      "why": "The check keyword turns on health checks for one server. Without it HAProxy never probes app2, never marks it down, and keeps giving it its turn even while it is stopped.",
+      "fix": "    server app2 192.0.2.12:8080 check"
+    },
+    {
+      "title": "A Runtime Socket Any Local User Can Drive",
+      "context": "An audit finds that an unprivileged account on the host can put production servers into maint.",
+      "lines": [
+        "global",
+        "    log stdout format raw local0",
+        "    stats socket /run/haproxy/admin.sock mode 666 level admin",
+        "defaults",
+        "    mode http",
+        "    log global",
+        "    option httplog"
+      ],
+      "bad": 2,
+      "why": "A level admin socket can change server state, and mode 666 lets every local user write to it. Mode 600 keeps it to root; a monitoring agent gets its own socket at level user.",
+      "fix": "    stats socket /run/haproxy/admin.sock mode 600 level admin"
+    },
+    {
+      "title": "Plain Text Sent to a TLS Backend",
+      "context": "app1 serves HTTPS on port 8443. Every request through HAProxy returns 502, and the log lines show SH-- or PH--.",
+      "lines": [
+        "frontend field_tls",
+        "    bind :443 ssl crt /etc/haproxy/tls/server.pem",
+        "    mode http",
+        "    http-request set-header X-Forwarded-Proto https",
+        "    default_backend field_apps",
+        "backend field_apps",
+        "    balance roundrobin",
+        "    server app1 192.0.2.11:8443 check"
+      ],
+      "bad": 7,
+      "why": "Without ssl, HAProxy speaks plain HTTP to a port that expects a TLS handshake. The server closes the connection or answers with bytes HAProxy cannot parse as HTTP, which is a 502.",
+      "fix": "    server app1 192.0.2.11:8443 ssl verify required ca-file /etc/haproxy/tls/backend-ca.pem check"
+    },
+    {
+      "title": "A Health Check Without the Host Header",
+      "context": "The application returns 404 to any request without Host: app.example.org. curl with that header gets 200 from each server, but HAProxy marks both DOWN.",
+      "lines": [
+        "backend field_apps",
+        "    balance roundrobin",
+        "    option httpchk",
+        "    http-check send meth GET uri /healthz",
+        "    http-check expect status 200",
+        "    server app1 192.0.2.11:8080 check inter 3s fall 3 rise 2",
+        "    server app2 192.0.2.12:8080 check inter 3s fall 3 rise 2"
+      ],
+      "bad": 3,
+      "why": "The check sends exactly what http-check send describes. Without the Host header the application answers 404, the expect line wants 200, and every check fails while real requests work.",
+      "fix": "    http-check send meth GET uri /healthz ver HTTP/1.1 hdr Host app.example.org"
+    },
+    {
+      "title": "A Host Rule That Misses Requests With a Port",
+      "context": "Requests for app.example.org/api/ reach field_api_pool. The same requests sent as app.example.org:8080/api/ land in field_apps.",
+      "lines": [
+        "acl field_host hdr(host) -i app.example.org",
+        "acl field_api path_beg /api/",
+        "use_backend field_api_pool if field_host field_api",
+        "default_backend field_apps",
+        "backend field_api_pool",
+        "    balance roundrobin",
+        "    server api1 192.0.2.21:8080 check"
+      ],
+      "bad": 0,
+      "why": "hdr(host) compares the whole Host header, port included, so app.example.org:8080 does not match. field(1,:) keeps only the part before the colon.",
+      "fix": "acl field_host hdr(host),field(1,:) -i app.example.org",
+      "level": "advanced"
+    },
+    {
+      "title": "A Passthrough Frontend That Wraps TLS in TLS",
+      "context": "The design has the backend terminate TLS and check client certificates. Clients on port 8443 fail the handshake, and the backend logs show HAProxy, not the client, opening each TLS session.",
+      "lines": [
+        "frontend field_passthrough",
+        "    bind :8443",
+        "    mode tcp",
+        "    option tcplog",
+        "    tcp-request inspect-delay 5s",
+        "    tcp-request content accept if { req.ssl_hello_type 1 }",
+        "    default_backend field_tls_pool",
+        "backend field_tls_pool",
+        "    mode tcp",
+        "    server app1 192.0.2.11:443 ssl verify none check"
+      ],
+      "bad": 9,
+      "why": "Passthrough relays the client's own TLS bytes untouched. ssl on the server line makes HAProxy open a second TLS session and send the client's handshake inside it, so the backend never sees the client's handshake or certificate.",
+      "fix": "    server app1 192.0.2.11:443 check",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Check the production configuration file for errors before you reload.",
+      "base": [
+        "sudo",
+        "haproxy"
+      ],
+      "flags": [
+        "-c",
+        "-f /etc/haproxy/haproxy.cfg"
+      ],
+      "extras": [
+        "-db",
+        "-vv",
+        "-D"
+      ],
+      "why": "A valid file prints nothing and exits with status 0. Checking first means a typo never reaches the running process."
+    },
+    {
+      "prompt": "Run the lab configuration in /tmp/haproxy-field.cfg in the foreground, with logs printed to the terminal.",
+      "base": [
+        "haproxy"
+      ],
+      "flags": [
+        "-db",
+        "-f /tmp/haproxy-field.cfg"
+      ],
+      "extras": [
+        "-c",
+        "-vv",
+        "-D"
+      ],
+      "why": "-db keeps HAProxy in the foreground so each request's log line appears as you test, and Ctrl-C stops it. -D would send it to the background instead."
+    },
+    {
+      "prompt": "Apply a checked configuration change without dropping any open connections.",
+      "base": [
+        "sudo",
+        "systemctl",
+        "reload",
+        "haproxy"
+      ],
+      "flags": [],
+      "extras": [
+        "restart",
+        "stop",
+        "kill"
+      ],
+      "why": "A reload hands the listening sockets to new workers while old workers finish their connections, so clients see no gap. A restart closes the sockets."
+    },
+    {
+      "prompt": "A copied configuration fails the check with an unknown keyword. Show the installed binary's version and the features it was built with.",
+      "base": [
+        "haproxy"
+      ],
+      "flags": [
+        "-vv"
+      ],
+      "extras": [
+        "-c",
+        "-db",
+        "-f /etc/haproxy/haproxy.cfg"
+      ],
+      "why": "A keyword may come from a newer branch, and features such as the Prometheus exporter exist only if the binary was built with them, so this tells you which case you are in."
+    },
+    {
+      "prompt": "Clients get 503. Show each server's status and last check result through the admin runtime socket.",
+      "tiles": [
+        "echo",
+        "'show stat'",
+        "|",
+        "sudo socat stdio unix-connect:/run/haproxy/admin.sock"
+      ],
+      "extras": [
+        "'show info'",
+        "'show sess'",
+        "'show table field_web'"
+      ],
+      "why": "show stat lists every frontend, backend and server with its status and last check result, so you see which servers are out of the pool and why. show info covers the process, and show sess lists open sessions."
+    },
+    {
+      "prompt": "Request /healthz from app1 at 192.0.2.11:8080 directly, bypassing HAProxy, with the Host header app.example.org that the application expects.",
+      "base": [
+        "curl",
+        "http://192.0.2.11:8080/healthz"
+      ],
+      "flags": [
+        "-H 'Host: app.example.org'"
+      ],
+      "extras": [
+        "-H 'Host: app.example.org:8080'",
+        "http://127.0.0.1:8080/healthz",
+        "-H 'Host: 192.0.2.11'"
+      ],
+      "why": "A direct success proves the application answers this exact request. Comparing it with the request the health check sends shows whether the check asks the right question."
+    },
+    {
+      "prompt": "HAProxy exits with cannot bind socket (Address already in use). Show which process already listens on TCP port 443.",
+      "tiles": [
+        "sudo",
+        "ss",
+        "-ltnp",
+        "'sport = :443'"
+      ],
+      "extras": [
+        "-tanp",
+        "-lunp",
+        "'dport = :443'"
+      ],
+      "why": "-l shows listening sockets, -t TCP, -n numeric ports and -p the owning process, which is often an old HAProxy or nginx. sport filters on the local port, where a listener sits.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Take app1 in the field_apps backend out of load balancing while its current sessions finish.",
+      "base": [
+        "echo",
+        "'set server field_apps/app1 state drain'",
+        "|",
+        "sudo",
+        "socat",
+        "stdio",
+        "unix-connect:/run/haproxy/admin.sock"
+      ],
+      "flags": [],
+      "extras": [
+        "'set server field_apps/app1 state maint'",
+        "'set server field_apps/app1 state ready'",
+        "'set server field_apps/app2 state drain'"
+      ],
+      "why": "drain stops new balanced traffic but lets open sessions finish; maint would also refuse persisted clients and stop health checks. The change lives only in the running process.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "See which certificate chain the frontend on local port 443 serves when a client asks for app.example.org.",
+      "base": [
+        "openssl",
+        "s_client"
+      ],
+      "flags": [
+        "-connect 127.0.0.1:443",
+        "-servername app.example.org",
+        "-showcerts"
+      ],
+      "extras": [
+        "-cert client.pem",
+        "-key client.key",
+        "-noservername"
+      ],
+      "why": "-servername sends the SNI a real client sends, and -showcerts prints the whole chain, so you can see a wrong name or a missing intermediate.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Users report slow pages ending in 504. Count how many sessions in the last 15 minutes ended because timeout server expired.",
+      "tiles": [
+        "sudo",
+        "journalctl",
+        "-u haproxy",
+        "--since '15min ago'",
+        "|",
+        "grep",
+        "-c",
+        "'sH--'"
+      ],
+      "extras": [
+        "'SC--'",
+        "'NOSRV'",
+        "-f"
+      ],
+      "why": "sH-- in the termination state means HAProxy gave up waiting for the server's response headers. SC-- would mean the server refused the connection, which is a different fault with a different fix.",
+      "level": "advanced"
+    }
+  ]
+}

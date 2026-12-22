@@ -1,0 +1,165 @@
+{
+  "title": "Systems Engineering",
+  "cards": [
+    {
+      "name": "Requirement",
+      "group": "Core vocabulary",
+      "answer": "States one testable thing a system must do or how well",
+      "note": "A requirement uses the word shall, carries a defined pass or fail check, and holds exactly one idea so it cannot partly pass. A number and a unit come with the requirement whenever the property it describes is quantitative."
+    },
+    {
+      "name": "Interface",
+      "group": "Core vocabulary",
+      "answer": "Marks any place where two parts or two teams exchange something",
+      "note": "An API, a message format, a shared file, a network port and shared storage are all examples of an interface. Most integration failures happen at an interface, because each side usually tests only its own half."
+    },
+    {
+      "name": "Verification",
+      "group": "Core vocabulary",
+      "answer": "Proves the system meets each written requirement: it was built right",
+      "note": "Test, analysis, inspection and demonstration are the four methods, and you choose the method when you write the requirement. A system can pass every verification check and still fail validation, which asks whether it serves real users."
+    },
+    {
+      "name": "Validation",
+      "group": "Core vocabulary",
+      "answer": "Proves the system does the job its users need in the real setting",
+      "note": "Validation answers to the needs at the start of the process, not to the written requirements themselves. A platform can pass every verification check and still fail validation if nobody asked what operators need."
+    },
+    {
+      "name": "Baseline",
+      "group": "Core vocabulary",
+      "answer": "Captures an approved snapshot that changes only through a recorded decision",
+      "note": "Requirements, a design or a built product each get their own baseline, the functional, allocated and product baselines, at a different point in the life cycle. Comparing a running system against its baseline is how you catch drift away from the approved state."
+    },
+    {
+      "name": "Trade study",
+      "group": "Analysis and decision tools",
+      "answer": "Records why one option beat the others, using weighted criteria",
+      "note": "You first screen options against pass or fail requirements, before any option gets a score. A sensitivity check afterward shows how far a weight would have to move before another option wins instead."
+    },
+    {
+      "name": "ICD",
+      "group": "Analysis and decision tools",
+      "answer": "Records the contract two teams agree to for one connection between their parts",
+      "note": "One team owns the ICD, and the teams on both sides of the interface approve it, often as a short file in the provider's repository. The ICD's verification section ties the agreement to the contract tests that prove the interface still holds."
+    },
+    {
+      "name": "FMEA",
+      "group": "Analysis and decision tools",
+      "answer": "Lists how each part of a design could fail before it happens",
+      "note": "Each row of an FMEA rates severity, occurrence and detection for one failure. A postmortem explains one failure that already happened, while FMEA looks for many possible failures in advance."
+    },
+    {
+      "name": "Risk register",
+      "group": "Analysis and decision tools",
+      "answer": "Tracks things that have not happened yet but could hurt the project",
+      "note": "You write each risk register entry as a plain if-then statement and rate it by likelihood times impact. A short register, reviewed every planning cycle, stays a working list instead of one that grows forever."
+    },
+    {
+      "name": "A requirement that says highly available",
+      "group": "Core vocabulary",
+      "answer": "Can never fail a test, so it proves nothing",
+      "note": "No result can show the system was not highly available, so the row cannot pass or fail. A testable version names a number, such as answering 99.9 percent of requests in each 30-day window."
+    },
+    {
+      "name": "An unknown number in a requirement",
+      "group": "Core vocabulary",
+      "answer": "Gets a best estimate, marked with an owner who settles it",
+      "note": "A blank to be determined leaves the row untestable and nobody responsible for fixing it. A best estimate with an owner and a date lets work go on while the owner finds the real number."
+    },
+    {
+      "name": "When to write an ICD",
+      "group": "When a practice earns its cost",
+      "answer": "When another team depends on the interface",
+      "note": "One team fixes a mismatch inside its own code in an afternoon, while a mismatch between teams surfaces at integration. An ICD for a function call inside one team's code is overuse that nobody maintains."
+    },
+    {
+      "name": "When to hold a design review",
+      "group": "When a practice earns its cost",
+      "answer": "Before work that crosses teams, stores data or is hard to reverse",
+      "note": "A mismatch found in review costs far less than one found in integration, and these cases are where mismatches cost the most. Reviewing every small change instead turns the review into a ritual nobody prepares for."
+    },
+    {
+      "name": "When to hold an FMEA",
+      "group": "When a practice earns its cost",
+      "answer": "For a part that stores data or is critical, before anyone builds it",
+      "note": "A failure mode found on paper costs a design change, while the same one found in production costs an outage. A 200-row worksheet that nobody reads after the session is the sign of overuse."
+    },
+    {
+      "name": "When to run a trade study",
+      "group": "When a practice earns its cost",
+      "answer": "When the decision is expensive or slow to reverse",
+      "note": "Weighting criteria, scoring and a sensitivity check take real time, which pays off only when a wrong choice is costly to undo. A weighted table for a library you can swap next week is overuse."
+    },
+    {
+      "name": "Quality attribute",
+      "group": "Core vocabulary",
+      "answer": "Describes how well the system performs, not what it does",
+      "note": "Availability, performance, security, operability and maintainability are common examples of a quality attribute. A quality attribute usually shapes the architecture more than any single function, because few designs can meet a hard target for it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Fault tree",
+      "group": "Analysis and decision tools",
+      "answer": "Works backward from one bad outcome to the failures that cause it",
+      "note": "A fault tree starts at the top with an outcome nobody wants and asks which combinations of failures would produce it. A fault tree runs the opposite direction from FMEA, which instead works upward from each component.",
+      "level": "advanced"
+    },
+    {
+      "name": "Test",
+      "group": "Verification methods",
+      "answer": "Runs the system under set conditions and measures the actual result",
+      "note": "Test is the preferred verification method whenever it is practical, because a test can run again automatically on every later change. A pipeline that runs the test on every change turns verification into something continuous instead of a one-time event.",
+      "level": "advanced"
+    },
+    {
+      "name": "Analysis",
+      "group": "Verification methods",
+      "answer": "Proves a requirement by calculation, a model or a simulation",
+      "note": "Analysis suits a property that would be too expensive or too risky to measure by running the system. Sizing storage ahead of time for an expected amount of data is a typical example of analysis in use.",
+      "level": "advanced"
+    },
+    {
+      "name": "Inspection",
+      "group": "Verification methods",
+      "answer": "Examines the product itself, its code or its written documents",
+      "note": "A person judges the product directly through inspection rather than running the system or doing a calculation. Inspection fits properties that only a reviewer can reasonably judge, such as whether a runbook contains the right procedure.",
+      "level": "advanced"
+    },
+    {
+      "name": "Demonstration",
+      "group": "Verification methods",
+      "answer": "Operates the system and shows it works, with less measurement",
+      "note": "An operator performing a real procedure while the team times the result is a typical example of demonstration in practice. Demonstration suits procedures people carry out in the field, where the point is showing the steps work, not measuring an exact number.",
+      "level": "advanced"
+    },
+    {
+      "name": "Severity",
+      "group": "FMEA ratings",
+      "answer": "Rates how bad a failure's effect would be if it happened",
+      "note": "Severity runs on a scale from no real effect up to data loss or harm to people. Every row at the top of the severity scale needs an action or a written acceptance, no matter what its combined RPN is.",
+      "level": "advanced"
+    },
+    {
+      "name": "Occurrence",
+      "group": "FMEA ratings",
+      "answer": "Rates how likely the cause of a failure is to arise",
+      "note": "Occurrence runs from a cause that almost never happens up to one you expect often in practice. Multiplying occurrence together with severity and detection produces the RPN used to sort a whole worksheet.",
+      "level": "advanced"
+    },
+    {
+      "name": "Detection rating",
+      "group": "FMEA ratings",
+      "answer": "Rates how likely a failure would go unnoticed before it hurts anyone",
+      "note": "A high detection rating is the bad outcome, because it means nobody would notice the failure happening at all. Adding an alert on a symptom that used to go unnoticed is a direct way to lower the detection rating.",
+      "level": "advanced"
+    },
+    {
+      "name": "RPN",
+      "group": "FMEA ratings",
+      "answer": "Multiplies the three failure ratings together into one sortable score",
+      "note": "Only a small fraction of the values on the 1 to 1000 RPN range can occur, and different failures can share the exact same result. Use RPN only to sort a worksheet, never to decide which failures are safe to ignore.",
+      "level": "advanced"
+    }
+  ]
+}

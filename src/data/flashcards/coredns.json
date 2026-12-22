@@ -1,0 +1,187 @@
+{
+  "title": "CoreDNS",
+  "cards": [
+    {
+      "name": "Corefile",
+      "group": "Corefile concepts",
+      "answer": "The configuration file that lists server blocks and their plugins",
+      "note": "CoreDNS reads the Corefile only at start unless you add the reload plugin to watch it on an interval. With reload on, CoreDNS rejects a broken Corefile at parse time, so the previous working configuration keeps answering."
+    },
+    {
+      "name": "Server block",
+      "group": "Corefile concepts",
+      "answer": "A group of plugins that answers for one zone and port",
+      "note": "A server block's key before the opening brace names which names and which port it serves, and the block listens on every address unless a specific binding limits it. Several server blocks can share one port as long as the zone each one answers for is different."
+    },
+    {
+      "name": "Zone",
+      "group": "Corefile concepts",
+      "answer": "The name suffix a server block agrees to answer for",
+      "note": "A single dot by itself matches every possible name, so many simple configurations use that one short key alone. When two blocks could both match a query, the block with the longest matching suffix wins."
+    },
+    {
+      "name": "Plugin chain",
+      "group": "Corefile concepts",
+      "answer": "The fixed order plugins run in for every incoming query",
+      "note": "The build fixes that order when it compiles the binary, and the order you write plugins in the Corefile never changes it. A plugin that only observes a query always passes it along, while a plugin that answers stops the chain there."
+    },
+    {
+      "name": "Fallthrough",
+      "group": "Corefile concepts",
+      "answer": "Lets an unrecognized name pass on to the next plugin",
+      "note": "Without fallthrough set, a name the plugin does not recognize fails at that plugin and goes no further down the chain. With fallthrough, a short list of fixed names works alongside forwarding everything else upstream."
+    },
+    {
+      "name": "A hosts file mounted as a single file",
+      "group": "Corefile concepts",
+      "answer": "Keeps the old copy after an editor saves, so changes never appear",
+      "note": "Editors and sed -i write a new file and rename it over the old one, so the container still sees the old copy and the hosts reload option never fires. Mount the directory that holds the file instead."
+    },
+    {
+      "name": "hosts plugin",
+      "group": "Core plugins",
+      "answer": "Answers fixed names from a simple file format with addresses",
+      "note": "The hosts plugin serves only A, AAAA and PTR records, and several lines naming the same name produce several separate records. Because a hosts file carries no SOA record, a name it cannot answer returns SERVFAIL rather than a clean NXDOMAIN."
+    },
+    {
+      "name": "forward plugin",
+      "group": "Core plugins",
+      "answer": "Sends a question no earlier plugin answered on to another resolver",
+      "note": "The forward plugin accepts one or several destinations and a policy that decides which one it tries first. When health checks mark every destination down, forward still sends a query to a random one by default, so clients see a slow failure instead of an instant one."
+    },
+    {
+      "name": "cache plugin",
+      "group": "Core plugins",
+      "answer": "Keeps recent answers in memory so repeat questions skip the rest",
+      "note": "The cache plugin stores successful answers and denials in two separate pools, each with its own size and its own maximum lifetime. Because cache sits ahead of most answering plugins in the fixed chain, it even caches results that come from the file or hosts plugin."
+    },
+    {
+      "name": "file plugin",
+      "group": "Core plugins",
+      "answer": "Answers every record type from a standard zone, reloading when its serial rises",
+      "note": "The file plugin can return a proper NXDOMAIN because a zone file always carries an SOA record describing the zone. file reloads only once the SOA serial number increases, unless the reload_by_mtime option watches the file's modification time instead."
+    },
+    {
+      "name": "kubernetes plugin",
+      "group": "Core plugins",
+      "answer": "Answers service and pod names straight from the cluster API",
+      "note": "The kubernetes plugin watches the API continuously and keeps its own default record lifetime far shorter than most other plugins use. This single plugin is the reason CoreDNS serves as the default cluster resolver almost everywhere."
+    },
+    {
+      "name": "NOERROR",
+      "group": "Response codes and caching concepts",
+      "answer": "The response code meaning the server produced a real answer",
+      "note": "This code means the whole lookup succeeded, and the record a client wanted may still not exist. A reply that carries this code with an empty answer section usually means the name holds a different record type than the one requested."
+    },
+    {
+      "name": "NXDOMAIN",
+      "group": "Response codes and caching concepts",
+      "answer": "The response code meaning the requested name does not exist",
+      "note": "A plugin answering from a file with no authority record cannot return this clean result. Getting a proper authoritative version of it instead of a generic failure is one of the main reasons to serve a real zone file."
+    },
+    {
+      "name": "SERVFAIL",
+      "group": "Response codes and caching concepts",
+      "answer": "The response code meaning the server could not produce an answer",
+      "note": "When the plugin chain reaches its last entry and nothing has answered, the server returns this result by default. Some client resolvers treat it as a signal to try their next configured server instead of giving up."
+    },
+    {
+      "name": "TTL",
+      "group": "Response codes and caching concepts",
+      "answer": "The number of seconds an answer may be kept before reuse",
+      "note": "A record with its own shorter lifetime on the wire keeps that value even when a broader cache setting would otherwise allow longer. Setting a short value for a zone that changes often is how a new or updated record shows up for clients sooner."
+    },
+    {
+      "name": "Negative cache",
+      "group": "Response codes and caching concepts",
+      "answer": "A stored not-found answer, served again until its time runs out",
+      "note": "Adding the missing name to a file afterward does not clear this stored result, so the old denial keeps answering. A full reload empties it at once, and a lower cap on its lifetime limits how long a wrong answer like this can last."
+    },
+    {
+      "name": "log plugin",
+      "group": "Observability plugins",
+      "answer": "Writes one line to the output for every single query",
+      "note": "On a server handling heavy traffic, log output can grow to a huge size quickly, so pairing the log plugin with a size limited output driver matters. A newer structured output mode turns every log line into a format a log pipeline can parse directly."
+    },
+    {
+      "name": "errors plugin",
+      "group": "Observability plugins",
+      "answer": "Writes a line only when another plugin reports a failure",
+      "note": "Unlike the log plugin, which records every query, the errors plugin stays silent through normal, successful traffic. Reading its output after an unexpected failure is usually the fastest way to see which plugin gave up."
+    },
+    {
+      "name": "health plugin",
+      "group": "Observability plugins",
+      "answer": "Opens a small endpoint that answers while the process is alive",
+      "note": "Base a restart decision on the health plugin's endpoint, not the separate readiness endpoint that load balancers use for traffic decisions. For a graceful shutdown, you can set the health plugin to keep answering successfully for a short while after a stop signal arrives."
+    },
+    {
+      "name": "prometheus plugin",
+      "group": "Observability plugins",
+      "answer": "Publishes query counters and response codes for a metrics scraper",
+      "note": "Left with no address of its own, the prometheus plugin only listens locally and nothing outside the host can reach it. A rising count of failed responses read from this endpoint is usually the first sign that something further upstream has gone wrong."
+    },
+    {
+      "name": "svc.cluster.local",
+      "group": "Kubernetes DNS concepts",
+      "answer": "The suffix every Kubernetes Service name ends in by default",
+      "note": "Service web in namespace shop answers as web.shop.svc.cluster.local. CoreDNS reads Services from the Kubernetes API and answers that name with the Service's stable address."
+    },
+    {
+      "name": "coredns ConfigMap",
+      "group": "Kubernetes DNS concepts",
+      "answer": "Holds the Corefile for the cluster's own DNS in kube-system",
+      "note": "Most clusters run CoreDNS as a Deployment named coredns in the kube-system namespace. Read the live Corefile with kubectl -n kube-system get configmap coredns -o yaml."
+    },
+    {
+      "name": "ndots",
+      "group": "Kubernetes DNS concepts",
+      "answer": "The dot count below which a name tries search suffixes before itself",
+      "note": "The resolver tries a name with fewer dots than this number against every suffix in the search list before it tries the name exactly as given. This is the most common reason a lookup for an outside name from inside a cluster is slow at first."
+    },
+    {
+      "name": "ClusterFirst DNS policy",
+      "group": "Kubernetes DNS concepts",
+      "answer": "The default pod setting that sends lookups to the cluster resolver",
+      "note": "Other policies inherit the node's own resolver or take their servers straight from the pod's own explicit configuration. Reading a pod's policy together with its resolver file shows which server its lookups are reaching."
+    },
+    {
+      "name": "Loop detected",
+      "group": "Common errors",
+      "answer": "Queries sent upstream come straight back to CoreDNS itself",
+      "note": "The loop plugin sends a probe query at start and stops the server if the probe comes back. In a cluster the usual cause is a node resolver such as 127.0.0.53 that sends queries back to CoreDNS."
+    },
+    {
+      "name": "bind: address already in use",
+      "group": "Common errors",
+      "answer": "Another process already listens on the port CoreDNS wants",
+      "note": "CoreDNS exits and the restart policy starts it again in a loop. Run sudo ss -ulpn and grep for the port to see which process holds it, such as avahi-daemon on 5353."
+    },
+    {
+      "name": "no next plugin found",
+      "group": "Common errors",
+      "answer": "The query reached the end of the chain with nothing answering it",
+      "note": "CoreDNS returns SERVFAIL and the errors plugin logs this line. When every outside name fails this way, the usual cause is a block with no forward line."
+    },
+    {
+      "name": "Corefile parse failed",
+      "group": "Common errors",
+      "answer": "CoreDNS rejected a broken edit and the old configuration still serves",
+      "note": "The reload plugin logs this and keeps answering from the last good file, so clients notice nothing. The next restart loads the broken file and the server does not start, so fix the file before then."
+    },
+    {
+      "name": "Headless Service DNS",
+      "group": "Kubernetes DNS concepts",
+      "answer": "A name pattern that resolves straight to individual ready pod addresses",
+      "note": "Rather than returning one shared cluster address the way an ordinary service name would, a headless Service lookup returns every matching pod address directly. The same pattern gives each pod behind a StatefulSet its own addressable name.",
+      "level": "advanced"
+    },
+    {
+      "name": "NodeLocal DNSCache",
+      "group": "Kubernetes DNS concepts",
+      "answer": "A caching resolver that runs on every single cluster node",
+      "note": "Each pod queries its own node first, and only a real cache miss travels onward to the cluster wide resolver over a more reliable connection. Add it once lookups start timing out under heavy load, before you add more central replicas.",
+      "level": "advanced"
+    }
+  ]
+}

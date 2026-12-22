@@ -1,0 +1,332 @@
+{
+  "order": [
+    {
+      "title": "Record a New Decision as an ADR",
+      "steps": [
+        "Take the next free four-digit number in the ADR folder",
+        "Write the ADR from the template with status Proposed",
+        "Open a pull request and collect reviewers' comments",
+        "The decider changes the status to Accepted",
+        "Merge the pull request, which puts the decision in force"
+      ],
+      "why": "The number names the file, so it comes first, and review happens in the pull request that carries the file. A decision is not made until its ADR merges, so the merge with an Accepted status is the last step."
+    },
+    {
+      "title": "An ADR From Proposed to Superseded",
+      "steps": [
+        "A design doc raises a question that needs a decision",
+        "The team writes an ADR and lists it in the design doc's Decisions section with status Proposed",
+        "Reviewers read the pull request and give feedback",
+        "The decider accepts the ADR, which puts the decision in force",
+        "A later ADR replaces the decision",
+        "The old ADR's status line changes to Superseded, naming the new ADR"
+      ],
+      "why": "Once the decider accepts an ADR, its decision text stops changing; only typo fixes and the status line may still change. A later change of mind becomes a new ADR that supersedes the old one, so code written against the old decision still matches its own record."
+    },
+    {
+      "title": "Revisit an ADR When Its Trigger Fires",
+      "steps": [
+        "A trigger named in the ADR fires, such as a second site opening",
+        "The owner rereads the ADR against current facts",
+        "The owner finds that a new approach should replace the decision",
+        "Write a new ADR that supersedes the old one",
+        "Change the old ADR's status line to name the new one"
+      ],
+      "why": "A noticeable event starts the review, and only a reread against today's facts shows whether the decision still holds. The new ADR has to exist before the old status line can name it, and the old decision text never changes."
+    },
+    {
+      "title": "Resolve a Close Call With a Weighted Table",
+      "steps": [
+        "Agree on criteria and weights before anyone scores",
+        "Score each option from 1 to 5 on each criterion",
+        "Multiply each score by its weight and add each column",
+        "Check whether a plausible change in one weight changes the winner"
+      ],
+      "why": "Weights set after scoring tend to favor the option someone already prefers, so the team fixes the weights first and tests the result against a weight nobody has argued for.",
+      "level": "advanced"
+    },
+    {
+      "title": "Propose a New ADR in a Repository That Already Has Some",
+      "steps": [
+        "Take the next free four-digit number after the highest ADR in docs/adr",
+        "Copy the template to that number and a hyphenated title, with status Proposed",
+        "Regenerate docs/adr/README.md with check_adrs.py --print-index",
+        "Run check_adrs.py and confirm it passes",
+        "Open the pull request with a stated decision date",
+        "The decider accepts the ADR once the date passes with no objection"
+      ],
+      "why": "The number names the file, so it comes first. check_adrs.py builds the index from the files, so it has nothing to index until the file exists, and the check fails until the index matches. The decision date has to be in the pull request before silence can count as agreement.",
+      "level": "advanced"
+    },
+    {
+      "title": "Set Up the ADR Check in a New Repository",
+      "steps": [
+        "Create the docs/adr, docs/adr/templates and scripts folders",
+        "Save the house template at docs/adr/templates/template.md",
+        "Write ADR 0001, the decision to keep ADRs, from the template",
+        "Generate docs/adr/README.md with check_adrs.py --print-index",
+        "Run check_adrs.py and confirm it passes",
+        "Add the CI workflow that runs the check on every pull request"
+      ],
+      "why": "Each step needs the one before it: you write the first ADR from the template, check_adrs.py generates the index from the ADR files, and the plain check fails until the index on disk matches. Only a check that passes locally is worth making a required CI job.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Two Pull Requests, and Only One Needs an ADR",
+      "stages": [
+        {
+          "evidence": "A pull request changes one line of the authentication policy so that service tokens from a partner team expire after one hour instead of one day. It can be reverted in a single commit.",
+          "ask": "Does this change need an ADR?",
+          "options": [
+            [
+              "Yes: it is significant and reaches another team",
+              true,
+              "Ease of reverting is not the test on its own. A security setting other teams build on is significant and cross-team, so the reason belongs in a record."
+            ],
+            [
+              "No: it is one line and one commit can undo it",
+              false,
+              "Size and reversibility miss the point here. The partner team's clients break on the shorter expiry, and nobody knows why it was chosen."
+            ],
+            [
+              "No: the pull request description covers it",
+              false,
+              "The description leaves with the pull request. The reasoning has to outlive it, where the next person to touch the policy finds it."
+            ],
+            [
+              "Yes: every config change needs its own ADR",
+              false,
+              "A record for every setting buries the ones that matter, and a gate on every change makes people stop proposing changes."
+            ]
+          ]
+        },
+        {
+          "evidence": "A second pull request raises the code formatter's line length from 88 to 100 characters, to match the team's accepted coding standard.",
+          "ask": "Does this one need an ADR?",
+          "options": [
+            [
+              "No: the coding standard already covers it",
+              true,
+              "When an existing decision or standard covers the choice, a new ADR only repeats it. The commit message points to the standard."
+            ],
+            [
+              "Yes: it touches every file in the repository",
+              false,
+              "Touching many files is not the same as being hard to reverse or significant. Changing it back is one more formatter run."
+            ],
+            [
+              "Yes: a new hire may question it some day",
+              false,
+              "Someone who questions it finds the coding standard, which already records the reason."
+            ],
+            [
+              "No: style changes never need a record at all",
+              false,
+              "Right answer, wrong rule. A style choice that broke common practice and had no standard behind it could still need one."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Same Debate Comes Back Every Few Months",
+      "stages": [
+        {
+          "evidence": "The team is debating again whether the registry should use Postgres or SQLite, a question that was settled months ago.",
+          "ask": "What do you do before the meeting goes further?",
+          "options": [
+            [
+              "Search the ADR folder for the topic with git grep",
+              true,
+              "If an ADR already exists, the search ends the debate in seconds instead of a meeting. If it finds nothing, you know the record was never written."
+            ],
+            [
+              "Book a second meeting so the team can decide again",
+              false,
+              "A meeting on a settled question is the exact cost an ADR exists to save. Search first, and meet only if nothing comes back."
+            ],
+            [
+              "Write a brand new ADR without checking for an old one",
+              false,
+              "A second ADR on the same question, written blind, risks contradicting a decision that is still in force."
+            ],
+            [
+              "Ask the longest-serving engineer what they recall",
+              false,
+              "Relying on one person's memory is the exact failure an ADR exists to prevent."
+            ]
+          ]
+        },
+        {
+          "evidence": "The search returns one ADR. It states the decision, but it lists no rejected options and no reasons.",
+          "ask": "What explains the debate coming back even though a record exists?",
+          "options": [
+            [
+              "It never recorded why the alternatives lost",
+              true,
+              "A decision with no rejected options reads like an opinion, not a closed question, so people keep arguing it."
+            ],
+            [
+              "The ADR is out of date and no longer matches the code",
+              false,
+              "Nothing in the evidence says the facts have changed. The record is thin, not wrong."
+            ],
+            [
+              "The team does not read ADRs before debating",
+              false,
+              "They searched and found it. The record itself is the weak point, not the habit of searching."
+            ],
+            [
+              "The decision was reversed without a new ADR",
+              false,
+              "Nothing shown here points to a reversal. The status still reads as the one decision in force."
+            ]
+          ]
+        },
+        {
+          "evidence": "Everyone in the room still agrees the original decision, Postgres over SQLite, is the right one.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Supersede it with a new ADR that names the rejected options",
+              true,
+              "An accepted ADR is never rewritten. The missing reasoning becomes a new record that replaces the thin one."
+            ],
+            [
+              "Edit the accepted ADR in place to add the options",
+              false,
+              "Accepted ADRs are immutable except for the status line. Code written against the old text would then disagree with its own documentation."
+            ],
+            [
+              "Delete the ADR and write a new one with the same number",
+              false,
+              "Numbers are sequential and never reused, even when a file is replaced."
+            ],
+            [
+              "Leave it as it is, since the decision itself is still correct",
+              false,
+              "Correct and well recorded are different things. The debate keeps returning until the reasoning is written down."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Pull Request Contradicts an Accepted ADR",
+      "stages": [
+        {
+          "evidence": "A pull request pins a deploy image by a moving tag. You remember an ADR that requires digests in deploy manifests, but not its number or whether it still holds.",
+          "ask": "What do you do before asking the author to change anything?",
+          "options": [
+            [
+              "Search docs/adr for digest and check that ADR's status",
+              true,
+              "The search finds the rule and the index shows whether it is still accepted or was superseded, so you enforce a decision that is in force and can cite it."
+            ],
+            [
+              "Approve it, since the author likely had a reason",
+              false,
+              "A reason you have not heard is not a decision that changed. If the ADR still holds, the change breaks it."
+            ],
+            [
+              "Request changes without naming the rule it breaks",
+              false,
+              "A silent rejection does not tell the author which rule they broke or where it is written, and you have not confirmed the rule still holds."
+            ],
+            [
+              "Ask the author to delete the ADR if they disagree",
+              false,
+              "An accepted ADR is never deleted. Replacing it takes a new ADR that supersedes it and a decider who accepts it."
+            ]
+          ]
+        },
+        {
+          "evidence": "The search finds docs/adr/0003-build-once-promote-by-digest.md. The generated index shows it as Accepted, and no later ADR supersedes it.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Ask for the digest back and cite ADR-0003",
+              true,
+              "Citing the ADR shows the rule and the reasoning behind it, so the author fixes the manifest instead of guessing at the reviewer's taste."
+            ],
+            [
+              "Let it pass, since you dislike the digest rule too",
+              false,
+              "A reviewer is not the decider named in the ADR. Reopening the rule takes a new ADR, not a review comment."
+            ],
+            [
+              "Supersede ADR-0003 with a note in the review",
+              false,
+              "Supersession is itself a decision. It needs its own record and its own review, not a quick note in someone else's pull request."
+            ],
+            [
+              "Let it merge and fix it in a later pull request",
+              false,
+              "The rule exists precisely to stop a merged change from contradicting an accepted ADR."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Two ADRs Share the Same Number",
+      "stages": [
+        {
+          "evidence": "$ python3 scripts/check_adrs.py\nerror: docs/adr/0007-add-request-tracing.md: number 0007 is\nalso used by 0007-use-postgres-for-the-registry.md",
+          "ask": "Two files claim the same number. What settles which one keeps it?",
+          "options": [
+            [
+              "Look in git log for which file merged to main first",
+              true,
+              "The rule for a clash is simple: the file that merged first keeps the number, so history settles it without a debate."
+            ],
+            [
+              "Delete both files and write the two ADRs again",
+              false,
+              "That throws away two decisions that are probably both sound, numbered the same by accident."
+            ],
+            [
+              "Keep both at 0007 and add a letter to each name",
+              false,
+              "A number names exactly one decision. Two files sharing it, letters or not, is the problem rather than an outcome."
+            ],
+            [
+              "Edit the index by hand to list only the earlier one",
+              false,
+              "check_adrs.py generates the index from the files; you do not edit it directly. The source files still clash."
+            ]
+          ]
+        },
+        {
+          "evidence": "git log shows 0007-use-postgres-for-the-registry.md merged to main two days before 0007-add-request-tracing.md.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Use git mv to give the later file the next number",
+              true,
+              "The later file loses the number. Renaming with git mv keeps its history, and you must regenerate the index to match."
+            ],
+            [
+              "Rename the earlier file, since its title sorts later",
+              false,
+              "The rule is which file merged first, not alphabetical order."
+            ],
+            [
+              "Leave both at 0007, since the check only warns",
+              false,
+              "The check exits with a failing status and runs on every pull request, so it blocks a merge rather than warning."
+            ],
+            [
+              "Merge the two files into a single ADR at 0007",
+              false,
+              "They record two different decisions. Combining them loses one of the decisions."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ]
+}

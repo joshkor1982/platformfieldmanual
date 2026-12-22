@@ -1,0 +1,117 @@
+{
+  "title": "AWS",
+  "one_line": "AWS is Amazon's public cloud: you rent computing, storage, databases and networking by the hour or gigabyte and control all of it through an API.",
+  "panels": [
+    {
+      "title": "AWS Defined",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Console or CLI", "API call", "Access checked", "Resource made"]
+      },
+      "bullets": [
+        "You pay for what you use and never touch the hardware.",
+        "Every click or command becomes an API call to an AWS service.",
+        "Example: in account 111122223333, eu-west-1, a role calls ec2:RunInstances."
+      ]
+    },
+    {
+      "title": "The Building Blocks",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["EC2: servers", "S3: file storage", "RDS: databases", "VPC: networks", "Lambda: functions"]
+      },
+      "bullets": [
+        "EC2 rents virtual machines; S3 stores files you reach over HTTP.",
+        "RDS runs databases while AWS handles patching, backups and failover.",
+        "A VPC is your own private network inside one Region."
+      ]
+    },
+    {
+      "title": "Accounts Hold Everything",
+      "diagram": {
+        "kind": "stack",
+        "container": "Account",
+        "nodes": ["Resources", "Bill", "Limits"],
+        "note": "Separate accounts keep a mistake in one away from the others."
+      },
+      "bullets": [
+        "Every resource belongs to exactly one account, which gets the bill.",
+        "Teams use one account per environment, such as dev and prod.",
+        "An organization groups accounts and caps what any of them may do."
+      ]
+    },
+    {
+      "title": "Regions and Zones",
+      "diagram": {
+        "kind": "stack",
+        "container": "Region",
+        "nodes": ["Zone a", "Zone b", "Zone c"],
+        "note": "Each zone is a separate group of data centers with its own power."
+      },
+      "bullets": [
+        "A Region is a geographic area, such as eu-west-1.",
+        "Most resources exist in one Region and are invisible from others.",
+        "Run copies in two zones so losing one data center is survivable."
+      ]
+    },
+    {
+      "title": "IAM Decides Access",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Who is calling", "Which policies apply", "Allow or deny"]
+      },
+      "bullets": [
+        "IAM controls which identity may call which API on which resource.",
+        "Everything is denied until a policy allows it.",
+        "A deny in any policy beats every allow."
+      ]
+    },
+    {
+      "title": "Roles, Not Passwords",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Assume a role", "Temporary keys", "Keys expire"]
+      },
+      "bullets": [
+        "A role is a set of permissions you borrow, with no password.",
+        "Borrowing it returns keys that expire, usually within an hour.",
+        "Servers and pipelines use roles too, not stored keys."
+      ]
+    },
+    {
+      "title": "Bills That Surprise",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["Data leaving AWS", "NAT gateways", "Idle load balancers", "Old snapshots", "Logs kept forever"]
+      },
+      "bullets": [
+        "Data sent out to the internet is billed per gigabyte.",
+        "Resources left running bill by the hour even when unused.",
+        "Set a budget alert in every account on the first day."
+      ]
+    },
+    {
+      "title": "Failed API Calls",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["AccessDenied", "Connection timeout", "LimitExceeded"]
+      },
+      "bullets": [
+        "AccessDenied: run aws sts get-caller-identity; wrong account is most common.",
+        "SSH times out: the security group lacks an inbound rule for you.",
+        "LimitExceeded: a per-account, per-Region quota you can ask to raise."
+      ]
+    }
+  ],
+  "nuggets": [
+    "A resource that seems missing is usually in another Region.",
+    "A leaked credential reaches every account that trusts it.",
+    "Organization policies only limit access; they never grant it.",
+    "Run nothing in the management account; organization policies skip it.",
+    "IAM is global; most other services are regional.",
+    "New log groups keep data, and bill for it, forever.",
+    "A resource with no tags is invisible to team cost reports.",
+    "Each new account's default network has public subnets."
+  ],
+  "remember": "Every action is an API call, made in whichever account your credentials reach."
+}

@@ -1,0 +1,256 @@
+{
+  "title": "Observability",
+  "cards": [
+    {
+      "name": "Observability",
+      "group": "core concepts",
+      "answer": "Lets you answer questions you did not plan for, from telemetry already collected.",
+      "note": "Monitoring answers questions chosen in advance, such as whether a disk is above 90 percent. Monitoring tells you something is wrong, and this property lets you find out why without shipping new code."
+    },
+    {
+      "name": "Telemetry",
+      "group": "core concepts",
+      "answer": "The data a running system reports about its own behavior.",
+      "note": "It comes as metrics, logs, traces and profiles, and each answers a different question about one incident. A metric shows how bad and since when, a trace shows where the time went, and a log line shows the exact message."
+    },
+    {
+      "name": "Metrics",
+      "group": "four signals",
+      "answer": "Numbers sampled over time, such as requests served per second.",
+      "note": "Each series has a name and labels, and its cost grows with the number of distinct label combinations. Metrics tell you how much, how fast and which way a value is trending, so alerts usually watch them."
+    },
+    {
+      "name": "Logs",
+      "group": "four signals",
+      "answer": "Timestamped records of single events, with the exact message each one wrote.",
+      "note": "A log line tells you exactly what happened, such as the error text from one failed call. Their storage cost grows with the volume of bytes, so chatty services cost the most."
+    },
+    {
+      "name": "Traces",
+      "group": "four signals",
+      "answer": "The path of one request across services, as a tree of timed steps.",
+      "note": "A trace shows where a slow request spent its time and which call failed. Each timed step is called a span, and most systems keep only a share of traces because they are usually the largest signal."
+    },
+    {
+      "name": "Profiles",
+      "group": "four signals",
+      "answer": "Which functions in the code use the most CPU and memory.",
+      "note": "Profiles answer which function is slow once a metric or trace has pointed at one service. Their cost depends on how often the profiler samples the running program."
+    },
+    {
+      "name": "Label",
+      "group": "core concepts",
+      "answer": "A key-value pair, such as job=\"checkout\", that identifies one series.",
+      "note": "Every distinct combination of label values is stored and queried as its own series. A label holding user IDs creates one series per user, so storage grows with your user count."
+    },
+    {
+      "name": "Cardinality",
+      "group": "core concepts",
+      "answer": "The number of distinct label combinations a metric has.",
+      "note": "Labels multiply: 4 methods, 25 routes and 5 codes make 500 combinations before histogram buckets and pods. Adding a customer_id with 2,000 values multiplies the total by 2,000, which no Prometheus server holds."
+    },
+    {
+      "name": "Route template label",
+      "group": "core concepts",
+      "answer": "Records /orders/{id} instead of /orders/12345, keeping values few.",
+      "note": "A raw path has a value per order or user, so every new request can create a new series. The template keeps the question you care about, which endpoint is slow, at a fixed number of values."
+    },
+    {
+      "name": "Four golden signals",
+      "group": "measurement methods",
+      "answer": "Latency, traffic, errors and saturation, for any user-facing service.",
+      "note": "Saturation is how full the service is, such as a connection pool or queue near its limit. Track the latency of failed requests separately, because a fast error is not good latency."
+    },
+    {
+      "name": "Saturation",
+      "group": "measurement methods",
+      "answer": "How full the tightest resource is, such as a queue or connection pool.",
+      "note": "A pool near its limit makes requests wait before they start to fail, so this golden signal often moves first. Measure the resource closest to its limit, because that one runs out first."
+    },
+    {
+      "name": "White-box monitoring",
+      "group": "measurement methods",
+      "answer": "Reads the metrics a service reports about its own internal state.",
+      "note": "It shows what the process knows about itself, which no outside probe can. It is blind to failures in front of the service, such as DNS or a load balancer, so pair it with a probe of the user path."
+    },
+    {
+      "name": "Black-box monitoring",
+      "group": "measurement methods",
+      "answer": "Probes an endpoint from outside, the way a user reaches it.",
+      "note": "It catches failures internal metrics miss, such as an expired certificate, a broken load balancer or a DNS failure. Because it measures what the user sees, a failing probe is a good reason to page someone."
+    },
+    {
+      "name": "SLI",
+      "group": "SLO concepts",
+      "answer": "A measured ratio of good events to valid events.",
+      "note": "Measure it as close to the user as you can, such as at the load balancer, so it counts what users feel. Leave health checks and requests rejected for bad input out of the valid events, or they inflate it."
+    },
+    {
+      "name": "SLO",
+      "group": "SLO concepts",
+      "answer": "The target for one measured ratio over a time window.",
+      "note": "Pick a number the service meets today and that users would notice it falling below, such as 99.9 percent over 30 days. Never pick 100 percent, because it leaves no room for any change."
+    },
+    {
+      "name": "Error budget",
+      "group": "SLO concepts",
+      "answer": "The failure a target allows: 100 percent minus the target.",
+      "note": "It turns reliability into a decision rule: while budget remains, ship features, and when it runs out, work on reliability. A 99.9 percent SLO over 30 days allows 1 in 1,000 requests to fail, or 43.2 minutes down."
+    },
+    {
+      "name": "Burn rate",
+      "group": "SLO concepts",
+      "answer": "How fast a service spends its error budget, relative to its target.",
+      "note": "At 1 the budget lasts exactly the window, and at 14.4 a 30-day budget is gone in about two days. Alerting on it instead of a raw error rate ignores brief blips and still catches a slow leak."
+    },
+    {
+      "name": "Short alert window",
+      "group": "SLO concepts",
+      "answer": "Proves the problem is still happening, so paging stops soon after recovery.",
+      "note": "It is one twelfth of the long window, such as 5 minutes against 1 hour, and both must exceed the threshold to fire. The long window proves the problem is significant, and the short one stops paging minutes after the fix."
+    },
+    {
+      "name": "Page alert",
+      "group": "alerting design",
+      "answer": "Users are hurt now or within the hour, and a person must act.",
+      "note": "It goes to a phone or pager, so it must be actionable, need judgment and be about a new problem. Fast error budget burn and a black-box probe failing from several locations belong here."
+    },
+    {
+      "name": "Ticket alert",
+      "group": "alerting design",
+      "answer": "Something needs fixing within days, sent to an issue tracker.",
+      "note": "Slow budget burn, a disk full within 3 days and a certificate expiring within 14 days belong here. Causes that have not yet hurt users go here too, not to someone's phone."
+    },
+    {
+      "name": "Dashboard-only signal",
+      "group": "alerting design",
+      "answer": "Useful context that needs no action, so nothing is sent.",
+      "note": "CPU at 70 percent or one replica restarting helps during an investigation but asks nothing of anyone. Sending it as an alert teaches people to ignore alerts, including the real ones."
+    },
+    {
+      "name": "severity label",
+      "group": "alerting design",
+      "answer": "Tells Alertmanager, the alert router, whether to wake a person or file a ticket.",
+      "note": "Alertmanager routes on labels, so this value decides between a phone and a ticket queue. Pair it with a runbook_url annotation so a tired responder knows what to check first."
+    },
+    {
+      "name": "for field",
+      "group": "alerting design",
+      "answer": "Makes an alert wait until its condition has held that long.",
+      "note": "Set it longer than one scrape interval on threshold alerts, so one failed scrape does not page. Burn-rate alerts get the same protection from their short window."
+    },
+    {
+      "name": "Dead man's switch",
+      "group": "alerting design",
+      "answer": "An always-firing alert whose silence tells an outside watcher something died.",
+      "note": "A stopped Prometheus sends no alerts, which looks exactly like a healthy system. Route the Watchdog heartbeat to a watcher outside the cluster and to no person, so the watcher pages when it stops arriving."
+    },
+    {
+      "name": "Pages nobody acts on",
+      "group": "failure modes",
+      "answer": "Rank alerts by firing time over 30 days and mark which led to action.",
+      "note": "The usual culprits are cause alerts such as CPU, thresholds with no for duration, and several alerts for one outage. Demote cause alerts to tickets and replace raw thresholds with burn-rate alerts."
+    },
+    {
+      "name": "Outage with nothing paged",
+      "group": "failure modes",
+      "answer": "First learn whether the alert fired at all, then whether delivery failed.",
+      "note": "If it never fired, the failure sat outside the SLI or the metric vanished; if it fired, delivery or routing failed. That one graph decides whether you fix detection or the path to the pager."
+    },
+    {
+      "name": "SLO healthy while users complain",
+      "group": "failure modes",
+      "answer": "Compare the SLI's raw counts with load balancer logs for the same window.",
+      "note": "Health checks inflating the good count, errors returned as HTTP 200, or an SLO that measures only availability while latency hurts are the usual causes. Each one is a measurement gap, not a reason to doubt the users."
+    },
+    {
+      "name": "Probe fails while a browser works",
+      "group": "failure modes",
+      "answer": "Run it by hand with debug on and read which step failed.",
+      "note": "The http_2xx module accepts only 2xx codes, so a login redirect returning 401 fails even though a signed-in browser shows the page. An untrusted internal certificate authority or a timeout fail in other phases, which the log names."
+    },
+    {
+      "name": "Metrics storage keeps growing",
+      "group": "failure modes",
+      "answer": "Find the names with the most series, then roll back the label that grew.",
+      "note": "A label with unlimited values such as user IDs, raw paths or UUIDs creates new series without end. Stop the change first, drop the metric at scrape time as a stopgap, then fix the instrumentation."
+    },
+    {
+      "name": "SLA",
+      "group": "SLO concepts",
+      "answer": "A contract with consequences, usually looser than the internal target.",
+      "note": "Keeping it looser than the SLO gives you room to react before a miss costs anything. The SLO is the number engineering manages against, and the SLA is the promise with consequences behind it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Exporter",
+      "group": "core concepts",
+      "answer": "A small process that turns a system's state into metrics on an HTTP endpoint.",
+      "note": "It covers what a service cannot see about itself: node_exporter reports host CPU, memory and disks for USE, and blackbox_exporter probes endpoints from outside. Prometheus then scrapes it like any other target.",
+      "level": "advanced"
+    },
+    {
+      "name": "RED method",
+      "group": "measurement methods",
+      "answer": "Rate, errors and duration, for services that handle requests.",
+      "note": "It is the golden signals without saturation, read from a request counter and a latency histogram. Pair it with USE for the hosts and pools beneath the service, which it never sees.",
+      "level": "advanced"
+    },
+    {
+      "name": "USE method",
+      "group": "measurement methods",
+      "answer": "Utilization, saturation and errors, for each resource such as a CPU or disk.",
+      "note": "For every CPU, disk, network link and pool, ask how busy it is, how much work is waiting and how many errors it reports. It finds the bottleneck beneath a service whose request metrics only show that something is slow.",
+      "level": "advanced"
+    },
+    {
+      "name": "Inhibition",
+      "group": "alerting design",
+      "answer": "Mutes some alerts while a related, broader alert is firing.",
+      "note": "A cluster-down alert can suppress the hundred service alerts it causes, so one outage sends one notification. Without it, responders dig through duplicates to find the alert that names the real cause.",
+      "level": "advanced"
+    },
+    {
+      "name": "Absence alert",
+      "group": "alerting design",
+      "answer": "Fires when a series you expect has stopped existing.",
+      "note": "A threshold such as up{job=\"checkout\"} == 0 cannot fire once the series is gone, because there is nothing left to compare. An expression like absent(up{job=\"checkout\"}) covers that gap.",
+      "level": "advanced"
+    },
+    {
+      "name": "metric_relabel_configs",
+      "group": "cost control",
+      "answer": "Drops metrics or labels after the scrape and before storage.",
+      "note": "The cheapest series is one Prometheus never stores, so a keep allowlist of the few metrics you use cuts cost at the door. Drop a label only when the remaining labels still tell the series apart, or distinct series merge.",
+      "level": "advanced"
+    },
+    {
+      "name": "sample_limit",
+      "group": "cost control",
+      "answer": "Fails a whole scrape when a target sends more samples than allowed.",
+      "note": "A deploy that adds a bad label then shows as a down target within one scrape instead of a slow memory climb. Set it to about twice what scrape_samples_post_metric_relabeling shows today.",
+      "level": "advanced"
+    },
+    {
+      "name": "Loki retention_period",
+      "group": "cost control",
+      "answer": "Sets how long stored logs are kept, which by default is forever.",
+      "note": "It runs only when the compactor has retention_enabled and a delete request store, with a 24-hour index period. A retention_stream rule can keep a noisy namespace for less time, but never under 24 hours.",
+      "level": "advanced"
+    },
+    {
+      "name": "Tail sampling",
+      "group": "cost control",
+      "answer": "Decides which traces to keep after each trace completes.",
+      "note": "Because it sees the whole trace, it can keep every trace with an error or high latency, at the cost of Collector memory. Head sampling decides at the start and is cheaper, but it cannot know how the request ended.",
+      "level": "advanced"
+    },
+    {
+      "name": "Recent logs missing from Loki",
+      "group": "failure modes",
+      "answer": "Read loki_discarded_samples_total by reason: tenant rate or one stream.",
+      "note": "Agents seeing HTTP 429 means Loki refused the lines, and rate_limited points at the tenant limit while per_stream_rate_limit points at one stream. Cut noisy logs at the source first, then split the stream or raise limits.",
+      "level": "advanced"
+    }
+  ]
+}

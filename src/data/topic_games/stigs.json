@@ -1,0 +1,653 @@
+{
+  "order": [
+    {
+      "title": "Fix One Failed Rule and Prove It",
+      "steps": [
+        "Scan the host with the STIG profile",
+        "Find the rule that failed in the scan results",
+        "Apply the fix that rule describes",
+        "Scan the host again",
+        "Mark the rule Not a Finding, with the new scan as evidence"
+      ],
+      "why": "You need a failed result before you know what to fix, and only a second scan shows the fix worked. The checklist status changes last because the new scan is the evidence an assessor reads."
+    },
+    {
+      "title": "Apply the STIG Profile Without Locking Yourself Out",
+      "steps": [
+        "Pick a test machine that matches production",
+        "Confirm you can log in at the test machine's console",
+        "Apply the full STIG profile to the test machine",
+        "Check that logins and services still work",
+        "Apply the profile to production and scan it"
+      ],
+      "why": "Lockout and similar rules can cut off access, so the console path is proven before the profile goes on. Production only gets the profile once the test machine shows nothing broke."
+    },
+    {
+      "title": "Fill In a Checklist From a Scan",
+      "steps": [
+        "Download the STIG and the scanner content",
+        "Scan the target with the STIG profile",
+        "Import the results into a checklist built from the same STIG",
+        "Decide every rule still Not Reviewed by hand",
+        "Hand the completed checklist to the assessor"
+      ],
+      "why": "The scanner needs its content before it can run, and the checklist can only take results that exist. Every rule starts Not Reviewed, so the checklist is complete only after a person decides the rules the scanner could not."
+    },
+    {
+      "title": "Proving a Remediation Playbook Is Idempotent",
+      "steps": [
+        "Run the generated playbook against a test target",
+        "Run the same playbook a second time against the same target",
+        "Compare the PLAY RECAP lines and look for changed=0 on the second run",
+        "List the tasks that still report a change on the repeat run",
+        "Fix or exclude those tasks and keep the double run in CI"
+      ],
+      "why": "Only a second run on an already fixed target can show whether a task changes things for no reason. Until the repeat run reaches changed=0, every run reports changes and real drift hides among them.",
+      "level": "advanced"
+    },
+    {
+      "title": "Turning a Scan Into a Checklist You Can Deliver",
+      "steps": [
+        "Run oscap info on the stig profile to see which STIG release the content targets",
+        "Build a new checklist in STIG Viewer from that same STIG release",
+        "Import the --stig-viewer results file and read the exact, loose and unmatched counts",
+        "Review each loosely matched rule by hand against the current rule text",
+        "Export the checklist for the assessor once no rule is left Not Reviewed"
+      ],
+      "why": "STIG Viewer matches results on Rule ID and revision, so the checklist must come from the release the content targets before an import can match. Loose matches only exist after the import, and the export comes last because every rule needs a decided status.",
+      "level": "advanced"
+    },
+    {
+      "title": "Catching Drift in CI Without Failing Every Build",
+      "steps": [
+        "Run the scan and fail the job if oscap exits 1",
+        "Confirm the results name the profile and target you meant to scan",
+        "Extract today's Open and Not Reviewed Rule IDs without the revision suffix",
+        "Compare those lists with the baseline files committed in Git",
+        "Fail the build when a rule appears that is not in the baseline",
+        "Remove the rules you fixed from the baseline in the same pull request"
+      ],
+      "why": "A baseline comparison passes an empty or broken scan, so the scan has to prove it ran against the right content before its lists mean anything. Removing fixed rules last keeps the baseline shrinking, so a fixed rule that comes back fails the build.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Locked Out After Applying the Profile",
+      "stages": [
+        {
+          "evidence": "Logins as deploy fail with Permission denied over SSH and at the\nconsole, just after a STIG remediation run. An admin session opened\nbefore the run still works. A nightly script also logs in as deploy.",
+          "ask": "What do you check first.",
+          "options": [
+            [
+              "Run sudo faillock --user deploy in the open admin session",
+              true,
+              "The STIG locks an account after three bad passwords in 15 minutes. A failure at the console as well as over SSH points at the account itself, and faillock shows its recorded failures."
+            ],
+            [
+              "Compare the SSH client's ciphers with the server's own list",
+              false,
+              "A cipher mismatch stops SSH logins but not console logins. This account fails at the console too, so the account is the likelier cause."
+            ],
+            [
+              "Widen the server's SSH cipher list to accept older clients",
+              false,
+              "That reopens a CAT I finding, and no cipher setting explains a console login that fails."
+            ],
+            [
+              "Delete the deploy account and create it again from scratch",
+              false,
+              "That destroys the evidence of what failed and leaves whatever caused it in place."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo faillock --user deploy\ndeploy: 3 failures in the last 2 minutes, all source 10.0.4.12\n(10.0.4.12 is the host that runs the nightly script)",
+          "ask": "What does this tell you.",
+          "options": [
+            [
+              "The script retried an old password and tripped the lockout",
+              true,
+              "Three failures in two minutes from the script's host is exactly what the lockout rule catches. The account is locked as designed."
+            ],
+            [
+              "The STIG crypto policy removed the cipher the script relies on",
+              false,
+              "faillock records bad passwords, not cipher problems. A cipher mismatch would leave no entries here."
+            ],
+            [
+              "Remediation deleted the deploy account from the host",
+              false,
+              "faillock lists failures against the account, so the account still exists."
+            ],
+            [
+              "The 600 second idle timeout closed the script's session",
+              false,
+              "The idle timeout ends a quiet shell. It never records failed logins."
+            ]
+          ]
+        },
+        {
+          "evidence": "Cause confirmed: the nightly script uses an old password.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Clear the lock with --reset, then fix the script's password",
+              true,
+              "faillock --reset clears the failures so the account works again, and fixing the script stops it locking the account on its next run."
+            ],
+            [
+              "Turn off the lockout for root and every other account",
+              false,
+              "That weakens the rule for everyone and reopens a finding, while the script keeps its old password."
+            ],
+            [
+              "Leave the account locked and look again tomorrow",
+              false,
+              "The script still holds the old password and locks the account again on its next run."
+            ],
+            [
+              "Allow password logins on every host in the fleet",
+              false,
+              "Loosening logins widens exposure and does nothing about a script sending the wrong password."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "oscap Exits 1 and Prints No Results",
+      "stages": [
+        {
+          "evidence": "$ oscap xccdf eval --profile stig_test ssg-rhel9-ds.xml\nOpenSCAP Error: ...\n$ echo $?\n1",
+          "ask": "Exit 1, not 2, and no Result lines at all. What does that tell you.",
+          "options": [
+            [
+              "The scan itself broke before judging any rule",
+              true,
+              "oscap exits 2 when rules fail and 1 when the scan cannot run. With no Result lines, nothing about the host was judged yet."
+            ],
+            [
+              "Some rules failed and the rest of the host passed",
+              false,
+              "A failed rule gives exit 2 and Result lines. Exit 1 means no rule was judged at all."
+            ],
+            [
+              "Every rule passed, so the host is fully clean",
+              false,
+              "A clean host exits 0 and still prints a Result line for every rule. Here there are none."
+            ],
+            [
+              "The scanner ran out of memory partway through",
+              false,
+              "Nothing in the output mentions memory. The error comes from OpenSCAP before any rule ran."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ oscap info --profiles ssg-rhel9-ds.xml\n(lists every profile, a named set of rules, in the content file)\n(stig_test is not in the list; ...content_profile_stig is)",
+          "ask": "What does this list tell you.",
+          "options": [
+            [
+              "The scan named a profile this file does not hold",
+              true,
+              "info printed every valid profile, and the one passed to the scan is not among them, so the scan had no rules to run."
+            ],
+            [
+              "The content file is missing from the disk entirely",
+              false,
+              "info read the file and printed its profiles, so the file is present and readable."
+            ],
+            [
+              "The scanner needs a newer release to read it",
+              false,
+              "Nothing points at a version limit. The name passed to --profile matches nothing in the file."
+            ],
+            [
+              "The host being scanned is not a RHEL system",
+              false,
+              "This command reads only the content file, not the host, so it says nothing about the host's OS."
+            ]
+          ]
+        },
+        {
+          "evidence": "Cause confirmed: the profile name has no match in the content file.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Copy the exact profile ID that info printed",
+              true,
+              "The --profile value has to match a profile listed in the content file. Copying it from info removes the typo."
+            ],
+            [
+              "Switch to a different product's content file",
+              false,
+              "The content file is right for the host. Only the profile name passed to it is wrong."
+            ],
+            [
+              "Rebuild the scanner from the source code",
+              false,
+              "Rebuilding the scanner does not fix an argument that was typed wrong."
+            ],
+            [
+              "Add --remediate to the same scan command",
+              false,
+              "Fixes only run after a scan that works. A profile name that matches nothing still fails first."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Scan Passes but Every Rule Is Not Applicable",
+      "stages": [
+        {
+          "evidence": "$ grep '^Result' eval.txt | sort | uniq -c\n 477 Result\tnotapplicable\n$ echo $?\n0",
+          "ask": "What do you check first.",
+          "options": [
+            [
+              "Read /host/etc/os-release from inside the scanner",
+              true,
+              "This shows whether the mount is empty or the OS does not match the content, the two usual reasons for an all notapplicable result."
+            ],
+            [
+              "Run the identical scan command once more to compare",
+              false,
+              "The same command against the same target gives the same result and explains nothing."
+            ],
+            [
+              "Mark the node compliant and close the ticket",
+              false,
+              "An all notapplicable result most often means the content did not fit the target. No rule passed."
+            ],
+            [
+              "Delete the results and build a new checklist",
+              false,
+              "Deleting the evidence does not explain why the scan found nothing to check."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ cat /host/etc/os-release\nPRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\n(the Job scanned with /content/ssg-rhel9-ds.xml)",
+          "ask": "What explains 477 notapplicable results and exit 0.",
+          "options": [
+            [
+              "RHEL content skips every rule on a Debian node",
+              true,
+              "Each rule carries a platform condition, and a RHEL-only condition is false for every rule on Debian, so each one reports notapplicable."
+            ],
+            [
+              "Debian 12 meets nearly all of the RHEL 9 STIG rules",
+              false,
+              "notapplicable is not pass. These checks were skipped, not satisfied."
+            ],
+            [
+              "The host filesystem mount never attached here",
+              false,
+              "The os-release file exists and reads correctly, so the mount works."
+            ],
+            [
+              "The scanner binary is damaged on the disk",
+              false,
+              "A damaged binary would fail to run, not finish cleanly with a full set of results."
+            ]
+          ]
+        },
+        {
+          "evidence": "Cause confirmed: RHEL content run against a Debian node.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Use content for the node's OS; fail all-notapplicable scans",
+              true,
+              "Content that matches the OS lets the scan check something, and a pipeline gate catches the next mismatch before it reaches a checklist."
+            ],
+            [
+              "Keep the RHEL content and mark the node compliant",
+              false,
+              "Nothing on the node was checked, so compliant is not a status this scan supports."
+            ],
+            [
+              "Add more nodes to the same scan Job and run it again",
+              false,
+              "More nodes scanned with the wrong content give the same empty result for each one."
+            ],
+            [
+              "Raise the scan Job's timeout to a full hour or more",
+              false,
+              "The Job finished quickly with exit 0. Time is not the problem."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Scan Job Never Starts a Pod",
+      "stages": [
+        {
+          "evidence": "$ kubectl -n stig-scan wait --for=condition=complete \\\n  job/stig-scan-node-1 --timeout=300s\nerror: timed out waiting for the condition\n$ kubectl -n stig-scan get pods\nNo resources found in stig-scan namespace.",
+          "ask": "What do you run first.",
+          "options": [
+            [
+              "kubectl -n stig-scan describe job stig-scan-node-1",
+              true,
+              "The Job's events record a rejection that happened before any pod existed, and describe prints them."
+            ],
+            [
+              "kubectl -n stig-scan logs job/stig-scan-node-1",
+              false,
+              "There is no pod, so there are no logs to read yet."
+            ],
+            [
+              "Delete the stig-scan namespace and apply it again",
+              false,
+              "This discards the event that explains the missing pod, without learning anything."
+            ],
+            [
+              "Reboot the node named in the Job's nodeSelector field",
+              false,
+              "Nothing yet points at the node. The Job has not even created a pod."
+            ]
+          ]
+        },
+        {
+          "evidence": "Events:\n  Warning  FailedCreate  job-controller\n    violates PodSecurity \"restricted:latest\": hostPath\n    volumes",
+          "ask": "What does this mean.",
+          "options": [
+            [
+              "Pod Security Admission refused the hostPath volumes",
+              true,
+              "The event names PodSecurity, and hostPath volumes are exactly what the restricted and baseline levels refuse."
+            ],
+            [
+              "The node named in nodeSelector is out of disk",
+              false,
+              "The message names a PodSecurity violation, not a resource condition on a node."
+            ],
+            [
+              "The scanner image failed to pull from its registry host",
+              false,
+              "The rejection came before a pod existed, so no image pull was attempted."
+            ],
+            [
+              "RBAC denied the Job's service account its permissions",
+              false,
+              "The message names PodSecurity, an admission check, not an authorization decision."
+            ]
+          ]
+        },
+        {
+          "evidence": "Cause confirmed: the namespace is missing its Pod Security Admission label.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Apply the Namespace with its privileged PSA label",
+              true,
+              "The enforce: privileged label lets admission allow the hostPath volumes this scan needs. It belongs on the namespace, not the Job."
+            ],
+            [
+              "Grant the Job's service account cluster-admin",
+              false,
+              "That is an authorization change, and the rejection is about pod security, not permissions."
+            ],
+            [
+              "Remove the hostPath volumes from the scan Job",
+              false,
+              "Without that mount the scan cannot read the node's files, which is the whole point of the Job."
+            ],
+            [
+              "Set runAsUser to a non-root user ID in the scan Job",
+              false,
+              "The scan needs root to read files such as /etc/shadow, and this does not add the missing label."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Lockout Window That Is Far Too Short",
+      "context": "The STIG wants an account locked after three bad passwords within 15 minutes. A tester types three bad passwords about two minutes apart, and the account never locks.",
+      "lines": [
+        "# /etc/security/faillock.conf",
+        "# STIG: lock after three failures in 15 minutes, root included",
+        "dir = /var/log/faillock",
+        "audit",
+        "silent",
+        "deny = 3",
+        "fail_interval = 90",
+        "even_deny_root"
+      ],
+      "bad": 6,
+      "why": "fail_interval is in seconds, so 90 means a minute and a half. Failures two minutes apart never fall inside one window, so the count never reaches three; 15 minutes is 900 seconds.",
+      "fix": "fail_interval = 900"
+    },
+    {
+      "title": "An Audit Partition That Halts the Host Despite a Documented Exception",
+      "context": "The host stops and drops to single-user mode whenever the audit partition fills, even though the team recorded an approved exception to log instead.",
+      "lines": [
+        "# auditd.conf",
+        "# Exception approved with the ISSO: availability first,",
+        "# log a full audit disk instead of halting the host.",
+        "log_file = /var/log/audit/audit.log",
+        "max_log_file = 50",
+        "max_log_file_action = ROTATE",
+        "space_left = 25%",
+        "space_left_action = EMAIL",
+        "admin_space_left = 10%",
+        "disk_full_action = HALT"
+      ],
+      "bad": 9,
+      "why": "The STIG fix text and the DISA role both set HALT, so a full audit partition stops the host. The STIG allows SYSLOG only as a documented ISSO decision, and this file records that decision without applying it.",
+      "fix": "disk_full_action = SYSLOG"
+    },
+    {
+      "title": "A vars.yml Value That the Role Never Applies",
+      "context": "The DISA rhel9STIG role applies a rule only when that rule's Manage toggle is True. After it runs, /etc/security/pwquality.conf still has its old minlen, although this file sets minlen = 20.",
+      "lines": [
+        "# vars.yml for the DISA rhel9STIG role",
+        "# 258117 is off on purpose: see the exception record",
+        "rhel9STIG_stigrule_258117_Manage: False",
+        "",
+        "# Password minimum length, set by our organization",
+        "rhel9STIG_stigrule_258107_Manage: False",
+        "rhel9STIG_stigrule_258107__etc_security_pwquality_conf_Line: 'minlen = 20'"
+      ],
+      "bad": 5,
+      "why": "False turns rule 258107 off, so the role never writes the pwquality line set under it, and the value sits unused. Rule 258117 is off on purpose, as its comment records.",
+      "fix": "rhel9STIG_stigrule_258107_Manage: True"
+    },
+    {
+      "title": "A Tailoring File That Extends the Wrong Profile",
+      "context": "The tailoring file should drop one rule from the STIG profile and set the shell timeout. It loads without error, but the tailored scan checks a different set of rules from the STIG.",
+      "lines": [
+        "<xccdf:Profile",
+        "    id=\"xccdf_test.example_profile_stig_container\"",
+        "    extends=\"xccdf_org.ssgproject.content_profile_pci-dss\">",
+        "  <xccdf:title>DISA STIG for RHEL 9, container images</xccdf:title>",
+        "  <xccdf:select",
+        "   idref=\"xccdf_org.ssgproject.content_rule_network_configure_name_resolution\"",
+        "   selected=\"false\"/>",
+        "  <xccdf:set-value",
+        "    idref=\"xccdf_org.ssgproject.content_value_var_accounts_tmout\">",
+        "    600",
+        "  </xccdf:set-value>",
+        "</xccdf:Profile>"
+      ],
+      "bad": 2,
+      "why": "A tailoring profile starts from the rule selection of the profile it extends. Extending the PCI-DSS profile gives you PCI-DSS minus one rule, not the STIG minus one rule.",
+      "fix": "    extends=\"xccdf_org.ssgproject.content_profile_stig\">",
+      "level": "advanced"
+    },
+    {
+      "title": "A Scan Job That Logs chroot Failed",
+      "context": "The Kubernetes scan Job runs, and its log shows E: oscap: chroot failed: Operation not permitted.",
+      "lines": [
+        "securityContext:",
+        "  runAsUser: 0",
+        "  allowPrivilegeEscalation: false",
+        "  readOnlyRootFilesystem: true",
+        "  capabilities:",
+        "    drop: [\"ALL\"]",
+        "    add: [\"DAC_READ_SEARCH\"]"
+      ],
+      "bad": 6,
+      "why": "oscap-chroot has to enter the host filesystem mounted at /host, and entering a chroot needs SYS_CHROOT. Dropping ALL and adding back only DAC_READ_SEARCH lets the scanner read files but not change root, so the chroot step fails.",
+      "fix": "    add: [\"SYS_CHROOT\", \"DAC_READ_SEARCH\"]",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "faillock is the tool that counts bad passwords. Show the failures recorded against the account deploy, without clearing them.",
+      "base": [
+        "sudo",
+        "faillock"
+      ],
+      "flags": [
+        "--user deploy"
+      ],
+      "extras": [
+        "--reset",
+        "--user root",
+        "passwd"
+      ],
+      "why": "faillock --user lists the failed logins that count toward the lockout. Reading them first tells you whether a lockout caused the failed login before you change anything."
+    },
+    {
+      "prompt": "A script retried an old password and locked the account deploy. Clear its failed login count so it can log in again.",
+      "base": [
+        "sudo",
+        "faillock"
+      ],
+      "flags": [
+        "--user deploy",
+        "--reset"
+      ],
+      "extras": [
+        "--user root",
+        "--unlock",
+        "passwd"
+      ],
+      "why": "--reset clears the failure records for the named account, which lifts the lock. Fix the script too, or it locks the account again on its next run."
+    },
+    {
+      "prompt": "Print only the profile IDs, the named rule sets, inside the content file ssg-rhel9-ds.xml.",
+      "base": [
+        "oscap",
+        "info",
+        "ssg-rhel9-ds.xml"
+      ],
+      "flags": [
+        "--profiles"
+      ],
+      "extras": [
+        "--profile stig",
+        "eval",
+        "--results results.xml"
+      ],
+      "why": "--profiles prints one line per profile with its exact ID. A scan needs that exact ID, so copying it from here prevents the exit 1 a mistyped profile causes."
+    },
+    {
+      "prompt": "Show which STIG release the stig profile in ssg-ubuntu2404-ds.xml targets, so you know if your checklist matches.",
+      "base": [
+        "oscap",
+        "info",
+        "ssg-ubuntu2404-ds.xml"
+      ],
+      "flags": [
+        "--profile xccdf_org.ssgproject.content_profile_stig"
+      ],
+      "extras": [
+        "--profiles",
+        "eval",
+        "--results results.xml"
+      ],
+      "why": "Naming one profile prints its description, which states the STIG release the content targets. Results only land in a checklist built from that same release."
+    },
+    {
+      "prompt": "As root, scan this host against the STIG profile in ssg-rhel9-ds.xml, without changing anything on it.",
+      "base": [
+        "oscap",
+        "xccdf",
+        "eval",
+        "ssg-rhel9-ds.xml"
+      ],
+      "flags": [
+        "--profile xccdf_org.ssgproject.content_profile_stig"
+      ],
+      "extras": [
+        "--remediate",
+        "info",
+        "--profiles"
+      ],
+      "why": "xccdf eval runs every rule in the named profile and prints one Result line per rule. --remediate would also apply fixes, which changes the host."
+    },
+    {
+      "prompt": "Regenerate the HTML report from the saved evidence file arf.xml.",
+      "base": [
+        "oscap",
+        "xccdf",
+        "generate",
+        "report",
+        "arf.xml"
+      ],
+      "flags": [
+        "--output report.html"
+      ],
+      "extras": [
+        "--results-arf arf.xml",
+        "eval",
+        "--profile stig"
+      ],
+      "why": "The ARF file holds the results and the content that produced them, so generate report can rebuild the HTML report at any time without rerunning the scan.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Scan the mounted host at /host with the stig profile, writing the ARF evidence file and the STIG Viewer import file.",
+      "base": [
+        "oscap-chroot",
+        "/host",
+        "xccdf",
+        "eval",
+        "ssg-rhel9-ds.xml"
+      ],
+      "flags": [
+        "--profile xccdf_org.ssgproject.content_profile_stig",
+        "--results-arf arf.xml",
+        "--stig-viewer stig-viewer.xml"
+      ],
+      "extras": [
+        "--remediate",
+        "--results results.xml",
+        "--tailoring-file tailoring.xml"
+      ],
+      "why": "--results-arf keeps the evidence file that proves what was scanned, and --stig-viewer writes results keyed by DISA Rule IDs so STIG Viewer can import them directly.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Generate an Ansible fix for only the rules that failed in arf.xml, using the stig profile's result ID.",
+      "base": [
+        "oscap",
+        "xccdf",
+        "generate",
+        "fix",
+        "arf.xml"
+      ],
+      "flags": [
+        "--fix-type ansible",
+        "--result-id xccdf_org.open-scap_testresult_xccdf_org.ssgproject.content_profile_stig",
+        "--output failed-fix.yml"
+      ],
+      "extras": [
+        "--remediate",
+        "--fix-type bash",
+        "--tailoring-file tailoring.xml"
+      ],
+      "why": "--result-id points at one scan's results, so the generated playbook covers only the rules that failed in that scan, a smaller set to review than the whole profile.",
+      "level": "advanced"
+    }
+  ]
+}

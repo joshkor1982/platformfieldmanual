@@ -1,0 +1,257 @@
+{
+  "title": "HAProxy",
+  "cards": [
+    {
+      "name": "frontend",
+      "group": "Configuration Sections",
+      "answer": "Listening address plus the rules that pick a pool for each request",
+      "note": "Clients connect to its bind address, and its ACL and use_backend rules decide where each request goes. Anything no rule matches goes to default_backend."
+    },
+    {
+      "name": "backend",
+      "group": "Configuration Sections",
+      "answer": "A pool of servers plus the rule for choosing one of them",
+      "note": "It decides which healthy server answers a request a frontend sent it. When none can, because all are down, in maint or full, the client gets a 503 and the log shows NOSRV."
+    },
+    {
+      "name": "defaults",
+      "group": "Configuration Sections",
+      "answer": "Settings every section below it inherits unless it overrides them",
+      "note": "A mode, timeout or log option set here applies to every section below, so it often explains behavior you cannot see next to the server line. Read it before you interpret any backend."
+    },
+    {
+      "name": "global",
+      "group": "Configuration Sections",
+      "answer": "Process-wide settings such as logging, the runtime socket and TLS options",
+      "note": "It configures the HAProxy process itself rather than any proxy, so no section inherits it the way they inherit defaults. You declare the admin socket here, which is why its mode matters."
+    },
+    {
+      "name": "roundrobin",
+      "group": "Routing and Balancing",
+      "answer": "Hands each new connection or request to the servers in turn",
+      "note": "It is the default and suits short requests of similar cost. Even connection counts do not mean even CPU or database load, so measure before you change algorithms."
+    },
+    {
+      "name": "leastconn",
+      "group": "Routing and Balancing",
+      "answer": "Sends each new connection to the server with the fewest active ones",
+      "note": "It suits long sessions such as database or WebSocket connections, where taking turns can pile long-lived work onto one server. Change one thing at a time and measure the result."
+    },
+    {
+      "name": "ACL",
+      "group": "Routing and Balancing",
+      "answer": "A named condition, such as the path starting with /api/",
+      "note": "Routing rules test ACLs to decide which pool gets a request. One ACL can match the host name and another the path, and a rule can require both."
+    },
+    {
+      "name": "use_backend",
+      "group": "Routing and Balancing",
+      "answer": "Sends a request to a named pool when its conditions match",
+      "note": "Rules run in order and the first match wins, so a specific route must sit above a general one. The file must define the pool it names, or the configuration check fails."
+    },
+    {
+      "name": "default_backend",
+      "group": "Routing and Balancing",
+      "answer": "The pool that receives every request no routing rule matched",
+      "note": "Specific use_backend rules sit above it, because rules run in order and the first match wins. In a typical setup, API requests go to field_api_pool and everything else falls through to field_apps."
+    },
+    {
+      "name": "check",
+      "group": "Health Checks",
+      "answer": "Server-line keyword that makes HAProxy probe that server and skip it on failure",
+      "note": "In server app1 192.0.2.11:8080 check, it is the last word. Without it, HAProxy never marks that server down and keeps sending it traffic even after it stops."
+    },
+    {
+      "name": "option httpchk",
+      "group": "Health Checks",
+      "answer": "Makes the health probe a real HTTP request instead of a bare TCP connect",
+      "note": "Without it, a check only proves the port accepts connections, so a broken application can stay UP. With it, HAProxy sends the http-check send request and compares the reply with http-check expect."
+    },
+    {
+      "name": "fall",
+      "group": "Health Checks",
+      "answer": "The number of failed probes in a row that mark a server down",
+      "note": "The default is 3, so with inter 3s a dead server gets traffic for up to about nine seconds. Too low turns one slow reply into an outage; too high keeps users on a broken server."
+    },
+    {
+      "name": "Readiness Endpoint",
+      "group": "Health Checks",
+      "answer": "A cheap request that succeeds when this one server can serve traffic",
+      "note": "A deep check that calls the database on every interval adds load during an outage. One slow shared dependency can then mark every server down at once, and no user gets through."
+    },
+    {
+      "name": "haproxy -c",
+      "group": "Operating HAProxy",
+      "answer": "Tests the configuration file for errors without starting the proxy",
+      "note": "A valid file prints nothing and exits with status 0. Run it before every reload, so a typo never reaches the running process."
+    },
+    {
+      "name": "Reload",
+      "group": "Operating HAProxy",
+      "answer": "Applies a new configuration while new workers take over the listening sockets",
+      "note": "Clients see no gap, because old workers finish their open connections and then exit. Check the file first, so a broken configuration never reaches the running process."
+    },
+    {
+      "name": "Runtime Socket",
+      "group": "Operating HAProxy",
+      "answer": "Local control channel that reads statistics and changes server state without a reload",
+      "note": "Its changes live only in the running process, so a reload returns servers to the state in the file. Record every runtime change and decide whether it belongs in the configuration."
+    },
+    {
+      "name": "Drain State",
+      "group": "Operating HAProxy",
+      "answer": "Takes a server out of balancing while its open sessions finish",
+      "note": "Never drain the last healthy server in a pool. Clients already persisted to the server can still arrive, so watch its session count reach zero and stay there."
+    },
+    {
+      "name": "503 Service Unavailable",
+      "group": "Reading Failures",
+      "answer": "No server in the pool could take the request",
+      "note": "Every server was down, in maintenance or at its connection limit, and the log shows NOSRV. Run show stat on the runtime socket to see each server's status and last check result."
+    },
+    {
+      "name": "504 Gateway Timeout",
+      "group": "Reading Failures",
+      "answer": "The server sent no response headers before its time limit ran out",
+      "note": "The log shows sH--, meaning timeout server expired. Compare the application's own timings before raising the limit, since raising every timeout only builds longer queues."
+    },
+    {
+      "name": "502 Bad Gateway",
+      "group": "Reading Failures",
+      "answer": "The server closed the connection or sent a reply HAProxy could not parse",
+      "note": "A common case is a server that speaks TLS while its server line lacks ssl. Check the backend's own logs and test it directly from the HAProxy host."
+    },
+    {
+      "name": "Termination State",
+      "group": "Reading Failures",
+      "answer": "Four log characters saying who ended a session and in which phase",
+      "note": "It points at a phase, not a root cause, so gather backend and network evidence before restarting anything. For example, SC-- means the server refused the connection."
+    },
+    {
+      "name": "inter",
+      "group": "Health Checks",
+      "answer": "The time between health checks on one server, 2 seconds by default",
+      "note": "Together with fall, it sets how long a failed server keeps receiving traffic. Short values make servers flap between up and down under normal variance.",
+      "level": "advanced"
+    },
+    {
+      "name": "rise",
+      "group": "Health Checks",
+      "answer": "The number of passed checks in a row that bring a server back",
+      "note": "The default is 2, so a recovering server must prove itself twice before it gets traffic again. Too low can return a server that is still struggling.",
+      "level": "advanced"
+    },
+    {
+      "name": "Persistence",
+      "group": "Routing and Balancing",
+      "answer": "Keeps one client on the same server across requests, by cookie or stick table",
+      "note": "It can hide session state that belongs in a shared store, and it concentrates load when servers leave. If moving a user to another server loses the session, the application keeps state in the wrong place.",
+      "level": "advanced"
+    },
+    {
+      "name": "Maint State",
+      "group": "Operating HAProxy",
+      "answer": "Sends a server no new traffic and stops its health checks",
+      "note": "It does not close sessions already open, so confirm the count reaches zero and stays there before stopping the application. shutdown sessions cuts off any that do not finish.",
+      "level": "advanced"
+    },
+    {
+      "name": "TLS Termination",
+      "group": "TLS Concepts",
+      "answer": "HAProxy holds the certificate and decrypts traffic, so HTTP rules apply",
+      "note": "Because HAProxy reads the decrypted request, it can route HTTPS by host and path and set headers such as X-Forwarded-Proto. The cost is that HAProxy holds a private key you must protect.",
+      "level": "advanced"
+    },
+    {
+      "name": "TLS Passthrough",
+      "group": "TLS Concepts",
+      "answer": "Relays encrypted connections in TCP mode so the backend terminates TLS",
+      "note": "Use it when the backend must check client certificates or HAProxy must never see plaintext. Never add ssl to those server lines, or HAProxy wraps the client's TLS inside a second session.",
+      "level": "advanced"
+    },
+    {
+      "name": "PEM File",
+      "group": "TLS Concepts",
+      "answer": "One file with the server certificate, intermediates and private key, in that order",
+      "note": "It holds the private key, so only root and the haproxy group may read it, mode 0640. Writing it under umask 077 keeps it private from the moment it exists.",
+      "level": "advanced"
+    },
+    {
+      "name": "SNI",
+      "group": "TLS Concepts",
+      "answer": "The host name a client sends unencrypted at the start of the TLS handshake",
+      "note": "In TCP mode HAProxy can route on it with req.ssl_sni without decrypting anything. Clients that use Encrypted ClientHello hide it, so SNI routing cannot see their real name.",
+      "level": "advanced"
+    },
+    {
+      "name": "Mutual TLS",
+      "group": "TLS Concepts",
+      "answer": "Makes the client prove it holds a key whose certificate chains to your CA",
+      "note": "The bind line adds ca-file and verify required, so a connection with no certificate or one from an unrelated CA fails. The application still decides what an accepted identity may do.",
+      "level": "advanced"
+    },
+    {
+      "name": "Stick Table",
+      "group": "Operating HAProxy",
+      "answer": "An in-memory table of keys, such as client addresses, with counters",
+      "note": "It lets HAProxy limit request rates with no external store. Pick a key that matches the actor you mean to limit, because one address can stand for hundreds of users behind a gateway.",
+      "level": "advanced"
+    },
+    {
+      "name": "timeout connect",
+      "group": "Timeouts and Logs",
+      "answer": "Limits how long HAProxy waits to open a connection to a server",
+      "note": "When it expires, the log shows sC-- as the termination state. Change only the timeout for the phase that failed, because raising all of them together fixes nothing.",
+      "level": "advanced"
+    },
+    {
+      "name": "timeout server",
+      "group": "Timeouts and Logs",
+      "answer": "Limits server-side inactivity, including the wait for response headers",
+      "note": "When it expires before headers arrive, the client gets 504 and the log shows sH--. Compare Tr with the application's own timings before raising it, since raising every timeout only builds longer queues.",
+      "level": "advanced"
+    },
+    {
+      "name": "timeout http-request",
+      "group": "Timeouts and Logs",
+      "answer": "Limits how long a client may take to send complete request headers",
+      "note": "Without it, a client sending one byte at a time holds a connection as long as timeout client allows. A few seconds is enough, and expiry returns 408.",
+      "level": "advanced"
+    },
+    {
+      "name": "Tw Timer",
+      "group": "Timeouts and Logs",
+      "answer": "Milliseconds a request spent queued waiting for a free server slot",
+      "note": "A large Tw on slow requests means the pool lacks capacity, not that the application is slow. Adding servers or raising their limits fixes that, while raising timeout server does not.",
+      "level": "advanced"
+    },
+    {
+      "name": "peers",
+      "group": "Configuration Sections",
+      "answer": "Other HAProxy instances that copy stick-table data to this one",
+      "note": "Without it, each instance keeps its own table, so two instances allow twice the intended rate. The copy is asynchronous, so test restarts and network partitions before relying on it for a strict quota.",
+      "level": "advanced"
+    },
+    {
+      "name": "resolvers",
+      "group": "Configuration Sections",
+      "answer": "DNS servers HAProxy uses to resolve server names while it runs",
+      "note": "By default HAProxy resolves every server name only at startup. Referencing a resolvers section on a server line lets a server whose name was missing come up later without a reload.",
+      "level": "advanced"
+    },
+    {
+      "name": "Agent Check",
+      "group": "Health Checks",
+      "answer": "Lets a server report its own weight or ask to be drained",
+      "note": "It runs beside the ordinary check, so a server can ask for less traffic without failing. Keep the agent port on a trusted network, because whoever answers on it controls that server's traffic.",
+      "level": "advanced"
+    },
+    {
+      "name": "PROXY Protocol",
+      "group": "Operating HAProxy",
+      "answer": "A short preamble that carries the real client address over any TCP protocol",
+      "note": "Both ends must agree, since a receiver that does not expect it reads it as broken data. Accept it only from trusted senders, or any client can claim any source address.",
+      "level": "advanced"
+    }
+  ]
+}

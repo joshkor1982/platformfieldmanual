@@ -1,0 +1,164 @@
+{
+  "title": "Longhorn",
+  "one_line": "Longhorn gives apps on Kubernetes a disk that survives a machine failing, by keeping copies of the data on the local drives of several machines.",
+  "panels": [
+    {
+      "title": "Longhorn Defined",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "App needs a disk",
+          "Longhorn volume",
+          "Copies on 3 nodes"
+        ]
+      },
+      "bullets": [
+        "Kubernetes runs apps across many machines, called nodes.",
+        "An app that saves data needs storage that outlives one node.",
+        "Longhorn builds that storage from the nodes' own local drives."
+      ]
+    },
+    {
+      "title": "Engine and Replicas",
+      "diagram": {
+        "kind": "stack",
+        "container": "One Longhorn volume",
+        "nodes": [
+          "Engine (app's node)",
+          "Replica on node 1",
+          "Replica on node 2",
+          "Replica on node 3"
+        ],
+        "note": "A write counts as done only when every replica has it."
+      },
+      "bullets": [
+        "The engine presents the volume to the app as a plain disk.",
+        "Each replica is a full copy of the data on another node.",
+        "If one node dies, the others keep serving and a copy rebuilds."
+      ]
+    },
+    {
+      "title": "Asking for Storage",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Claim (PVC)",
+          "StorageClass",
+          "Longhorn driver",
+          "Volume"
+        ]
+      },
+      "bullets": [
+        "An app requests storage by filing a claim that states a size.",
+        "A storage class names the system that fills the claim.",
+        "A filled claim does not prove every replica is healthy."
+      ]
+    },
+    {
+      "title": "Three Kinds of Copy",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Replica: node dies",
+          "Snapshot: bad write",
+          "Backup: cluster lost"
+        ]
+      },
+      "bullets": [
+        "A replica copies a mistaken delete to every node at once.",
+        "A snapshot lives inside the replicas and dies with them.",
+        "Only a backup, stored outside the cluster, survives losing it."
+      ]
+    },
+    {
+      "title": "Volume Health",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Healthy",
+          "Degraded",
+          "Faulted"
+        ]
+      },
+      "bullets": [
+        "Degraded means some replicas failed but the data still serves.",
+        "Faulted means no usable replica is left; restore from backup.",
+        "A degraded volume rebuilds itself once a node has free space."
+      ]
+    },
+    {
+      "title": "Scheduled Backups",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Timetable",
+          "Snapshot",
+          "Copy off cluster",
+          "Prune old ones"
+        ]
+      },
+      "bullets": [
+        "A recurring job takes snapshots or backups on a timetable.",
+        "Its retention count decides how many old copies it keeps.",
+        "Only a restore and a compare prove a backup."
+      ]
+    },
+    {
+      "title": "Plan for Rebuilds",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Node fails",
+          "New replica chosen",
+          "Full copy moved"
+        ]
+      },
+      "bullets": [
+        "Three replicas of a 100 GiB volume use about 300 GiB.",
+        "A rebuild sends every block across the network, slowing apps.",
+        "New replicas stop landing on disks under 25% free."
+      ]
+    },
+    {
+      "title": "Maintenance and Upgrades",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Check health",
+          "Drain one node",
+          "Wait for healthy",
+          "Next node"
+        ]
+      },
+      "bullets": [
+        "A drain waits while the node holds a volume's last good copy.",
+        "Upgrade one minor version at a time; Longhorn refuses skips.",
+        "Longhorn blocks downgrades, so take a system backup first."
+      ]
+    }
+  ],
+  "core": {
+    "title": "Running Longhorn Well",
+    "items": [
+      "Run the preflight check on every node before you install.",
+      "Each storage node needs the iSCSI service installed and running.",
+      "Keep three replicas, each on a different node.",
+      "Send backups to storage outside the cluster, such as S3.",
+      "Test a restore and compare the data before trusting backups.",
+      "Drain one node at a time and wait for healthy volumes.",
+      "Use SSD or NVMe disks so rebuilds do not stall volumes.",
+      "Keep replicas inside one site; use backups for remote copies."
+    ]
+  },
+  "nuggets": [
+    "A snapshot alone is never a backup.",
+    "Deleting a claim on the default class deletes its data.",
+    "'Mount point busy' errors usually mean multipathd claimed the device.",
+    "Never lower the free-space minimum to fix a full disk.",
+    "Force-deleting a pod while its node runs can corrupt data.",
+    "The always-allow drain policy permits data loss.",
+    "For disposable data, one plain local disk is simpler.",
+    "Longhorn fits clusters with local disks on three or more nodes."
+  ],
+  "remember": "Only a backup stored outside the cluster survives losing the cluster."
+}

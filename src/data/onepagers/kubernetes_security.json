@@ -1,0 +1,97 @@
+{
+  "title": "Kubernetes Security",
+  "one_line": "Kubernetes security is a set of layers: checks on every request to the cluster, then limits on what running pods may do and reach.",
+  "panels": [
+    {
+      "title": "Security Scope",
+      "diagram": { "kind": "stack", "nodes": ["API requests", "Running pods", "Pod traffic", "Control plane"], "note": "Each layer answers one question about one risk." },
+      "bullets": [
+        "Every action in a cluster is a request to the API server.",
+        "Security checks those requests, then limits what running pods can do.",
+        "Holding the cluster database or signing key bypasses every other layer."
+      ]
+    },
+    {
+      "title": "Three Gates in Order",
+      "diagram": { "kind": "flow", "nodes": ["Who are you", "Allowed to do it", "Object acceptable", "Stored"] },
+      "bullets": [
+        "Authentication names the caller; a failure returns 401 Unauthorized.",
+        "Authorization checks the action and resource; a refusal returns 403 Forbidden.",
+        "Admission inspects the object itself, and only for writes, not reads."
+      ]
+    },
+    {
+      "title": "Prove Who You Are",
+      "diagram": { "kind": "set", "nodes": ["Client certificate", "OIDC login", "Workload token"] },
+      "bullets": [
+        "Have people sign in through an outside login provider, using OIDC.",
+        "A leaked client certificate stays valid until it expires; nothing revokes it.",
+        "Each pod can carry a service account token to call the API."
+      ]
+    },
+    {
+      "title": "Grant Least Access",
+      "diagram": { "kind": "flow", "nodes": ["Role: what", "RoleBinding: who", "In one namespace"] },
+      "bullets": [
+        "RBAC, role-based access control, is how Kubernetes grants permissions.",
+        "A Role lists allowed actions; a RoleBinding gives that Role to someone.",
+        "Anything not granted is denied, so grant only what a job needs."
+      ]
+    },
+    {
+      "title": "Limit What Pods Do",
+      "diagram": { "kind": "set", "container": "Pod Security levels", "nodes": ["Privileged", "Baseline", "Restricted"] },
+      "bullets": [
+        "A namespace label picks how strict the rules for its pods are.",
+        "Restricted blocks running as root and reaching into the host machine.",
+        "Label pod-security.kubernetes.io/warn=restricted first to preview what breaks."
+      ]
+    },
+    {
+      "title": "Close the Open Network",
+      "diagram": { "kind": "flow", "nodes": ["All open", "Deny by default", "Allow each need"] },
+      "bullets": [
+        "By default every pod can reach every other pod and the internet.",
+        "A NetworkPolicy selects pods and lists the traffic they may use.",
+        "Policies only add access, and your network plugin must enforce them."
+      ]
+    },
+    {
+      "title": "Hidden Admin Paths",
+      "diagram": { "kind": "set", "nodes": ["Create pods", "Read Secrets", "Bind roles", "Impersonate"] },
+      "bullets": [
+        "Creating pods in a namespace grants every identity in that namespace.",
+        "Reading Secrets hands over any tokens stored inside them.",
+        "Bind, escalate and impersonate rights can lead straight to full admin."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["Deployment, no pods", "DNS fails", "Expired certificate"] },
+      "bullets": [
+        "Deployment makes no pods: read FailedCreate events on its ReplicaSet.",
+        "DNS fails after default deny: allow UDP and TCP port 53.",
+        "Every kubectl call fails: check kubeadm certs check-expiration."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "kubectl auth whoami", "does": "Who the server sees" },
+    { "code": "kubectl auth can-i create pods -n shop", "does": "Check one permission" },
+    { "code": "kubectl auth can-i --list -n shop", "does": "Everything you may do" },
+    { "code": "kubectl get networkpolicy -n shop", "does": "Policies in force" },
+    { "code": "kubectl describe quota -n shop", "does": "Use against the cap" },
+    { "code": "sudo kubeadm certs check-expiration", "does": "Certificate time left" }
+  ],
+  "nuggets": [
+    "A 401 points at authentication; a 403 at authorization or admission.",
+    "A system:masters certificate bypasses RBAC; treat it as root.",
+    "Set automountServiceAccountToken false for pods that never call the API.",
+    "Secrets sit unencrypted in etcd until you configure encryption at rest.",
+    "A plugin without policy support accepts NetworkPolicies and enforces nothing.",
+    "Test a NetworkPolicy with a real connection, not by reading it.",
+    "Get permission on nodes/proxy is not read-only; it reaches every pod.",
+    "No audit log exists until you set --audit-policy-file."
+  ],
+  "remember": "Many defaults are open, so each closed layer is a choice someone has to make."
+}

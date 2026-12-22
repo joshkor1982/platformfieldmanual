@@ -1,0 +1,561 @@
+{
+  "order": [
+    {
+      "title": "Objects a Deployment Creates Underneath",
+      "steps": [
+        "You apply a Deployment",
+        "The Deployment creates a ReplicaSet for its pod template",
+        "The ReplicaSet creates Pods matching its selector",
+        "A change to the pod template makes the Deployment create a new ReplicaSet instead of editing the Pods directly",
+        "The old ReplicaSet scales to zero rather than being deleted"
+      ],
+      "why": "Each layer owns the one below it, and the old ReplicaSet surviving at zero replicas is what kubectl rollout undo switches back to."
+    },
+    {
+      "title": "A HorizontalPodAutoscaler Changing the Replica Count",
+      "steps": [
+        "The HorizontalPodAutoscaler reads the metric named in its spec from metrics-server",
+        "It compares the observed value against the target utilization",
+        "It computes a new replica count and writes it to the Deployment's replicas field",
+        "The Deployment's own ReplicaSet creates or removes pods to match"
+      ],
+      "why": "The autoscaler never creates a pod itself; it only edits the replicas field, and the Deployment's existing machinery does the rest, which is why one pointed at the wrong object changes nothing."
+    },
+    {
+      "title": "A Claim Getting Storage From a StorageClass",
+      "steps": [
+        "You create a PersistentVolumeClaim naming a StorageClass whose binding mode is Immediate",
+        "The provisioner that StorageClass names sees the new, unbound claim",
+        "The provisioner creates a PersistentVolume of the requested size and access mode",
+        "The claim binds to that PersistentVolume",
+        "A pod that names the claim mounts the volume"
+      ],
+      "why": "The claim is only a request. The StorageClass's provisioner is what creates the volume, so a claim naming a class that does not exist, or one with no provisioner, stays Pending forever."
+    },
+    {
+      "title": "The API Server Deciding a ServiceAccount's Request",
+      "steps": [
+        "A pod sends an API request with its ServiceAccount token",
+        "The API server identifies the caller as system:serviceaccount:<namespace>:<name>",
+        "RBAC finds the RoleBindings in the target namespace whose subjects match that name and namespace",
+        "RBAC follows each matching binding's roleRef to its Role or ClusterRole",
+        "The API server allows the request if any of those rules grants the verb on the resource, and forbids it otherwise"
+      ],
+      "why": "Identity comes first, then the binding that names it, then the rules the binding points at. A subject with the wrong namespace fails at the binding step, so the Role behind it never counts.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Service With No Endpoints",
+      "stages": [
+        {
+          "evidence": "$ kubectl get endpointslices -n shop -l kubernetes.io/service-name=cart\nNo resources found.",
+          "ask": "What do you read first?",
+          "options": [
+            [
+              "kubectl get service cart -n shop -o yaml",
+              true,
+              "The yaml shows the Service's selector. An empty endpoint list with pods running almost always means that selector matches no pod's labels, so read it and compare it with kubectl get pods --show-labels."
+            ],
+            [
+              "kubectl rollout restart deploy/cart -n shop",
+              false,
+              "Restarting pods that already carry the wrong, or right, labels does not change what the Service selects on."
+            ],
+            [
+              "kubectl delete service cart -n shop",
+              false,
+              "Deleting it and applying the same file again gives a Service with the same selector, which matches the same pods, or the same lack of them."
+            ],
+            [
+              "kubectl scale deploy/cart -n shop --replicas=5",
+              false,
+              "More pods carrying labels the selector does not match still produce no endpoints."
+            ]
+          ]
+        },
+        {
+          "evidence": "Service selector: app=cart-service\nDeployment's pod template labels: app=cart",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Make the Service selector and the pod labels match",
+              true,
+              "A Service only gets endpoints from pods whose labels match its selector exactly. Edit either side so they agree, apply it, and the endpoint list fills in."
+            ],
+            [
+              "Set the Service targetPort to the container port",
+              false,
+              "targetPort only matters once the Service already has matching pods to route to. It does not create any endpoints by itself."
+            ],
+            [
+              "Change the Service type to NodePort instead",
+              false,
+              "Changing how traffic enters the Service does not give it any backend pods to send that traffic to."
+            ],
+            [
+              "Add a readinessProbe to the cart pod template",
+              false,
+              "A failing probe can leave ready pods out of the endpoint list, but this Service matches no pods at all, probe or not."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Claim Stuck Pending",
+      "stages": [
+        {
+          "evidence": "$ kubectl get pvc -n reports\nNAME   STATUS    STORAGECLASS\ndata   Pending   fast-ssd",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "kubectl describe pvc data -n reports",
+              true,
+              "A Pending claim has several causes: a missing class, a class waiting for its first pod, or a provisioner error. The Events at the bottom of describe name the one that applies."
+            ],
+            [
+              "kubectl delete pvc data -n reports",
+              false,
+              "Recreating a claim that names the same, possibly missing, StorageClass hits the same problem again."
+            ],
+            [
+              "kubectl get pods -n reports -o wide",
+              false,
+              "A pod mounting the claim stays Pending too, and its status only says it waits for the claim. The claim's own events say why."
+            ],
+            [
+              "kubectl edit pvc data -n reports",
+              false,
+              "Editing the claim before you know the cause is a guess, and a bigger size request does not help a claim that cannot find its StorageClass."
+            ]
+          ]
+        },
+        {
+          "evidence": "Events:\n  Warning  ProvisioningFailed  storageclass.storage.k8s.io \"fast-ssd\" not found",
+          "ask": "The named class, fast-ssd, does not exist. What is the fix?",
+          "options": [
+            [
+              "Point the claim at a StorageClass that exists",
+              true,
+              "A claim can only bind through a StorageClass the cluster has. Set storageClassName to an existing class, or create fast-ssd if that class is meant to exist."
+            ],
+            [
+              "Remove the storageClassName line from the claim",
+              false,
+              "That only helps if some other StorageClass is marked default. Removing the field does not create a default where none exists."
+            ],
+            [
+              "Set the claim's accessModes to ReadWriteMany",
+              false,
+              "Access mode has nothing to do with whether the named StorageClass exists."
+            ],
+            [
+              "Raise the claim's storage request to 50Gi",
+              false,
+              "The claim never reaches a provisioner at all while it names a StorageClass the cluster does not have."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A HorizontalPodAutoscaler Stuck at Unknown",
+      "stages": [
+        {
+          "evidence": "$ kubectl get hpa -n shop\nNAME   TARGETS         MINPODS   MAXPODS   REPLICAS\ncart   <unknown>/80%   2         10        2",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "kubectl top pods -n shop",
+              true,
+              "Unknown targets usually mean no resource metrics exist at all, and kubectl top is the fastest way to see whether the metrics API serves anything."
+            ],
+            [
+              "kubectl get pods -n shop",
+              false,
+              "The pods are already running two replicas. Listing them says nothing about whether the autoscaler can read a metric."
+            ],
+            [
+              "kubectl edit hpa cart -n shop",
+              false,
+              "Changing the target or the limits does not help an autoscaler that cannot read any metric to compare with them."
+            ],
+            [
+              "kubectl delete hpa cart -n shop",
+              false,
+              "A new HorizontalPodAutoscaler with the same target and no metrics source shows the same unknown value."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl top pods -n shop\nerror: Metrics API not available",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Install metrics-server in the cluster",
+              true,
+              "The autoscaler reads CPU and memory from the metrics API that metrics-server provides. Once it runs, also check that every container sets resources.requests, or the percentage stays unknown."
+            ],
+            [
+              "Raise the autoscaler's maxReplicas",
+              false,
+              "A higher ceiling does not help an autoscaler that has no metric to scale on in the first place."
+            ],
+            [
+              "Switch the metric from CPU to memory",
+              false,
+              "Memory comes from the same metrics API as CPU, so it stays unknown while that API is missing."
+            ],
+            [
+              "Set minReplicas equal to maxReplicas",
+              false,
+              "That freezes the replica count instead of fixing why the autoscaler cannot read a metric."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A RoleBinding That Grants Nothing",
+      "stages": [
+        {
+          "evidence": "$ kubectl auth can-i get pods --as=system:serviceaccount:shop:cart -n shop\nno",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "kubectl get rolebinding -n shop -o yaml",
+              true,
+              "The binding's roleRef and subjects, read together, show whether it names the right Role and the right subject, which is where this kind of mismatch usually hides."
+            ],
+            [
+              "kubectl describe pods -n shop -l app=cart",
+              false,
+              "The pod's own status says nothing about what its ServiceAccount is bound to."
+            ],
+            [
+              "kubectl get events -n shop -o wide",
+              false,
+              "A refused permission check does not generate an event in the namespace to read."
+            ],
+            [
+              "kubectl rollout restart deploy/cart -n shop",
+              false,
+              "Restarting the pod does not change a RoleBinding's roleRef or subjects."
+            ]
+          ]
+        },
+        {
+          "evidence": "roleRef:\n  kind: Role\n  name: pod-reader\nsubjects:\n- kind: ServiceAccount\n  name: cart\n  namespace: default",
+          "ask": "The ServiceAccount runs in shop, not default. What is the fix?",
+          "options": [
+            [
+              "Set the subject's namespace to shop",
+              true,
+              "RBAC matches a ServiceAccount subject by name and namespace together. A subject naming the wrong namespace matches no real ServiceAccount, so the binding grants nothing until you correct it and apply."
+            ],
+            [
+              "Rename the Role to pod-reader-v2",
+              false,
+              "The Role's name is not the problem. The subject's namespace is what fails to match the real ServiceAccount."
+            ],
+            [
+              "Point roleRef at a ClusterRole instead",
+              false,
+              "Swapping which object the rules come from does not fix a subject that names the wrong namespace."
+            ],
+            [
+              "Bind the Role to shop's default account",
+              false,
+              "That works around the real ServiceAccount rather than fixing the binding that was supposed to cover it, and hands the rights to every pod that uses default."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Service That Reaches No Pods",
+      "context": "The cart pods in the shop namespace run with the label app=cart and serve on port 8080. This Service has no endpoints, and clients time out.",
+      "lines": [
+        "apiVersion: v1",
+        "kind: Service",
+        "metadata:",
+        "  name: cart",
+        "  namespace: shop",
+        "spec:",
+        "  selector:",
+        "    app: cart-service",
+        "  ports:",
+        "  - port: 80",
+        "    targetPort: 8080"
+      ],
+      "bad": 7,
+      "why": "A Service sends traffic only to pods whose labels match its selector exactly. The pods carry app=cart, so a selector asking for app=cart-service matches nothing and the endpoint list stays empty.",
+      "fix": "    app: cart"
+    },
+    {
+      "title": "A Disruption Budget That Blocks Every Drain",
+      "context": "The web Deployment runs 3 replicas. kubectl drain on any node that holds a web pod hangs with Cannot evict pod as it would violate the pod's disruption budget.",
+      "lines": [
+        "apiVersion: policy/v1",
+        "kind: PodDisruptionBudget",
+        "metadata:",
+        "  name: web",
+        "  namespace: web",
+        "spec:",
+        "  minAvailable: 3",
+        "  selector:",
+        "    matchLabels:",
+        "      app: web"
+      ],
+      "bad": 6,
+      "why": "minAvailable: 3 with 3 replicas leaves zero allowed disruptions, so the budget refuses every voluntary eviction. It must leave room for at least one pod to go, or the workload needs more replicas.",
+      "fix": "  minAvailable: 2"
+    },
+    {
+      "title": "A Job the API Server Refuses",
+      "context": "kubectl apply on this migration Job fails validation, and no pod is ever created.",
+      "lines": [
+        "apiVersion: batch/v1",
+        "kind: Job",
+        "metadata:",
+        "  name: migrate",
+        "  namespace: demo",
+        "spec:",
+        "  backoffLimit: 3",
+        "  template:",
+        "    spec:",
+        "      restartPolicy: Always",
+        "      containers:",
+        "      - name: migrate",
+        "        image: busybox:1.37",
+        "        command: [\"sh\", \"-c\", \"echo migrating\"]"
+      ],
+      "bad": 9,
+      "why": "A Job's pod is meant to finish, so its restartPolicy must be Never or OnFailure. Always is the Pod default, which is why the API server rejects a template copied from a Deployment the moment it becomes a Job.",
+      "fix": "      restartPolicy: Never"
+    },
+    {
+      "title": "A ClusterRoleBinding With the Wrong Subject Kind",
+      "context": "The ops-team group still cannot list nodes, even though a ClusterRoleBinding named ops-node-reader exists and names node-reader as its roleRef.",
+      "lines": [
+        "apiVersion: rbac.authorization.k8s.io/v1",
+        "kind: ClusterRoleBinding",
+        "metadata:",
+        "  name: ops-node-reader",
+        "subjects:",
+        "- kind: User",
+        "  name: ops-team",
+        "  apiGroup: rbac.authorization.k8s.io",
+        "roleRef:",
+        "  kind: ClusterRole",
+        "  name: node-reader",
+        "  apiGroup: rbac.authorization.k8s.io"
+      ],
+      "bad": 5,
+      "why": "RBAC matches a subject by kind and name together. ops-team exists as a group in the identity provider, so a subject listed as kind User with that same name matches no real identity, and the binding grants access to no one.",
+      "fix": "- kind: Group"
+    },
+    {
+      "title": "A LimitRange That Never Fills In a Container's Defaults",
+      "context": "The demo namespace has a ResourceQuota on CPU and memory. This LimitRange is meant to give containers that set no resources a default, but applying it fails validation, and those pods still fail with failed quota: must specify limits.cpu,limits.memory.",
+      "lines": [
+        "apiVersion: v1",
+        "kind: LimitRange",
+        "metadata:",
+        "  name: demo-limits",
+        "  namespace: demo",
+        "spec:",
+        "  limits:",
+        "  - type: Pod",
+        "    default:",
+        "      cpu: \"500m\"",
+        "      memory: \"512Mi\"",
+        "    defaultRequest:",
+        "      cpu: \"100m\"",
+        "      memory: \"128Mi\""
+      ],
+      "bad": 7,
+      "why": "default and defaultRequest fill in one container's requests and limits, so they belong on a type: Container entry. A Pod entry only bounds the pod's total and cannot carry defaults, so the API server refuses the object and fills in nothing.",
+      "fix": "  - type: Container",
+      "level": "advanced"
+    },
+    {
+      "title": "A DaemonSet That Skips the GPU Nodes",
+      "context": "The gpu nodes carry the taint dedicated=gpu:NoSchedule. The log-agent DaemonSet runs on every other node, but no pod exists on any gpu node and no scheduling error appears.",
+      "lines": [
+        "apiVersion: apps/v1",
+        "kind: DaemonSet",
+        "metadata:",
+        "  name: log-agent",
+        "spec:",
+        "  selector:",
+        "    matchLabels:",
+        "      app: log-agent",
+        "  template:",
+        "    metadata:",
+        "      labels:",
+        "        app: log-agent",
+        "    spec:",
+        "      tolerations:",
+        "      - key: dedicated",
+        "        value: gpu",
+        "        effect: NoExecute",
+        "      containers: [{name: log-agent, image: busybox:1.37}]"
+      ],
+      "bad": 16,
+      "why": "A toleration matches a taint only when key, value and effect all agree. NoExecute does not tolerate a NoSchedule taint, so the controller never creates a pod on those nodes and there is no failed pod to report an error.",
+      "fix": "        effect: NoSchedule",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "An add-on is supposed to have added a Widget kind. List every resource type the live cluster serves, built in or added by a CRD.",
+      "base": [
+        "kubectl",
+        "api-resources"
+      ],
+      "flags": [],
+      "extras": [
+        "explain",
+        "api-versions",
+        "describe"
+      ],
+      "why": "api-resources reads what this cluster serves right now, including kinds added by CRDs, with each one's short name, group and whether it is namespaced."
+    },
+    {
+      "prompt": "A claim that names no class stays Pending. List the StorageClasses and see which one, if any, is marked default.",
+      "base": [
+        "kubectl",
+        "get",
+        "storageclass"
+      ],
+      "flags": [],
+      "extras": [
+        "pvc",
+        "pv",
+        "nodes",
+        "explain"
+      ],
+      "why": "kubectl marks the default class with (default) after its name. No marker means a claim that names no class has no class to provision through."
+    },
+    {
+      "prompt": "Before writing a StatefulSet, print the fields its spec accepts, from the live cluster's own schema.",
+      "base": [
+        "kubectl",
+        "explain",
+        "statefulset.spec"
+      ],
+      "flags": [],
+      "extras": [
+        "deployment.spec",
+        "daemonset.spec",
+        "pod.spec",
+        "api-resources"
+      ],
+      "why": "explain reads the schema of the cluster you run against, which can differ from any manual's version. Each kind has its own tree, so statefulset.spec is not deployment.spec."
+    },
+    {
+      "prompt": "kubectl drain hangs. Show how many disruptions each budget in the web namespace allows right now.",
+      "base": [
+        "kubectl",
+        "get",
+        "pdb"
+      ],
+      "flags": [
+        "-n web"
+      ],
+      "extras": [
+        "hpa",
+        "delete",
+        "-n default"
+      ],
+      "why": "ALLOWED DISRUPTIONS at 0 means the budget refuses every eviction, which is what holds the drain."
+    },
+    {
+      "prompt": "The cart Service in the shop namespace has no endpoints. Print only its selector, to compare with the pods' labels.",
+      "base": [
+        "kubectl",
+        "get",
+        "service",
+        "cart"
+      ],
+      "flags": [
+        "-n shop",
+        "-o jsonpath='{.spec.selector}'"
+      ],
+      "extras": [
+        "describe",
+        "endpointslices",
+        "-o name"
+      ],
+      "why": "A Service gets endpoints only from pods whose labels match its selector exactly, so the selector is the first thing to read.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "The Job report in the batch namespace never completes. Read the last 50 log lines from its attempts' pods without looking up their generated names.",
+      "base": [
+        "kubectl",
+        "logs"
+      ],
+      "flags": [
+        "-n batch",
+        "-l job-name=report",
+        "--tail=50"
+      ],
+      "extras": [
+        "describe",
+        "-n default",
+        "-l app=report"
+      ],
+      "why": "Each attempt runs in a new pod labeled job-name, so selecting by that label finds the attempts without knowing their generated names.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "kubectl auth can-i says no for the web ServiceAccount. Print the RoleBinding web-pod-reader in the demo namespace in full, to read its roleRef and subjects.",
+      "base": [
+        "kubectl",
+        "get",
+        "rolebinding",
+        "web-pod-reader"
+      ],
+      "flags": [
+        "-n demo",
+        "-o yaml"
+      ],
+      "extras": [
+        "role",
+        "-o name",
+        "-n default"
+      ],
+      "why": "The binding is where the subject and the Role meet. A wrong kind, name or namespace on either side grants nothing, with no error.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Check whether the ServiceAccount cart in the shop namespace may list pods there.",
+      "base": [
+        "kubectl",
+        "auth",
+        "can-i",
+        "list",
+        "pods"
+      ],
+      "flags": [
+        "--as=system:serviceaccount:shop:cart",
+        "-n shop"
+      ],
+      "extras": [
+        "watch",
+        "-n default",
+        "--as=cart"
+      ],
+      "why": "--as checks the permission as that identity, not as whatever user kubectl itself is authenticated as.",
+      "level": "advanced"
+    }
+  ]
+}

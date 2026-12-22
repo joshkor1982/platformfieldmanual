@@ -1,0 +1,529 @@
+{
+  "order": [
+    {
+      "title": "Create a Virtual Environment and Install a Package",
+      "steps": [
+        "Create the environment with python3 -m venv .venv",
+        "Activate it with source .venv/bin/activate",
+        "Install the package with python -m pip install httpx",
+        "Confirm the package loads with python -c \"import httpx\""
+      ],
+      "why": "The environment has to exist before you can activate it, and only an active environment puts its own pip first on PATH, so the install lands in .venv instead of the system Python. Importing the package last proves the install went where the interpreter looks."
+    },
+    {
+      "title": "Diagnose a ModuleNotFoundError",
+      "steps": [
+        "Find the interpreter the failing program starts, in its unit file, crontab or #! first line",
+        "Run that exact path with sys.executable to confirm which interpreter it is",
+        "Ask that same interpreter whether it has the package with -m pip show",
+        "Point the unit or crontab at .venv/bin/python, or start the program with uv run"
+      ],
+      "why": "The error almost always means the program runs a different interpreter than the one you installed into. You can only ask the right interpreter about the package once you know its path, and only that answer tells you whether to change the path or install the package."
+    },
+    {
+      "title": "Make a Dependency Reproducible From Laptop to CI",
+      "steps": [
+        "Declare httpx as a dependency in pyproject.toml with uv add",
+        "uv resolves the dependency tree and writes the exact versions to uv.lock",
+        "Commit pyproject.toml and uv.lock together",
+        "CI checks out the commit and runs uv sync --locked",
+        "CI runs uv run pytest against exactly the locked versions"
+      ],
+      "why": "The lock can only record versions after a dependency is declared, CI can only use a lock that was committed, and the tests can only run against packages that sync already installed. --locked makes CI fail instead of re-resolving if the lock no longer matches pyproject.toml."
+    },
+    {
+      "title": "asyncio Running Three Coroutines Concurrently",
+      "steps": [
+        "Each coroutine is defined with async def",
+        "A TaskGroup creates one task for each coroutine",
+        "Each task runs until it reaches an await, then pauses there",
+        "The event loop runs another task while the first one waits",
+        "The async with block waits for every task to finish before it exits"
+      ],
+      "why": "A coroutine only gives control back at an await, so the event loop cannot overlap the waits until each task reaches one, and the block that started the tasks cannot continue past them until all of them finish.",
+      "level": "advanced"
+    },
+    {
+      "title": "Carry Packages Onto a Disconnected Host",
+      "steps": [
+        "Export the locked runtime dependencies to a requirements file, leaving out the dev group",
+        "Download a wheel for every package into a wheels directory, refusing source distributions",
+        "Build a wheel yourself for any package with no compatible wheel",
+        "Rehearse the install on a machine with networking turned off",
+        "Install from the wheels directory only, with no index contacted"
+      ],
+      "why": "Each step depends on the one before it: there is nothing to download until the dependencies are exported, nothing to rehearse until every package has a wheel, and the real disconnected install only matters once the rehearsal has already proven the bundle works.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "pip install Fails With externally-managed-environment",
+      "stages": [
+        {
+          "evidence": "$ pip install httpx\nerror: externally-managed-environment\nThis environment is externally managed",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Find out if a virtual environment is active",
+              true,
+              "This error means pip refused to touch the system Python. Confirming whether the current interpreter is the system one or a project environment decides what the fix is."
+            ],
+            [
+              "Install the package again using sudo pip",
+              false,
+              "sudo pip into the system interpreter is the risk this error exists to block, not a way around it."
+            ],
+            [
+              "Add --break-system-packages to the pip command",
+              false,
+              "That flag overrides the safety check instead of fixing the underlying problem, which is installing into the wrong interpreter."
+            ],
+            [
+              "Downgrade to an older Python release",
+              false,
+              "The Python version is not the cause. The check is about the system package manager owning this interpreter, not its version."
+            ]
+          ]
+        },
+        {
+          "evidence": "python3 -c \"import sys; print(sys.prefix == sys.base_prefix)\" prints True. True means no virtual environment is active.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Create a .venv and install the package there",
+              true,
+              "No environment is active, so pip is aimed at the system Python. A .venv, made with python3 -m venv or uv, gives pip a project folder that is safe to install into."
+            ],
+            [
+              "Run the same pip install again with sudo",
+              false,
+              "True already confirms the system interpreter is in use, and sudo there is the unsafe path the error exists to block."
+            ],
+            [
+              "Set PYTHONPATH to a folder you can write to",
+              false,
+              "That does not create an isolated environment, and it does not address why pip refused the install."
+            ],
+            [
+              "Pass --user to pip install for your account",
+              false,
+              "pip refuses a --user install on a managed interpreter too, and even where it is allowed it mixes your packages into every script that user runs, with no separate environment per project."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Container Logs Arrive Late in Bursts",
+      "stages": [
+        {
+          "evidence": "docker logs api shows nothing for minutes, then dozens of lines at once. The script reports progress with print(). Run in a terminal, each line appears as it is printed.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Rerun it with python3 -u, piped through cat",
+              true,
+              "The difference between a terminal and a container points at buffering. -u turns buffering off, so if each line now appears as it is printed, buffering was the cause."
+            ],
+            [
+              "Raise the script's log level to DEBUG",
+              false,
+              "print does not go through logging, so a log level changes nothing about when its lines leave the process."
+            ],
+            [
+              "Check the container's log driver for delays",
+              false,
+              "Possible, but the same script behaves in a terminal and not in a pipe. Test the Python side first, because it is one command."
+            ],
+            [
+              "Give the container more CPU to run faster",
+              false,
+              "Speed does not change when a buffer is flushed. The lines would still arrive in blocks."
+            ]
+          ]
+        },
+        {
+          "evidence": "With python3 -u, every line appears in docker logs as it is printed.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Set PYTHONUNBUFFERED=1 in the image's environment",
+              true,
+              "When standard output is not a terminal, Python writes it in blocks. The variable turns that off for every Python process the container starts, with no code change."
+            ],
+            [
+              "Write the progress lines to a file instead",
+              false,
+              "docker logs reads standard output and standard error, so lines in a file never reach it at all."
+            ],
+            [
+              "Call sys.stdout.flush() once before exiting",
+              false,
+              "One flush at exit empties the buffer at the end, so the lines still arrive late, in one burst."
+            ],
+            [
+              "Attach a terminal to the container in production",
+              false,
+              "A terminal changes buffering as a side effect, and it also changes how other programs in the container behave. The environment variable fixes the cause directly."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Threads Add No Speed to a CPU-Bound Loop",
+      "stages": [
+        {
+          "evidence": "A ThreadPoolExecutor was added around a tight parsing loop. The process still uses about one CPU core, and wall time did not improve.",
+          "ask": "Choose the most likely explanation.",
+          "options": [
+            [
+              "Only one thread runs Python code at a time",
+              true,
+              "Python's global interpreter lock, the GIL, lets one thread run Python code at a time. Threads help while waiting on a network or disk, but a tight parsing loop never waits, so the threads take turns on one core."
+            ],
+            [
+              "The pool was given too few worker threads",
+              false,
+              "More workers would still take turns running Python code one at a time, so the worker count is not what holds the loop to one core."
+            ],
+            [
+              "The input file is too large to fit in memory",
+              false,
+              "Memory pressure shows as swapping or a crash, not as one steadily busy core. Nothing here points at memory."
+            ],
+            [
+              "The loop is waiting on slow network calls",
+              false,
+              "Waiting on a network leaves the CPU idle, and threads overlap waits well. This loop keeps a core busy, so it is computing, not waiting."
+            ]
+          ]
+        },
+        {
+          "evidence": "Doubling the pool's worker count changes nothing. The loop parses text in memory and never touches the network or disk.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Run the work in a ProcessPoolExecutor",
+              true,
+              "Separate processes each get their own interpreter and GIL, so the parsing work can run on more than one core."
+            ],
+            [
+              "Raise the thread pool's worker count again",
+              false,
+              "With the GIL enabled, more threads still take turns running Python code one at a time, so this does not add real parallelism."
+            ],
+            [
+              "Switch to asyncio and await inside the loop",
+              false,
+              "asyncio does not help CPU-bound work either. A tight loop never reaches an await, so it blocks the event loop instead of overlapping with anything."
+            ],
+            [
+              "Rewrite the loop as a generator function",
+              false,
+              "A generator changes how values are produced one at a time. It does not add processor parallelism to CPU-bound work."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A UnicodeDecodeError Appears Only on Some Hosts",
+      "stages": [
+        {
+          "evidence": "open('data.txt').read() raises UnicodeDecodeError on one host. The file opens fine in an editor, and the same code works on your laptop.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Compare the default encoding with your laptop's",
+              true,
+              "Code that names no encoding falls back to the platform default, which differs between hosts, so the two defaults are where the difference shows up."
+            ],
+            [
+              "Check whether the file was corrupted in transit",
+              false,
+              "The file opens fine in an editor, so nothing here points at corruption."
+            ],
+            [
+              "Rewrite the code to catch and ignore the exception",
+              false,
+              "That hides the mismatch instead of finding which encoding is in use on the failing host."
+            ],
+            [
+              "Check whether the disk is full on that host",
+              false,
+              "Nothing in the symptom points at disk space. The error is about decoding bytes into text, not writing data."
+            ]
+          ]
+        },
+        {
+          "evidence": "locale.getpreferredencoding(False) prints a different value on the failing host than on your laptop. The file itself is UTF-8.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Pass encoding=\"utf-8\" to open or read_text",
+              true,
+              "Naming the encoding removes the dependency on whichever default the host happens to use, so the same code reads the file the same way everywhere."
+            ],
+            [
+              "Install a newer Python on the failing host",
+              false,
+              "Python 3.15 does make UTF-8 the default, but upgrading every host to fix one open call is a large change, and naming the encoding fixes the read on any version."
+            ],
+            [
+              "Convert the file to the host's default encoding",
+              false,
+              "That makes the file's own encoding depend on whichever host happens to run the code, instead of fixing the code to name the encoding it expects."
+            ],
+            [
+              "Open the file in binary mode and skip decoding",
+              false,
+              "Binary mode avoids decoding, but then the code no longer has text to work with, which does not solve reading the file as text."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Function Keeps Returning Old Data",
+      "context": "Calling process() more than once returns a list that keeps every previous call's appended value instead of only this one.",
+      "lines": [
+        "def process(items=[]):",
+        "    items.append(\"done\")",
+        "    return items",
+        "",
+        "for i in range(3):",
+        "    print(process())"
+      ],
+      "bad": 0,
+      "why": "A mutable default list is created once, when the function is defined. Every call that does not pass its own value shares that same object, so it keeps every previous call's appended item.",
+      "fix": "def process(items=None):"
+    },
+    {
+      "title": "Ctrl-C Does Not Stop a Batch Job",
+      "context": "Pressing Ctrl-C while this batch job runs does not stop it. Each press logs an error and the loop moves on to the next file.",
+      "lines": [
+        "import logging",
+        "",
+        "log = logging.getLogger(\"ingest\")",
+        "",
+        "def process(paths):",
+        "    for p in paths:",
+        "        try:",
+        "            handle(p)",
+        "        except:",
+        "            log.exception(\"could not process %s\", p)"
+      ],
+      "bad": 8,
+      "why": "Ctrl-C raises KeyboardInterrupt, and a bare except catches it along with real errors, so the handler logs it and the loop continues. Catching only the exception classes you expect lets KeyboardInterrupt and SystemExit end the program.",
+      "fix": "        except (OSError, ValueError):"
+    },
+    {
+      "title": "A Timeout of Zero Falls Back to the Default",
+      "context": "Passing timeout=0, meaning no timeout at all, always falls back to the default timeout instead.",
+      "lines": [
+        "def connect(timeout=None):",
+        "    if timeout:",
+        "        use = timeout",
+        "    else:",
+        "        use = DEFAULT_TIMEOUT",
+        "    return open_connection(use)"
+      ],
+      "bad": 1,
+      "why": "0 is a legal timeout value but is falsy, so if timeout: treats a real 0 as missing and falls through to the default. Testing is not None keeps 0 as a valid value while still catching a missing argument.",
+      "fix": "    if timeout is not None:"
+    },
+    {
+      "title": "A Failed Command Looks Like Empty Output",
+      "context": "When ref names a commit that does not exist, git_show returns an empty string, and the caller carries on as if the commit had no content.",
+      "lines": [
+        "import subprocess",
+        "",
+        "def git_show(ref: str) -> str:",
+        "    result = subprocess.run(",
+        "        [\"git\", \"show\", ref],",
+        "        capture_output=True,",
+        "        text=True,",
+        "        check=False,",
+        "    )",
+        "    return result.stdout"
+      ],
+      "bad": 7,
+      "why": "subprocess.run does not treat a non-zero exit as an error unless check is true, so git's failure is dropped and the function returns the empty stdout. check=True raises CalledProcessError, the same idea as set -e in Bash.",
+      "fix": "        check=True,",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Add httpx as a runtime dependency of the project.",
+      "base": [
+        "uv",
+        "add",
+        "httpx"
+      ],
+      "flags": [],
+      "extras": [
+        "remove",
+        "sync",
+        "init"
+      ],
+      "why": "uv add updates pyproject.toml and uv.lock and installs the package in one step."
+    },
+    {
+      "prompt": "You cloned a project that has a lock file. Install its locked packages into .venv.",
+      "base": [
+        "uv",
+        "sync"
+      ],
+      "flags": [],
+      "extras": [
+        "add",
+        "lock",
+        "init"
+      ],
+      "why": "uv sync reads pyproject.toml and the lock file and installs exactly those versions into the project's .venv. uv lock only rewrites the lock file, and uv add changes the dependency list."
+    },
+    {
+      "prompt": "Run the test suite quietly inside the project environment.",
+      "base": [
+        "uv",
+        "run",
+        "pytest"
+      ],
+      "flags": [
+        "-q"
+      ],
+      "extras": [
+        "uvx",
+        "sync",
+        "-v"
+      ],
+      "why": "uv run needs no activate step and uses the versions in uv.lock. uvx would run pytest in its own separate environment without the project's packages, and -v prints more detail, not less."
+    },
+    {
+      "prompt": "Lint every Python file in the current folder with ruff, without adding ruff to the project.",
+      "base": [
+        "uvx",
+        "ruff",
+        "check",
+        "."
+      ],
+      "flags": [],
+      "extras": [
+        "format",
+        "add",
+        "run"
+      ],
+      "why": "uvx fetches ruff into its own cached environment and runs it once, so the project's dependencies stay unchanged. ruff format would rewrite the files instead of reporting problems."
+    },
+    {
+      "prompt": "Using only what ships with Python, create a virtual environment in a folder named .venv.",
+      "tiles": [
+        "python3",
+        "-m",
+        "venv",
+        ".venv"
+      ],
+      "extras": [
+        "pip",
+        "-c",
+        "activate"
+      ],
+      "why": "-m venv runs the venv module that comes with Python, and .venv names the folder it creates. Activating the environment is a separate command you run afterward."
+    },
+    {
+      "prompt": "You fixed a failing test. Rerun only the tests that failed in the previous run, with the project's locked pytest.",
+      "base": [
+        "uv",
+        "run",
+        "pytest"
+      ],
+      "flags": [
+        "--lf"
+      ],
+      "extras": [
+        "-x",
+        "-k",
+        "uvx"
+      ],
+      "why": "pytest remembers last run's failures, so --lf answers whether the fix worked before you spend time on the whole suite. uvx would run pytest in its own environment, outside the lock and without the project's dependencies.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Install exactly what uv.lock records, and fail if it no longer matches pyproject.toml.",
+      "base": [
+        "uv",
+        "sync"
+      ],
+      "flags": [
+        "--locked"
+      ],
+      "extras": [
+        "--no-dev",
+        "lock",
+        "add"
+      ],
+      "why": "This is the form for CI and image builds, where a silent re-lock would ship versions nobody reviewed.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Upgrade only httpx in uv.lock to its newest allowed version, leaving every other locked version alone.",
+      "base": [
+        "uv",
+        "lock"
+      ],
+      "flags": [
+        "--upgrade-package httpx"
+      ],
+      "extras": [
+        "sync",
+        "add",
+        "remove"
+      ],
+      "why": "Moving one package keeps the change small enough to review and roll back, which is the safe way to take a single security fix. Re-locking everything at once can change dozens of versions in one commit.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Export the locked runtime dependencies, without the dev group, into requirements.txt.",
+      "base": [
+        "uv",
+        "export"
+      ],
+      "flags": [
+        "--format requirements.txt",
+        "--no-dev",
+        "-o requirements.txt"
+      ],
+      "extras": [
+        "--dev",
+        "sync",
+        "lock"
+      ],
+      "why": "This is the file a disconnected host's wheel download reads from, built only from the locked runtime set.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "On a connected machine that matches the target host, download a wheel for every package in requirements.txt into wheels, refusing source distributions.",
+      "tiles": [
+        "python3",
+        "-m pip",
+        "download",
+        "--only-binary=:all:",
+        "-d wheels",
+        "-r requirements.txt"
+      ],
+      "extras": [
+        "install",
+        "--no-index",
+        "--no-binary=:all:"
+      ],
+      "why": "A source distribution needs a compiler and build dependencies on the disconnected host. Refusing them now means the bundle fails here, where you can still fetch a wheel or build one.",
+      "level": "advanced"
+    }
+  ]
+}

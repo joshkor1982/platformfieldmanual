@@ -1,0 +1,162 @@
+{
+  "title": "Multus and SR-IOV",
+  "one_line": "Multus lets a Kubernetes app plug into extra networks, such as a separate sensor network, and SR-IOV gives it a hardware slice of a network card.",
+  "panels": [
+    {
+      "title": "Role of Multus",
+      "diagram": {
+        "kind": "stack",
+        "container": "One pod",
+        "nodes": [
+          "eth0: 10.244.1.5",
+          "net1: 198.51.100.101"
+        ],
+        "note": "Multus adds net1 and leaves the cluster network unchanged."
+      },
+      "bullets": [
+        "A pod, the unit that runs an app, gets one interface, eth0.",
+        "Some apps must also join a separate physical network.",
+        "Multus adds that second interface beside the first."
+      ]
+    },
+    {
+      "title": "Chaining CNI Plugins",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Runtime",
+          "Multus",
+          "Main plugin: eth0",
+          "Extra plugin: net1"
+        ]
+      },
+      "bullets": [
+        "Network plugins, called CNI plugins, build each pod's interfaces.",
+        "Multus builds nothing itself; it calls other plugins in turn.",
+        "The main plugin still builds eth0 exactly as before."
+      ]
+    },
+    {
+      "title": "Asking for a Network",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Define network (NAD)",
+          "Pod annotation",
+          "net1 attached"
+        ]
+      },
+      "bullets": [
+        "A NAD is a resource holding the settings for one extra network.",
+        "The pod adds the annotation k8s.v1.cni.cncf.io/networks: sensor-net.",
+        "Multus lists every attached interface in a status annotation."
+      ]
+    },
+    {
+      "title": "Choosing a Type",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "macvlan: own MAC",
+          "ipvlan: shared MAC",
+          "SR-IOV: hardware"
+        ]
+      },
+      "bullets": [
+        "macvlan makes the pod look like its own host on the network.",
+        "ipvlan shares the node's MAC when the switch limits MAC addresses.",
+        "Start with macvlan; move only when a measured need forces it."
+      ]
+    },
+    {
+      "title": "SR-IOV Hardware Sharing",
+      "diagram": {
+        "kind": "stack",
+        "container": "SR-IOV network card",
+        "nodes": [
+          "Physical port",
+          "Virtual function",
+          "Virtual function"
+        ],
+        "note": "Each virtual function goes to one pod as its own device."
+      },
+      "bullets": [
+        "SR-IOV splits one card port into virtual functions in hardware.",
+        "Packets skip the host's software switch, for near full speed.",
+        "A pod runs only on a node with a free virtual function."
+      ]
+    },
+    {
+      "title": "Addresses Are Yours",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Shared range",
+          "Whereabouts assigns",
+          "Address on net1"
+        ]
+      },
+      "bullets": [
+        "Kubernetes does not hand out or track secondary addresses.",
+        "Whereabouts shares one address range safely across all nodes.",
+        "host-local can give the same address out on two nodes."
+      ]
+    },
+    {
+      "title": "No Firewall on net1",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Network policy",
+          "eth0 filtered",
+          "net1 unfiltered"
+        ]
+      },
+      "bullets": [
+        "Kubernetes network policies apply to eth0 only.",
+        "Traffic on a secondary interface passes unless you add controls.",
+        "Let only platform admins create or edit NADs."
+      ]
+    },
+    {
+      "title": "Matching Packet Sizes",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Small packets pass",
+          "Large ones stall",
+          "Match the MTU"
+        ]
+      },
+      "bullets": [
+        "The MTU is the largest packet a link can carry.",
+        "The NAD, node, switch port and devices need the same MTU.",
+        "Test with ping -M do -s 1472 to the pod's net1 address."
+      ]
+    }
+  ],
+  "core": {
+    "title": "Setting Up Extra Networks",
+    "items": [
+      "First check whether a Service or the cluster network already works.",
+      "The node's switch port must be a trunk carrying the VLAN.",
+      "Start with macvlan, and Whereabouts for addresses.",
+      "When net1 is missing, read the pod's network-status annotation first.",
+      "Spell address fields exactly; a misspelled optional field is ignored.",
+      "Check the card, firmware and kernel before counting on SR-IOV.",
+      "Treat SR-IOV policy changes as node maintenance; nodes drain.",
+      "Turn on namespace isolation so pods use only their own NADs."
+    ]
+  },
+  "nuggets": [
+    "Most cluster networks do not carry multicast between nodes.",
+    "A node cannot reach its own macvlan pods without a shim.",
+    "One parent cannot host macvlan and ipvlan at once.",
+    "Secondary addresses get no Service or DNS records automatically.",
+    "Clients outside the cluster need a Service, not a second interface.",
+    "Always name your own bridge; cni0 may be the primary's.",
+    "Hubble and similar tools see only the cluster network.",
+    "Virtual function counts are fixed per port."
+  ],
+  "remember": "Multus only adds interfaces; their addresses, security and MTU are yours to manage."
+}

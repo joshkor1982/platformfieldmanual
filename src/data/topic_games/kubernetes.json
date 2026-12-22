@@ -1,0 +1,547 @@
+{
+  "order": [
+    {
+      "title": "Finding Why a Pod Keeps Restarting",
+      "steps": [
+        "List the pods and find the one in CrashLoopBackOff",
+        "Read the crashed run's log with kubectl logs --previous",
+        "Fix the setting the log names in the manifest",
+        "Apply the fixed manifest",
+        "Watch the new pod until it stays Running"
+      ],
+      "why": "Each step needs what the one before produced: the pod's name, then the error, then a fixed file, then a new pod to watch. CrashLoopBackOff means the app keeps exiting, so the log of the run that crashed names the cause."
+    },
+    {
+      "title": "Generating a Manifest Instead of Writing One by Hand",
+      "steps": [
+        "Run the matching kubectl create, run or expose command with --dry-run=client -o yaml",
+        "kubectl prints the object it would create instead of creating it",
+        "Redirect the output to a file",
+        "Edit the file to add the fields the generator does not set",
+        "Apply the finished file"
+      ],
+      "why": "kubectl has to print the object before you can save it, and you edit the saved file before you apply it. Starting from generated output gets the API shape right on the first try, which typing from memory often does not."
+    },
+    {
+      "title": "From Changing a Deployment's Image to the Rollout Finishing",
+      "steps": [
+        "You change the image in the Deployment's pod template",
+        "The Deployment creates a new ReplicaSet for the new template",
+        "The new ReplicaSet scales up a few pods at a time",
+        "Each new pod must become ready before the rollout scales up further",
+        "The old ReplicaSet scales down by the same amount",
+        "The rollout finishes once every pod runs the new template and is ready"
+      ],
+      "why": "The Deployment only scales the new ReplicaSet up as new pods become ready, and scales the old one down by the same amount. A new version that never gets ready therefore stalls the rollout while the old pods keep serving."
+    },
+    {
+      "title": "Draining a Node for Maintenance",
+      "steps": [
+        "Cordon the node so no new pods land on it",
+        "Preview the drain to see which pods it would evict",
+        "Drain the node, which evicts its pods through their controllers",
+        "Controllers recreate the evicted pods on other nodes, respecting PodDisruptionBudgets",
+        "Do the maintenance or upgrade work",
+        "Uncordon the node to return it to service"
+      ],
+      "why": "Cordoning first stops the node from gaining new work while you are still deciding what to evict, and draining through the controllers is what lets PodDisruptionBudgets limit how many pods go down at once.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Pod Stuck Pending",
+      "stages": [
+        {
+          "evidence": "$ kubectl get pods -n web\nNAME        READY   STATUS    RESTARTS\nindexer-0   0/1     Pending   0",
+          "ask": "What do you run first?",
+          "options": [
+            [
+              "kubectl describe pod indexer-0 -n web",
+              true,
+              "Pending means the scheduler has not placed the pod yet, and its events name the exact reason, such as insufficient resources or an untolerated taint."
+            ],
+            [
+              "kubectl logs indexer-0 -n web --all-containers",
+              false,
+              "A Pending pod has no running container yet, so there are no logs to read."
+            ],
+            [
+              "kubectl delete pod indexer-0 -n web",
+              false,
+              "A controller recreates the same pod with the same requests, taints and node selector, so it stays Pending the same way."
+            ],
+            [
+              "kubectl top pod indexer-0 -n web",
+              false,
+              "top reports resource use of a running container. The scheduler has not placed this pod, so there is nothing yet to measure."
+            ]
+          ]
+        },
+        {
+          "evidence": "Events: Warning FailedScheduling: 0/3 nodes are available:\n2 Insufficient memory, 1 node(s) had untolerated taint",
+          "ask": "Two nodes lack memory and the third has a taint, a mark that keeps pods off it. What is the most useful next step?",
+          "options": [
+            [
+              "Remove the taint from the control plane node",
+              false,
+              "The taint keeps ordinary workloads off the control plane on purpose. Removing it hides the memory shortfall on the worker nodes instead of addressing it."
+            ],
+            [
+              "Check the memory request against node memory",
+              true,
+              "Insufficient memory means no worker has enough unreserved memory for this pod's request. kubectl describe node shows how much each node has already promised, so you can lower the request or add capacity."
+            ],
+            [
+              "Delete the pod so it is scheduled again",
+              false,
+              "The controller recreates it with the same memory request, so the scheduler gives the same answer and it stays Pending."
+            ],
+            [
+              "Add a toleration for every taint in the cluster",
+              false,
+              "A toleration only lets a pod onto a tainted node. Two of the three nodes failed on memory, so the pod still does not fit."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Nothing Can Reach a Service",
+      "stages": [
+        {
+          "evidence": "Requests to the Service web time out. Every pod shows Running.\n$ kubectl get endpointslices -n web -l kubernetes.io/service-name=web\nNAME      ADDRESSTYPE   PORTS     ENDPOINTS\nweb-abc   IPv4          <unset>   <unset>",
+          "ask": "The Service lists no endpoints, the pod addresses it sends traffic to. What do you check first?",
+          "options": [
+            [
+              "The Service selector against the pod labels",
+              true,
+              "A Service finds pods by label. No endpoints while the pods run almost always means the selector matches none of them."
+            ],
+            [
+              "Run kubectl rollout restart on the pods",
+              false,
+              "New pods get the same labels from the same template, so the Service still selects none of them."
+            ],
+            [
+              "Delete the Service and create it again",
+              false,
+              "A new Service with the same selector matches the same pods, or the same lack of them, for the same reason."
+            ],
+            [
+              "The CPU and memory use of the pods in kubectl top",
+              false,
+              "Resource use has nothing to do with why the endpoint list is empty while the pods are Running."
+            ]
+          ]
+        },
+        {
+          "evidence": "Service selector: app=web-server\nPod labels: app=web",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Change the Service's targetPort",
+              false,
+              "targetPort decides which port on the pod receives traffic once the Service has endpoints. It does not explain an empty endpoint list."
+            ],
+            [
+              "Make the selector match the pod label",
+              true,
+              "A Service takes endpoints only from pods whose labels match its selector exactly. Making app=web-server and app=web agree fills the endpoint list."
+            ],
+            [
+              "Add a NodePort to the Service",
+              false,
+              "Changing how traffic enters the Service does not give it any pods to send that traffic to."
+            ],
+            [
+              "Raise the Deployment's replica count to 6",
+              false,
+              "Extra pods carry the same label, so this Service still selects none of them."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Rollout That Never Finishes",
+      "stages": [
+        {
+          "evidence": "$ kubectl rollout status deployment/web -n web\nerror: deployment \"web\" exceeded its progress deadline",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "kubectl rollout undo deployment/web -n web",
+              false,
+              "Rolling back restores service, which matters once you know what broke. It does not show you what broke, so read the cause first."
+            ],
+            [
+              "kubectl describe deployment web -n web",
+              true,
+              "The Deployment's conditions and events show why new pods are not progressing, which narrows the cause before you look anywhere else."
+            ],
+            [
+              "kubectl scale deployment/web -n web --replicas=0",
+              false,
+              "Scaling to zero stops every pod, old and new, which makes the outage worse instead of explaining the stuck rollout."
+            ],
+            [
+              "kubectl delete deployment web -n web",
+              false,
+              "Deleting the Deployment removes the whole workload. Its conditions are what need reading, and deleting it throws them away."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get pods -n web -l app=web\nNAME              READY   STATUS\nweb-7d9-abcde     0/1     ImagePullBackOff\nweb-6c8-fghij     1/1     Running",
+          "ask": "The new pod shows ImagePullBackOff. What is the fix?",
+          "options": [
+            [
+              "Raise progressDeadlineSeconds to 1200",
+              false,
+              "A longer deadline only delays when Kubernetes reports the failure. The node still cannot pull the image, so the rollout still never finishes."
+            ],
+            [
+              "Scale the old ReplicaSet up to 3",
+              false,
+              "The old pods already serve traffic, and the Deployment scales the old ReplicaSet back down. More old pods do not fix the new image."
+            ],
+            [
+              "Fix the image name, tag or pull secret",
+              true,
+              "ImagePullBackOff means a wrong image name or tag, or the registry refused access. Once the image pulls, new pods become ready and the rollout moves on."
+            ],
+            [
+              "Raise the memory limit of the container",
+              false,
+              "Nothing here shows a memory problem. The new pod never started, because the node could not pull its image."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Node Goes NotReady",
+      "stages": [
+        {
+          "evidence": "$ kubectl get nodes\nNAME      STATUS      ROLES    AGE\nworker-2  NotReady    <none>   40d",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "kubectl drain worker-2 --force",
+              false,
+              "Nothing has told you why the node went silent yet, and the cluster already marks its pods for eviction after about five minutes. Read the cause first."
+            ],
+            [
+              "kubectl delete node worker-2",
+              false,
+              "Deleting the Node object does not fix what stopped the kubelet reporting, and any pod still running there becomes one the cluster no longer tracks."
+            ],
+            [
+              "kubectl describe node worker-2",
+              true,
+              "The node's conditions and recent events usually name the reason, such as the kubelet failing to report, before you go to the machine itself."
+            ],
+            [
+              "kubectl top node worker-2",
+              false,
+              "top needs fresh metrics from the node, which a node that stopped reporting cannot give. NotReady is about whether it checks in at all."
+            ]
+          ]
+        },
+        {
+          "evidence": "Node conditions show Ready=Unknown.\nOn the node, systemctl status kubelet shows active (running).\njournalctl -u kubelet repeats: dial tcp <api-server>:6443:\nconnect: connection refused",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Upgrade containerd, the container runtime",
+              false,
+              "The log names the API server connection, not the runtime. A down runtime shows as a runtime error in the kubelet log instead."
+            ],
+            [
+              "Renew the kubelet's client certificate",
+              false,
+              "An expired certificate shows as a TLS or authorization error. Connection refused means nothing answered on that address at all."
+            ],
+            [
+              "Fix the path to the API server",
+              true,
+              "The kubelet runs but cannot reach the API server, so the node stops reporting and shows Unknown. Once the path works, the kubelet reports Ready again; restart it if it does not."
+            ],
+            [
+              "Cordon the node and leave it out",
+              false,
+              "Cordoning only stops new pods from landing there. It does nothing to reconnect the kubelet to the API server."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Pod That Asks for More Memory Than Any Node Has",
+      "context": "The pod stays Pending. describe shows FailedScheduling: 0/3 nodes are available: 3 Insufficient memory. Each node has 16 GiB, and the app uses about 500 MiB.",
+      "lines": [
+        "apiVersion: v1",
+        "kind: Pod",
+        "metadata:",
+        "  name: indexer",
+        "  namespace: data",
+        "spec:",
+        "  containers:",
+        "    - name: indexer",
+        "      image: registry.example.org/indexer:2.1",
+        "      resources:",
+        "        requests:",
+        "          cpu: 250m",
+        "          memory: 32Gi"
+      ],
+      "bad": 12,
+      "why": "The scheduler places a pod only on a node with enough unreserved memory for its request. 32Gi is more than any 16 GiB node has, so the pod stays Pending; a request near what the app uses lets it fit.",
+      "fix": "          memory: 512Mi"
+    },
+    {
+      "title": "A Pod the Liveness Probe Keeps Killing",
+      "context": "The container listens on 8080 and answers requests. A few seconds after each start, events show Liveness probe failed: connection refused, and the kubelet restarts it. A liveness probe is the health check that decides restarts.",
+      "lines": [
+        "apiVersion: apps/v1",
+        "kind: Deployment",
+        "metadata:",
+        "  name: web",
+        "  namespace: web",
+        "spec:",
+        "  template:",
+        "    spec:",
+        "      containers:",
+        "        - name: web",
+        "          image: nginxinc/nginx-unprivileged:1.29.8",
+        "          ports:",
+        "            - containerPort: 8080",
+        "          livenessProbe:",
+        "            httpGet:",
+        "              path: /",
+        "              port: 80",
+        "            initialDelaySeconds: 5"
+      ],
+      "bad": 16,
+      "why": "The liveness probe must hit the port the container listens on. This container listens on 8080, so a probe sent to port 80 never gets an answer, and the kubelet restarts the container for a failure that is not there.",
+      "fix": "              port: 8080"
+    },
+    {
+      "title": "A Disruption Budget That Blocks Its Own Drain",
+      "context": "kubectl drain repeats Cannot evict pod as it would violate the pod's disruption budget and never finishes. The app runs two ready replicas.",
+      "lines": [
+        "apiVersion: policy/v1",
+        "kind: PodDisruptionBudget",
+        "metadata:",
+        "  name: web-pdb",
+        "  namespace: web",
+        "spec:",
+        "  minAvailable: 2",
+        "  selector:",
+        "    matchLabels:",
+        "      app: web"
+      ],
+      "bad": 6,
+      "why": "minAvailable sets the fewest ready replicas a drain must leave standing. With exactly two replicas and minAvailable also at two, a drain can never take even one pod down without dropping below the budget, so it blocks forever.",
+      "fix": "  minAvailable: 1"
+    },
+    {
+      "title": "A Quota That Rejects Every New Pod",
+      "context": "A rollout never creates new pods. kubectl describe rs shows: exceeded quota: web-quota, requested: requests.memory=256Mi, used: requests.memory=0, limited: requests.memory=8Mi.",
+      "lines": [
+        "apiVersion: v1",
+        "kind: ResourceQuota",
+        "metadata:",
+        "  name: web-quota",
+        "  namespace: web",
+        "spec:",
+        "  hard:",
+        "    requests.cpu: \"4\"",
+        "    requests.memory: 8Mi",
+        "    pods: \"20\""
+      ],
+      "bad": 8,
+      "why": "A ResourceQuota caps what the namespace may request in total. 8Mi is a typo for 8Gi, so a single pod asking for 256Mi already exceeds the cap and the API server rejects it before the scheduler ever sees it.",
+      "fix": "    requests.memory: 8Gi",
+      "level": "advanced"
+    },
+    {
+      "title": "An Overlay That Never Changes the Image",
+      "context": "The base Deployment runs registry.example.com/shop/web:1.4.0. After kubectl apply -k on the staging overlay, the pods still run 1.4.0, not 1.5.0.",
+      "lines": [
+        "resources:",
+        "- ../../base",
+        "namespace: staging",
+        "images:",
+        "- name: web",
+        "  newTag: \"1.5.0\"",
+        "replicas:",
+        "- name: web",
+        "  count: 3"
+      ],
+      "bad": 4,
+      "why": "Kustomize matches an image by the name the base uses, registry path included. The name web matches no container image, so the tag stays as the base wrote it; kubectl kustomize shows that before you apply.",
+      "fix": "- name: registry.example.com/shop/web",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "indexer-0 in the data namespace is in CrashLoopBackOff. Read the log of the instance that crashed, not the new one.",
+      "base": [
+        "kubectl",
+        "logs",
+        "indexer-0"
+      ],
+      "flags": [
+        "-n data",
+        "--previous"
+      ],
+      "extras": [
+        "-n default",
+        "describe",
+        "top"
+      ],
+      "why": "--previous reads the log of the container that already crashed, not the new one that replaced it. describe shows events and top shows resource use, but neither prints the log."
+    },
+    {
+      "prompt": "Traffic doubled and there is no autoscaler. Set the Deployment web in the web namespace to 5 replicas by hand.",
+      "base": [
+        "kubectl",
+        "scale",
+        "deployment/web"
+      ],
+      "flags": [
+        "-n web",
+        "--replicas=5"
+      ],
+      "extras": [
+        "autoscale",
+        "edit",
+        "-n default"
+      ],
+      "why": "scale sets the replica count directly, for a change you want to make by hand rather than through an autoscaler."
+    },
+    {
+      "prompt": "You changed the image of the Deployment web in the web namespace. Watch until the rollout finishes or reports that it stalled.",
+      "base": [
+        "kubectl",
+        "rollout",
+        "status",
+        "deployment/web"
+      ],
+      "flags": [
+        "-n web"
+      ],
+      "extras": [
+        "history",
+        "restart",
+        "undo",
+        "get"
+      ],
+      "why": "rollout status blocks and reports success or failure, which is what a script needs instead of guessing when a rollout is done."
+    },
+    {
+      "prompt": "Revision 3 of the Deployment web in your current namespace is broken, and revision 2 was the last good one. Roll back to it.",
+      "base": [
+        "kubectl",
+        "rollout",
+        "undo",
+        "deployment/web"
+      ],
+      "flags": [
+        "--to-revision=2"
+      ],
+      "extras": [
+        "history",
+        "status",
+        "--revision=2",
+        "scale"
+      ],
+      "why": "undo returns the Deployment to an earlier revision, and --to-revision picks which one. Plain undo goes back one step, which is only right when the step before was good."
+    },
+    {
+      "prompt": "You are about to run a change meant for staging. Make staging the active context first.",
+      "base": [
+        "kubectl",
+        "config",
+        "use-context",
+        "staging"
+      ],
+      "flags": [],
+      "extras": [
+        "current-context",
+        "get-contexts",
+        "set-context",
+        "delete-context"
+      ],
+      "why": "use-context sets which cluster, user and default namespace every later command uses. Checking it first keeps a command meant for staging from changing another cluster."
+    },
+    {
+      "prompt": "You plan to run many commands in the web namespace. Make web the default namespace of the current context.",
+      "base": [
+        "kubectl",
+        "config",
+        "set-context"
+      ],
+      "flags": [
+        "--current",
+        "--namespace=web"
+      ],
+      "extras": [
+        "use-context",
+        "get-contexts",
+        "rename-context",
+        "delete-context"
+      ],
+      "why": "--current edits the active context in place, so every later command defaults to the web namespace without -n."
+    },
+    {
+      "prompt": "A deploy script must not continue until the new web pods serve. Wait up to 120 seconds for pods labeled app=web to be Ready.",
+      "base": [
+        "kubectl",
+        "wait",
+        "pod"
+      ],
+      "flags": [
+        "-l app=web",
+        "--for=condition=Ready",
+        "--timeout=120s"
+      ],
+      "extras": [
+        "get",
+        "describe",
+        "--for=delete",
+        "rollout"
+      ],
+      "why": "wait returns as soon as the condition holds and exits nonzero when the timeout runs out, so the script stops on failure instead of sleeping for a guessed time.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Drain worker-2 for maintenance: skip DaemonSet pods, allow deleting emptyDir data, evict pods no controller owns, give each pod 60 seconds to stop, and give up after 5 minutes.",
+      "base": [
+        "kubectl",
+        "drain",
+        "worker-2"
+      ],
+      "flags": [
+        "--ignore-daemonsets",
+        "--delete-emptydir-data",
+        "--force",
+        "--grace-period=60",
+        "--timeout=5m"
+      ],
+      "extras": [
+        "cordon",
+        "uncordon",
+        "taint",
+        "--dry-run=client"
+      ],
+      "why": "drain evicts pods through the eviction API, so PodDisruptionBudgets limit how many go down at once. --force removes pods no controller would recreate, which is why the preview with --dry-run=client comes first.",
+      "level": "advanced"
+    }
+  ]
+}

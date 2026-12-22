@@ -1,0 +1,204 @@
+{
+  "title": "Falco",
+  "cards": [
+    {
+      "name": "System Call",
+      "group": "Drivers and Capture",
+      "answer": "A request a running program makes to the kernel",
+      "note": "A process makes one whenever it starts a program, opens a file, or connects a socket, and the kernel driver copies the call into the ring buffer. Shell built-ins such as cd make none at all, so Falco never sees them."
+    },
+    {
+      "name": "Kernel Driver",
+      "group": "Drivers and Capture",
+      "answer": "Copies each system call into a buffer that Falco reads from",
+      "note": "It runs inside the kernel and never blocks the call it copies, so Falco only watches. Falco ships two kinds, the modern eBPF probe and the kernel module, and uses the probe by default."
+    },
+    {
+      "name": "Ring Buffer",
+      "group": "Drivers and Capture",
+      "answer": "A fixed size memory area shared between kernel and Falco",
+      "note": "It is the shared memory buffer the kernel driver copies each system call into, without blocking the call, and Falco reads events out of it. A buffer that fills up forces the kernel to drop events silently."
+    },
+    {
+      "name": "Dropped Event",
+      "group": "Drivers and Capture",
+      "answer": "An event the kernel discarded because its buffer was full",
+      "note": "A dropped event happens when the kernel cannot place an incoming event because the ring buffer is already full, and Falco never learns it happened. The result is a missed detection and missing fields on events that follow it."
+    },
+    {
+      "name": "Rule",
+      "group": "Rule File Building Blocks",
+      "answer": "Ties a condition to an alert message, called the output, and a priority",
+      "note": "A rule combines a condition over event fields with an output string, a priority, and tags that classify the behavior. Tuning a rule later through override keys changes only the part named, not the rest of its definition."
+    },
+    {
+      "name": "Condition",
+      "group": "Rule File Building Blocks",
+      "answer": "A boolean expression over event fields that a rule tests",
+      "note": "Start it with an event type filter such as evt.type so the engine only evaluates the rule on syscalls it cares about. Skipping that filter costs CPU on every single event Falco processes."
+    },
+    {
+      "name": "List",
+      "group": "Rule File Building Blocks",
+      "answer": "Names a set of values other rule parts can reference",
+      "note": "Lists may reference earlier lists, and a rule's condition can draw on them through a macro that names the list. Build a vocabulary of tool names or paths once, then reuse it across many rules."
+    },
+    {
+      "name": "Macro",
+      "group": "Rule File Building Blocks",
+      "answer": "Names a reusable condition fragment used inside other rules",
+      "note": "A macro names a condition fragment, such as spawned_process or container, that many rules reuse instead of repeating the same logic. Rules may reference any macro, which keeps a long condition readable and consistent across files."
+    },
+    {
+      "name": "Priority",
+      "group": "Rule File Building Blocks",
+      "answer": "Ranks an alert from emergency down to debug severity",
+      "note": "The priority key in falco.yaml sets the minimum level Falco emits at all, so a rule set below it never produces an alert. Route high priorities to pagers and low ones to a log store only."
+    },
+    {
+      "name": "Where Local Rule Edits Belong",
+      "group": "Rule File Building Blocks",
+      "answer": "In rules.d or falco_rules.local.yaml, which upgrades keep",
+      "note": "An upgrade replaces falco_rules.yaml with the new stable rules, so an edit there disappears. Files under rules.d load after the stable file and tune it with override keys instead."
+    },
+    {
+      "name": "healthz Endpoint",
+      "group": "Everyday Commands",
+      "answer": "A web server path that reports whether Falco is alive",
+      "note": "The embedded web server answers at /healthz with a short JSON status on port 8765 by default, both on a host and inside a container. Check it before trusting any alert path, since a dead process sends nothing at all."
+    },
+    {
+      "name": "falco -L",
+      "group": "Everyday Commands",
+      "answer": "Prints every rule loaded right now, with its description",
+      "note": "Run it after adding a rules file to confirm Falco picked the file up. A rule missing from this list was never loaded, so it can never fire."
+    },
+    {
+      "name": "falco --dry-run",
+      "group": "Everyday Commands",
+      "answer": "Loads the configuration and all rules, then exits without watching events",
+      "note": "Run it after editing a rules file or upgrading, so a mistake shows up as an error before the running Falco reloads. It processes no event, so it is safe on a busy host."
+    },
+    {
+      "name": "kill -HUP on the Falco process",
+      "group": "Everyday Commands",
+      "answer": "Makes Falco read its rules again without a full restart",
+      "note": "Falco already reloads on its own when a watched rules file changes, because watch_config_files defaults to true. Send the signal by hand when you want the reload now."
+    },
+    {
+      "name": "Falcosidekick",
+      "group": "Ecosystem Components",
+      "answer": "Forwards each alert to more than fifty destinations over HTTP",
+      "note": "Falcosidekick listens on port 2801 and takes JSON from Falco's http output, then fans the same alert out to chat, pagers, log stores, and queues. Keep its webhook URLs and tokens in a Secret, never a values file in git."
+    },
+    {
+      "name": "event-generator",
+      "group": "Ecosystem Components",
+      "answer": "Performs suspicious actions the stable rules exist to catch",
+      "note": "event-generator proves the whole detection path works by acting out behaviors the stable rules watch for, writing under paths such as /bin and /etc to do so. Run it only inside a container or on a disposable node, never a production host."
+    },
+    {
+      "name": "Falcosidekick Test Endpoint",
+      "group": "Ecosystem Components",
+      "answer": "A made-up alert you post to check delivery past Falco itself",
+      "note": "curl -X POST http://localhost:2801/test sends it to every enabled output. If it arrives, Falco is not sending to Falcosidekick, so check json_output and http_output; if not, the Falcosidekick log names the failing output."
+    },
+    {
+      "name": "Falco Talon",
+      "group": "Ecosystem Components",
+      "answer": "Runs automatic response actions when matching alerts arrive",
+      "note": "Falco Talon receives alerts from Falcosidekick, matches them against its own rules, and runs actionners such as terminating a Pod or applying a network policy. Run Falco Talon in dry run mode first, since a noisy rule wired to it can cause an outage."
+    },
+    {
+      "name": "Modern eBPF Probe",
+      "group": "Drivers and Capture",
+      "answer": "A kernel probe compiled into the Falco binary that needs BTF",
+      "note": "The modern eBPF probe loads on any kernel exposing BTF and the BPF ring buffer, which in practice means kernel 5.8 or newer. It runs with capabilities instead of full privilege, which is why Falco defaults to it almost everywhere.",
+      "level": "advanced"
+    },
+    {
+      "name": "Kernel Module",
+      "group": "Drivers and Capture",
+      "answer": "A loadable file built for one exact kernel release",
+      "note": "The kernel module works on kernels back to 3.10 and needs full root, unlike the modern probe, and falcoctl can build it locally with DKMS when no prebuilt download exists. Switch to the kernel module when BTF is missing or bpf is blocked.",
+      "level": "advanced"
+    },
+    {
+      "name": "falcoctl",
+      "group": "Drivers and Capture",
+      "answer": "Manages drivers rules artifacts and indexes from the command line",
+      "note": "falcoctl is the companion command line tool that ships with Falco, installing drivers, pulling rules artifacts from a registry, and following an index of mirrors. On a disconnected host, point falcoctl at an internal index instead of the public one.",
+      "level": "advanced"
+    },
+    {
+      "name": "Exception",
+      "group": "Rule File Building Blocks",
+      "answer": "A structured allowlist that later files can add values to",
+      "note": "The rule author declares which fields and operators make a legitimate exclusion, so a later file can add values without ever touching the original condition text. This avoids the parentheses mistakes a pasted-on condition can cause.",
+      "level": "advanced"
+    },
+    {
+      "name": "Override Replace",
+      "group": "Tuning Mechanisms",
+      "answer": "Swaps out an earlier rule part with a new one",
+      "note": "Override replace swaps out a priority, an enabled flag, or a condition, and you cannot combine it with appending on the same key. Use it to turn a noisy rule off, or lower that rule to an informational priority.",
+      "level": "advanced"
+    },
+    {
+      "name": "Override Append",
+      "group": "Tuning Mechanisms",
+      "answer": "Adds new text onto an earlier rule part instead of replacing it",
+      "note": "Override append is valid on a rule's condition, output, description, tags, and exceptions, pasting new text onto what the upstream file already defined. Read the original condition first, because pasted text can bind to the wrong clause without parentheses.",
+      "level": "advanced"
+    },
+    {
+      "name": "Hook Macro",
+      "group": "Tuning Mechanisms",
+      "answer": "A placeholder condition a site file fills in later",
+      "note": "The stable file defines the hook macro as never_true, leaving a named spot that a site-specific file can fill with a real condition later. This lets a team add known exceptions without editing the upstream rule the macro belongs to.",
+      "level": "advanced"
+    },
+    {
+      "name": "rule_matching",
+      "group": "Tuning Mechanisms",
+      "answer": "Decides whether only the first matching rule fires per event",
+      "note": "rule_matching defaults to first, so the earliest rule that matches an event wins and later rules never even see it. Set rule_matching to all only when two rules deliberately overlap and you want both alerts.",
+      "level": "advanced"
+    },
+    {
+      "name": "k8smeta Plugin",
+      "group": "Ecosystem Components",
+      "answer": "Adds richer Kubernetes object fields to alerts from the API",
+      "note": "Paired with a small service that watches the Kubernetes API, the k8smeta plugin adds deployment and service fields that the container runtime alone does not expose. Without it, alerts only carry the pod namespace, name, and labels.",
+      "level": "advanced"
+    },
+    {
+      "name": "syscall_event_drops",
+      "group": "Performance and Health",
+      "answer": "Alerts when the drop rate in one second crosses a limit",
+      "note": "syscall_event_drops fires an internal alert whenever the fraction dropped in the last second crosses a set threshold, and a token bucket limits how often the message can repeat. Set the threshold to zero to alert on any drop at all.",
+      "level": "advanced"
+    },
+    {
+      "name": "Zero Event Counter",
+      "group": "Performance and Health",
+      "answer": "No driver feeds the engine, often because engine.kind is nodriver",
+      "note": "When falcosecurity_scap_n_evts_total stays at zero, no rule can match because no event arrives. A counter that rises with no alerts points instead at priority, disabled rules or a closed output.",
+      "level": "advanced"
+    },
+    {
+      "name": "Outputs Queue Drop",
+      "group": "Performance and Health",
+      "answer": "Lost alerts because the output side could not keep up",
+      "note": "Outputs queue drop counts alerts lost because the output side could not keep up, which is a different failure from the kernel discarding a syscall for a full buffer. A rising count here points at Falcosidekick or the network, not the driver.",
+      "level": "advanced"
+    },
+    {
+      "name": "Drop Failed Exit",
+      "group": "Performance and Health",
+      "answer": "Skips tracing the exit of a system call that failed",
+      "note": "Turning on drop failed exit in the kernel stops tracing the exit of a syscall that failed, which trims load if no rule ever matches on failures. Pair it with a larger buffer when a busy node still drops events.",
+      "level": "advanced"
+    }
+  ]
+}

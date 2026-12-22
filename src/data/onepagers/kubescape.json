@@ -1,0 +1,99 @@
+{
+  "title": "Kubescape",
+  "one_line": "Kubescape is a security scanner for Kubernetes that checks clusters, manifest files and container images against published rules and reports what fails.",
+  "panels": [
+    {
+      "title": "The Problem Kubescape Solves",
+      "diagram": { "kind": "flow", "nodes": ["Cluster drifts", "Kubescape scans", "Report of problems"] },
+      "bullets": [
+        "Clusters drift: a Pod runs as root, a memory limit goes missing.",
+        "A configuration scan checks how objects are built, such as privileged mode.",
+        "An image scan matches installed packages against CVEs, public IDs for known flaws."
+      ]
+    },
+    {
+      "title": "Controls and Frameworks",
+      "diagram": { "kind": "flow", "nodes": ["Published standard", "Framework", "Controls", "Pass or fail"] },
+      "bullets": [
+        "A control is one rule, such as no containers running as root.",
+        "A framework is a named set of controls from a published standard.",
+        "Kubescape ships frameworks from NSA and CISA, CIS and MITRE ATT&CK."
+      ]
+    },
+    {
+      "title": "Scan Targets",
+      "diagram": { "kind": "set", "nodes": ["Live cluster", "Manifest files", "Helm chart", "Git repository", "Container image"] },
+      "bullets": [
+        "A cluster scan uses whichever cluster your kubectl context points at.",
+        "Scanning files catches problems before they ever reach a cluster.",
+        "Kubescape checks every target with the same controls and frameworks."
+      ]
+    },
+    {
+      "title": "Scores Summarize Results",
+      "diagram": { "kind": "flow", "nodes": ["8 of 10 pass", "Control scores 80", "Framework averages"] },
+      "bullets": [
+        "A control's score is the percentage of scanned resources that pass it.",
+        "A framework's score is the average of its control scores.",
+        "One number lets a manager or auditor read the result."
+      ]
+    },
+    {
+      "title": "Gate a Pipeline",
+      "diagram": { "kind": "flow", "nodes": ["Pipeline scans", "Threshold check", "Exit 0 or 1"] },
+      "bullets": [
+        "A threshold turns the report into pass or fail for the build.",
+        "Gate on a framework score, on finding severity, or both.",
+        "kubescape scan framework nsa --compliance-threshold 80 fails below 80."
+      ]
+    },
+    {
+      "title": "Two Ways to Run",
+      "diagram": { "kind": "set", "nodes": ["CLI on demand", "Operator in cluster"] },
+      "bullets": [
+        "The CLI runs once, prints a report and exits.",
+        "The operator runs inside the cluster and rescans on a schedule.",
+        "The operator stores results as objects you read with kubectl."
+      ]
+    },
+    {
+      "title": "Accept a Known Risk",
+      "diagram": { "kind": "flow", "nodes": ["Known finding", "Exception recorded", "Hidden until expiry"] },
+      "bullets": [
+        "An exception records that a finding is an accepted risk.",
+        "An exception fixes nothing; the setting is still insecure.",
+        "An expired or mistyped exception lets the finding reappear."
+      ]
+    },
+    {
+      "title": "Misleading Results",
+      "diagram": { "kind": "set", "nodes": ["Wrong cluster", "Always passes", "Nodes skipped"] },
+      "bullets": [
+        "Unknown namespaces in the report mean the wrong context; pass --kube-context.",
+        "A gate that always passes: a bare scan ignores the threshold.",
+        "Node checks always skipped: the operator's node-agent is not installed."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "kubescape scan", "does": "Scan the current cluster" },
+    { "code": "kubescape scan --kube-context <ctx>", "does": "Scan a named cluster" },
+    { "code": "kubescape scan framework nsa", "does": "Scan one framework" },
+    { "code": "kubescape scan control C-0005 -v", "does": "Scan one control" },
+    { "code": "kubescape scan ./manifests/", "does": "Scan local files" },
+    { "code": "kubescape scan image <image>", "does": "Scan an image" },
+    { "code": "kubescape list frameworks", "does": "List frameworks" },
+    { "code": "kubectl get workloadconfigurationscans -A", "does": "Read operator results" }
+  ],
+  "nuggets": [
+    "Kubescape reports problems; to block them at creation, add Kyverno.",
+    "Give every exception a reason and an expiry date.",
+    "Exit code 0 means pass and 1 means fail.",
+    "On a shared cluster, limit the scan to namespaces you own.",
+    "Run twice in CI: once for the report, once to gate.",
+    "Image scans use the Grype engine, so output looks like Grype's.",
+    "Private registry scans need a registry login on the runner.",
+    "Offline sites download artifacts first, then scan with them."
+  ],
+  "remember": "The score is a summary; the failed controls tell you what to fix."
+}

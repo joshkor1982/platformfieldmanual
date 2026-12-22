@@ -1,0 +1,135 @@
+{
+  "title": "Logging: Loki and Vector",
+  "section": "UDS Stack Games",
+  "blurb": "The log pipeline, Loki internals and how UDS Core collects and alerts on logs.",
+  "prompt": "What does this do?",
+  "order": 190,
+  "cards": [
+    {
+      "name": "Vector",
+      "group": "pipeline",
+      "answer": "DaemonSet that tails container and machine log files and ships enriched records onward",
+      "note": "It mounts /var/log and /var/lib/vector from the host, so UDS Core exempts it from non-root and host path policies rather than widening those rules. Each Loki sink uses a 1 GiB disk buffer with end-to-end acknowledgements turned on."
+    },
+    {
+      "name": "Grafana Explore for logs",
+      "group": "uds",
+      "answer": "Pick the Loki source and time range, then run selector queries or stream live",
+      "note": "Builder mode offers dropdowns if you do not know LogQL yet, and the Live button tails new lines in real time. Empty results usually mean the time range is too narrow, so widen it before suspecting Vector."
+    },
+    {
+      "name": "What UDS Core collects",
+      "group": "uds",
+      "answer": "Every pod stdout and stderr stream plus files under /var/log, with no opt-in",
+      "note": "It also picks up Kubernetes audit logs under /var/log/kubernetes where the distribution writes them. Host logs carry a job label of varlogs or kubernetes-logs instead of the namespace and app labels that pod logs get."
+    },
+    {
+      "name": "Loki gateway",
+      "group": "pipeline",
+      "answer": "NGINX entry point that sends pushes to the ingest tier and queries to the query tier",
+      "note": "Vector pushes to loki-gateway on port 80 at /loki/api/v1/push, and the Grafana Loki datasource points at the same address. It exposes no metrics, so UDS Core labels its Service to keep Prometheus from scraping it."
+    },
+    {
+      "name": "Loki write",
+      "group": "pipeline",
+      "answer": "Tier that accepts incoming streams from the collector and stores them in object storage",
+      "note": "Scale it for high ingestion rates; it defaults to 3 replicas in UDS Core. If its pods flap or leave the ring, check node clock sync first, because ring heartbeats are sensitive to skew."
+    },
+    {
+      "name": "Loki read",
+      "group": "pipeline",
+      "answer": "Tier that runs LogQL queries from Grafana against stored log data",
+      "note": "Scale it for heavy query load rather than ingestion volume, starting from the 3-replica default. UDS Core disables the chunks and results caches, so query speed rests on these replicas and object storage."
+    },
+    {
+      "name": "Loki backend",
+      "group": "pipeline",
+      "answer": "Tier that runs compaction and index management, including retention deletes",
+      "note": "It usually stays at 3 replicas and hosts the compactor that removes expired chunks once you enable retention. When the bucket keeps growing past the retention window, read its logs for compactor or storage errors."
+    },
+    {
+      "name": "LogQL",
+      "group": "loki",
+      "answer": "Query language that starts from a label selector in braces, then filters and parses lines",
+      "note": "Line filters such as |= and |~ narrow results, and parsers like json and logfmt extract fields to filter on. Metric functions such as rate and count_over_time turn log streams into numbers for panels and alerts."
+    },
+    {
+      "name": "Loki object storage",
+      "group": "loki",
+      "answer": "S3-compatible buckets for log chunks and admin data that outlive pods and nodes",
+      "note": "The defaults point at the uds-dev-stack MinIO with static keys, so production must override the endpoint, credentials and bucket names. Keep s3ForcePathStyle true for MinIO and set it false, with a region, for AWS S3."
+    },
+    {
+      "name": "Loki retention",
+      "group": "loki",
+      "answer": "Compactor-driven deletion that is off by default, so logs stay until you set a period",
+      "note": "Enable loki.compactor.retention_enabled and set delete_request_store to your backend type, or Loki fails to start. Per-stream retention_stream rules can keep security logs longer than the global retention_period."
+    },
+    {
+      "name": "Loki indexing model",
+      "group": "loki",
+      "answer": "Builds its lookup table from stream labels only, leaving message text in compressed chunks",
+      "note": "Narrow queries by namespace or app first, because text search scans every chunk the selector matches. Keep labels few and bounded, since a label built from user input multiplies streams and can overload the store."
+    },
+    {
+      "name": "Pod log labels",
+      "group": "uds",
+      "answer": "Namespace, app, component, job, container, host, filename and a fixed collector value",
+      "note": "The app value comes from app.kubernetes.io/name, then the app pod label, then the owner, then the pod name. The collector label is always vector, which helps separate duplicate lines from the earlier move off Promtail."
+    },
+    {
+      "name": "Log alerting rules",
+      "group": "uds",
+      "answer": "ConfigMap expressions that notify on error spikes or an application that goes silent",
+      "note": "Use rate with a line filter for spikes and absent_over_time for missing logs, and add a for duration so short bursts stay quiet. Check them in Grafana under Alerting, filtered to the Loki datasource."
+    },
+    {
+      "name": "External log forwarding",
+      "group": "uds",
+      "answer": "Extra sink added by bundle override that copies logs to S3 or a SIEM beside Loki",
+      "note": "Point the sink inputs at pod_logs_labelled for everything, or add a kubernetes_logs source with a namespace selector for a subset. Add an additionalNetworkAllow egress rule on the uds-vector-config chart, scoped to the destination host."
+    },
+    {
+      "name": "SimpleScalable mode",
+      "group": "pipeline",
+      "answer": "The only supported layout: three independently sized tiers behind one entry point",
+      "note": "UDS Core sets deploymentMode SimpleScalable, scales singleBinary to 0 replicas and uses a replication_factor of 1. UDS Core neither tests nor directly supports monolithic and microservices modes, so tune replicas and resources inside this layout.",
+      "level": "advanced"
+    },
+    {
+      "name": "Log recording rules",
+      "group": "uds",
+      "answer": "Turn LogQL query results into named series stored in the metrics database",
+      "note": "Loki remote-writes the results to Prometheus, so you can chart them or alert on them with a normal PrometheusRule. Start with a 30s interval and verify by querying the recorded name in Grafana Explore against Prometheus.",
+      "level": "advanced"
+    },
+    {
+      "name": "Loki Ruler",
+      "group": "loki",
+      "answer": "Evaluates LogQL expressions on a schedule and sends alerts or derived series onward",
+      "note": "It sends alerts to Alertmanager and remote-writes recording results to Prometheus, which enables its remote write receiver for this. Sharding is on, so multiple ruler instances do not evaluate the same rule twice.",
+      "level": "advanced"
+    },
+    {
+      "name": "loki_rule sidecar",
+      "group": "loki",
+      "answer": "Watches every namespace for labeled ConfigMaps and copies their YAML into the evaluator folder",
+      "note": "A ConfigMap needs the label loki_rule \"1\", and the sidecar relists every 60 seconds, so edits load without a restart. Its container is loki-sc-rules, so read its logs when a rules file fails to parse.",
+      "level": "advanced"
+    },
+    {
+      "name": "schemaConfig",
+      "group": "loki",
+      "answer": "Dated list of index formats, with old entries kept so earlier data stays readable",
+      "note": "UDS Core ships a boltdb-shipper v12 entry and a tsdb v13 entry whose from date it calculates for installs and upgrades. If you override it, keep entries in date order and never remove an old one.",
+      "level": "advanced"
+    },
+    {
+      "name": "Loki IRSA",
+      "group": "loki",
+      "answer": "EKS method that swaps static S3 keys for temporary credentials from an IAM role",
+      "note": "You annotate the loki service account with the role ARN, and the trust policy must match system:serviceaccount:loki:loki. Clear the default MinIO endpoint and access keys, or Loki keeps using them and fails with InvalidAccessKeyId.",
+      "level": "advanced"
+    }
+  ]
+}

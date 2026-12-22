@@ -1,0 +1,357 @@
+{
+  "order": [
+    {
+      "title": "A Program Gets Its Identity",
+      "steps": [
+        "The agent proves its machine to the server",
+        "A program asks its local agent for an identity, presenting nothing",
+        "The agent asks the operating system which process is calling",
+        "A registration rule matches those facts, and the agent returns the certificate",
+        "The program shows the certificate to a peer, which checks it against its trust bundle"
+      ],
+      "why": "The agent can only hand out identities once the server trusts its machine. The program presents nothing, so the agent must learn who is calling before any rule can match, and a peer can only check a certificate the program already holds."
+    },
+    {
+      "title": "Set Up a First SPIRE Server and Agent",
+      "steps": [
+        "Check the server's config file with spire-server validate",
+        "Start the server and run spire-server healthcheck",
+        "Start the agent, which proves its machine to the server",
+        "Confirm spire-server agent list shows the new machine",
+        "Create a registration rule that names that agent as its parent",
+        "Run spire-agent api fetch x509 as the program to see its identity"
+      ],
+      "why": "A bad config stops the server, so you check it before starting, and the agent needs a running server to prove itself to. The rule names the agent, so it comes after the agent appears, and the fetch only returns an identity once a rule exists."
+    },
+    {
+      "title": "Find Why a Program Gets No Identity",
+      "steps": [
+        "Run spire-agent healthcheck on the program's machine",
+        "Run spire-agent api fetch x509 as the program's user",
+        "Read the agent log for the facts it saw about the caller",
+        "Compare those facts with the rule from spire-server entry show",
+        "Fix the rule or the program so the facts match"
+      ],
+      "why": "A healthy agent is the cheapest thing to confirm, and the fetch reproduces the error as the program sees it. The log then shows what the agent saw, which you can only compare with the rule once you have both, and the fix follows the difference."
+    },
+    {
+      "title": "Attest a New Agent With a Join Token",
+      "steps": [
+        "Generate a join token that names the agent's alias",
+        "Write the token to a root-only file the agent reads at startup",
+        "Start the agent, which attests using the token",
+        "Confirm the server's agent list shows the attested agent",
+        "Remove the join token flag from the agent's unit",
+        "Delete the used token file"
+      ],
+      "why": "The token expires 600 seconds after you generate it and works once, so you create it right before the first start. The agent reads the token file on every start and refuses to start if it is missing, so you remove the flag from the unit before you delete the file.",
+      "level": "advanced"
+    },
+    {
+      "title": "A CA Rotates Itself Without Breaking Anyone",
+      "steps": [
+        "With half of the current CA's lifetime left, the server prepares the next CA",
+        "The server publishes the prepared CA in the trust bundle",
+        "Workload API consumers receive the new bundle and now trust both CAs",
+        "With one sixth of the lifetime left, the server switches signing to the new CA",
+        "Agents renew SVIDs, and the new ones chain to a CA every peer already trusts"
+      ],
+      "why": "A verifier rejects any SVID whose CA is not in its bundle, so the new CA has to reach consumers before the server signs anything with it. The gap between half and one sixth of the lifetime is that warning time.",
+      "level": "advanced"
+    },
+    {
+      "title": "Rotate the Signing CA by Hand During an Emergency",
+      "steps": [
+        "Prepare a new authority",
+        "Confirm the bundle carries both the prepared and the active authority, and that consumers have it",
+        "Activate the prepared authority",
+        "Taint the old authority so agents rotate every SVID it signed ahead of schedule",
+        "Revoke the old authority once rotation completes"
+      ],
+      "why": "Activating before consumers hold the prepared authority breaks every new SVID for anyone still on the old bundle, and revoking before rotation completes breaks any SVID still chained to the authority being removed.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Program Gets No Identity",
+      "stages": [
+        {
+          "evidence": "A program's SPIFFE library reports PermissionDenied: no identity issued. Running spire-agent api fetch x509 as the program's user gives the same error.",
+          "ask": "Choose what to check first.",
+          "options": [
+            ["Restart the SPIRE server to resync rules", false, "Nothing points at the server. A restart does not change what the rule asks for or what the agent sees about the caller."],
+            ["Compare the caller's facts with the rule", true, "No identity issued means no registration rule matched what the agent learned about the caller. Comparing the facts the agent saw with the rule shows which one differs."],
+            ["Run the program as root for more access", false, "Root changes the caller's user, which is one of its facts, but identity comes from a matching rule, not from privilege."],
+            ["Delete the rule and create the same one", false, "A rule with the same facts matches exactly what the old one did, which is nothing on this caller."]
+          ]
+        },
+        {
+          "evidence": "The agent saw namespace payments and service account default. The rule asks for namespace payments and service account api.",
+          "ask": "Choose the fix.",
+          "options": [
+            ["Change the rule to service account default", false, "Every pod in the namespace left on default would then share this identity. Give this pod its own account instead."],
+            ["Make the rule's path Payments, not payments", false, "The path is case sensitive, so that creates a different name, and it does nothing about the service account mismatch."],
+            ["Set serviceAccountName: api on the pod", true, "A pod that names no service account runs as default, so it never matches a rule that asks for api. Giving the pod the account the rule expects makes the facts match."],
+            ["Give the program a longer-lived certificate", false, "No certificate was issued at all, so its lifetime is not the problem. The facts do not match the rule."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Peers Report an Unknown Authority",
+      "stages": [
+        {
+          "evidence": "Peers reject a program's certificate with an unknown authority error, though the certificate was issued minutes ago.",
+          "ask": "Choose what to check first.",
+          "options": [
+            ["Ask for a certificate that renews sooner", false, "The same current key signs a new certificate, which the peer still does not trust, so the peer rejects it the same way."],
+            ["Restart the program's agent to clear its cache", false, "The agent is not the one rejecting the certificate. The peer decides what to trust from its own bundle."],
+            ["Turn off certificate checks on the peer", false, "That makes the peer accept any caller at all, which removes the protection identity exists for."],
+            ["Find out if the peer's bundle is current", true, "Unknown authority means the peer does not trust the key that signed the certificate. A peer holding an old copy of the trust bundle is the usual cause."]
+          ]
+        },
+        {
+          "evidence": "The peer reads its bundle from a file someone copied by hand at setup. The server has changed its signing key since then.",
+          "ask": "Choose the fix.",
+          "options": [
+            ["Copy the new bundle into the file by hand", false, "That works until the next key change, when the copy goes stale again. The fix is to stop relying on a hand copy."],
+            ["Have the peer read the bundle from its agent", true, "The agent always serves the live bundle, so a peer that reads it there picks up every new key by itself."],
+            ["Reissue every certificate in the domain", false, "The certificates are fine and already chain to the new key. The peer's copied bundle is what is stale."],
+            ["Set up federation with the peer's domain", false, "Federation joins two different trust domains. This peer sits in the same domain and only holds an old copy of its bundle."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Every Program Loses Its Identity at Once",
+      "stages": [
+        {
+          "evidence": "On many machines at the same moment, programs start failing with expired certificates.",
+          "ask": "Choose what to check first.",
+          "options": [
+            ["Read each program's own logs for errors", false, "Many machines failing at the same moment points at something they share, not at separate bugs in each program."],
+            ["Run spire-server healthcheck on the server", true, "Agents renew certificates from the server, and a failure on every machine at once points at the one thing they all share."],
+            ["Give every rule a longer certificate life", false, "A longer lifetime only applies to certificates an agent can still get. It does not explain why the agents stopped renewing."],
+            ["Recreate every program's registration rule", false, "The rules did not change, and new rules do not help agents that cannot reach the server."]
+          ]
+        },
+        {
+          "evidence": "The server reports healthy. From an affected machine, the server's port does not answer at all.",
+          "ask": "Choose what this points to.",
+          "options": [
+            ["A leaked signing key that was replaced", false, "A key change shows unknown authority errors, not expired certificates, and it does not stop the port from answering."],
+            ["Registration rules deleted from the server", false, "A missing rule gives no identity issued, not certificates that all expire together after working fine."],
+            ["Clocks on every machine running too fast", false, "Clock drift can make certificates look expired but does not stop a port answering, and clocks drift one machine at a time."],
+            ["The network path, such as a new firewall rule", true, "A healthy server that machines cannot reach points at the path between them. Agents kept serving cached certificates until those expired, which is why everything failed at once."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Agent Cannot Attest",
+      "stages": [
+        {
+          "evidence": "The agent starts, logs an attestation failure, and never becomes healthy. spire-server agent list does not show it.",
+          "ask": "Choose what to check first.",
+          "options": [
+            ["Test the server port and which server identity it shows", true, "The server's certificate carries its SPIFFE ID, and with it the trust domain it serves. One check tells you whether the agent reaches the right server before you look at its credentials."],
+            ["Generate a fresh join token and restart the agent", false, "A used or expired token is a common cause, but if the agent dials the wrong server or cannot reach it, a fresh token fails the same way and burns another token."],
+            ["Restart the server to clear a stuck attestation", false, "Nothing points at an unhealthy server, only at one agent that never attested. A restart interrupts every other agent and tells you nothing."],
+            ["Wipe the agent's data directory and start clean", false, "That throws away the agent's own SVID if it ever attested, and does nothing about a network path or a server mismatch."]
+          ]
+        },
+        {
+          "evidence": "openssl s_client shows the SAN spiffe://example.org/spire/server, which matches trust_domain in agent.conf. The agent log says the server rejected its join token. Configuration management delivered the token 40 minutes after it was generated.",
+          "ask": "Choose the fix.",
+          "options": [
+            ["Generate a new token with a longer -ttl", true, "A join token expires 600 seconds after generation by default, so a 40-minute delivery always arrives dead. Raising -ttl to cover the delivery time fixes this agent and the next one."],
+            ["Restart the agent with the same token file", false, "The token expired 30 minutes before it arrived. Retrying presents the same expired token and fails the same way."],
+            ["Set insecure_bootstrap = true and restart", false, "That only skips the agent's check of the server's identity. The server still rejects the expired token, and you have weakened the bootstrap for nothing."],
+            ["Raise default_x509_svid_ttl and retry", false, "That setting governs workload credentials after attestation. The join token's lifetime is set when you generate it, with -ttl."]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Pod That Never Matches Its Rule",
+      "context": "The registration rule names namespace payments and service account api, but this pod gets no identity. The agent log shows it saw service account default.",
+      "lines": [
+        "apiVersion: v1",
+        "kind: Pod",
+        "metadata:",
+        "  name: api",
+        "  namespace: payments",
+        "spec:",
+        "  serviceAccountName: default",
+        "  containers:",
+        "    - name: api",
+        "      image: registry.example.org/payments-api:2.3.0"
+      ],
+      "bad": 6,
+      "why": "SPIRE names a pod from its namespace and service account, and this pod runs as default. The rule asks for api, so the facts never match, and every other pod left on default would share one name anyway.",
+      "fix": "  serviceAccountName: api"
+    },
+    {
+      "title": "An Agent That Rejects the Right Server",
+      "context": "The agent never appears in spire-server agent list. Its log says the server identified itself as spiffe://example.org/spire/server, so the agent refused to trust it.",
+      "lines": [
+        "agent {",
+        "    data_dir = \"/opt/spire/data/agent\"",
+        "    log_level = \"INFO\"",
+        "    server_address = \"spire.example.test\"",
+        "    server_port = \"8081\"",
+        "    socket_path = \"/tmp/spire-agent/public/api.sock\"",
+        "    trust_bundle_path = \"/opt/spire/conf/agent/bootstrap.crt\"",
+        "    trust_domain = \"example.com\"",
+        "}"
+      ],
+      "bad": 7,
+      "why": "The agent expects the server to identify itself as spiffe://<trust_domain>/spire/server. The server answers as example.org while the agent is configured for example.com, so the agent treats it as the wrong server and attestation fails.",
+      "fix": "    trust_domain = \"example.org\""
+    },
+    {
+      "title": "Every Agent Must Re-Attest After a Server Restart",
+      "context": "After every server restart, the signing keys are brand new and every agent has to prove its machine again with a fresh join token, even though nothing else changed.",
+      "lines": [
+        "plugins {",
+        "    DataStore \"sql\" {",
+        "        plugin_data {",
+        "            database_type = \"sqlite3\"",
+        "            connection_string = \"/opt/spire/data/server/datastore.sqlite3\"",
+        "        }",
+        "    }",
+        "    NodeAttestor \"join_token\" {",
+        "        plugin_data {}",
+        "    }",
+        "    KeyManager \"memory\" {",
+        "        plugin_data = {}",
+        "    }",
+        "}"
+      ],
+      "bad": 10,
+      "why": "A memory key manager keeps the signing keys only in RAM, so a restart loses them and every agent must prove itself again from scratch. disk keeps the keys in a file that survives restarts.",
+      "fix": "    KeyManager \"disk\" {"
+    },
+    {
+      "title": "Pods Never Get a Registration Entry",
+      "context": "This cluster's controller manager was installed with the release name spire in namespace spire-mgmt, but pods in the labeled namespace never get a registration entry, and kubectl get clusterspiffeid shows no stats.",
+      "lines": [
+        "apiVersion: spire.spiffe.io/v1alpha1",
+        "kind: ClusterSPIFFEID",
+        "metadata:",
+        "  name: payments",
+        "spec:",
+        "  className: default-spire",
+        "  spiffeIDTemplate: \"spiffe://{{ .TrustDomain }}/ns/payments/sa/api\"",
+        "  namespaceSelector:",
+        "    matchLabels:",
+        "      spiffe.io/identity: \"true\"",
+        "  autoPopulateDNSNames: true"
+      ],
+      "bad": 5,
+      "why": "The controller manager only processes ClusterSPIFFEID resources carrying its own class name, which defaults to <release-namespace>-<release-name>. One with any other class name is silently ignored.",
+      "fix": "  className: spire-mgmt-spire",
+      "level": "advanced"
+    },
+    {
+      "title": "SVIDs Keep Getting Clipped",
+      "context": "The server log keeps repeating alert_type=shortened_lifetime for X509-SVIDs it issues, under this configuration.",
+      "lines": [
+        "server {",
+        "    bind_address = \"0.0.0.0\"",
+        "    bind_port = \"8081\"",
+        "    trust_domain = \"example.org\"",
+        "    data_dir = \"/opt/spire/data/server\"",
+        "    ca_ttl = \"24h\"",
+        "    default_x509_svid_ttl = \"6h\"",
+        "    default_jwt_svid_ttl = \"5m\"",
+        "}"
+      ],
+      "bad": 6,
+      "why": "The server never issues an SVID that outlives the CA signing it, and an SVID TTL should stay at or under ca_ttl divided by six. A 6-hour SVID under a 24-hour CA has no margin, so the server clips it whenever the active CA has less than six hours left.",
+      "fix": "    default_x509_svid_ttl = \"1h\"",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Many programs fail at once. Check that the SPIRE server itself is up and answering.",
+      "base": ["spire-server", "healthcheck"],
+      "flags": [],
+      "extras": ["validate", "run", "list"],
+      "why": "Every agent renews identities from the server, so a failure on many machines at once starts here. spire-agent healthcheck does the same check for one machine's agent."
+    },
+    {
+      "prompt": "List every machine whose agent has proven itself to the server.",
+      "base": ["spire-server", "agent", "list"],
+      "flags": [],
+      "extras": ["show", "evict", "entry"],
+      "why": "This is one of the three checks that confirm a setup works: the server is healthy, the agent is healthy, and the agent shows up here."
+    },
+    {
+      "prompt": "As the program's own user, ask the local agent once for the certificate identity it would hand that program.",
+      "base": ["spire-agent", "api", "fetch", "x509"],
+      "flags": [],
+      "extras": ["watch", "jwt", "healthcheck"],
+      "why": "Running this as the program's user makes the agent see the same facts the program would show, so it is the fastest way to check what a rule grants."
+    },
+    {
+      "prompt": "Show the registration rule for the name spiffe://example.org/ns/payments/sa/api.",
+      "base": ["spire-server", "entry", "show"],
+      "flags": ["-spiffeID spiffe://example.org/ns/payments/sa/api"],
+      "extras": ["create", "delete", "-selector k8s:sa:default"],
+      "why": "entry show prints the rule's facts, such as namespace and service account, so you can compare them with what the agent saw about a caller."
+    },
+    {
+      "prompt": "Export this server's trust bundle in SPIFFE format, to hand to a partner trust domain.",
+      "base": ["spire-server", "bundle", "show"],
+      "flags": ["-format spiffe"],
+      "extras": ["list", "set", "-format pem"],
+      "why": "The SPIFFE format carries the public keys another domain needs to check your names. Only public keys leave, so the partner cannot issue identities in your domain."
+    },
+    {
+      "prompt": "Generate a join token for the agent that will become spiffe://example.org/node/host01.",
+      "base": ["spire-server", "token", "generate"],
+      "flags": ["-spiffeID spiffe://example.org/node/host01"],
+      "extras": ["agent evict", "agent ban", "entry create"],
+      "why": "-spiffeID gives the agent that the token attests a readable alias, so later workload entries have a stable parent ID.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Register a workload identity for processes running as the Unix user api, parented to the host01 agent alias.",
+      "base": ["spire-server", "entry", "create"],
+      "flags": ["-parentID spiffe://example.org/node/host01", "-spiffeID spiffe://example.org/host01/api", "-selector unix:user:api"],
+      "extras": ["entry update", "entry delete", "-node"],
+      "why": "Every selector on the entry must match, so unix:user:api alone is enough to identify this one workload on this host.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "A pod in namespace payments received an identity you did not expect. List every entry that the selectors k8s:ns:payments and k8s:sa:default satisfy, including an entry that names only one of them.",
+      "base": ["spire-server", "entry", "show"],
+      "flags": ["-selector k8s:ns:payments", "-selector k8s:sa:default", "-matchSelectorsOn subset"],
+      "extras": ["-spiffeID", "agent show", "entry update"],
+      "why": "A pod that never set serviceAccountName runs as default, so it shares k8s:sa:default with every such pod in its namespace. The default match lists only entries that name both selectors; subset also lists an entry that names fewer, such as the namespace alone, so you see every entry that could hand out the identity.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Stage a new signing authority on the server, as the first step of a manual CA rotation.",
+      "base": ["spire-server", "localauthority", "x509", "prepare"],
+      "flags": [],
+      "extras": ["x509 show", "x509 activate", "x509 taint"],
+      "why": "Preparing publishes the new authority into the bundle without yet signing anything with it, giving consumers time to learn it first.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Switch signing to the prepared authority with ID A1.",
+      "base": ["spire-server", "localauthority", "x509", "activate"],
+      "flags": ["-authorityID A1"],
+      "extras": ["x509 prepare", "x509 taint", "x509 show"],
+      "why": "Activation should only happen once every consumer and federation peer already holds the prepared authority in its bundle.",
+      "level": "advanced"
+    }
+  ]
+}

@@ -1,0 +1,208 @@
+{
+  "title": "Cluster Autoscaling",
+  "cards": [
+    {
+      "name": "HorizontalPodAutoscaler",
+      "group": "Autoscaling layers",
+      "answer": "Adds or removes pod replicas to keep a metric near target",
+      "note": "The HPA changes how many pod replicas a workload runs, without creating any new node capacity on its own. A pending pod from an HPA scale up is usually the signal a node autoscaler reacts to."
+    },
+    {
+      "name": "VerticalPodAutoscaler",
+      "group": "Autoscaling layers",
+      "answer": "Changes a pod's own CPU and memory requests to match use",
+      "note": "The VPA adjusts requests up or down from real usage, rather than touching replica counts. Running it on the same metric as the HPA is a mistake, since each one undoes the other's change."
+    },
+    {
+      "name": "KEDA",
+      "group": "Autoscaling layers",
+      "answer": "Drives pod replicas from an outside signal such as queue length",
+      "note": "KEDA reads event sources outside the cluster and then drives an ordinary HPA on a workload's behalf. KEDA can scale a workload all the way down to zero pods and back up again."
+    },
+    {
+      "name": "Managed node autoscaler",
+      "group": "Autoscaling layers",
+      "answer": "Runs node scaling inside a cloud provider's own control plane",
+      "note": "You give up some settings and read logs through the provider's own service, in exchange for not installing, upgrading or sizing anything. It fits when you can accept that cloud's defaults, as with EKS Auto Mode or GKE Autopilot."
+    },
+    {
+      "name": "Node group",
+      "group": "Cluster Autoscaler concepts",
+      "answer": "A set of identical nodes that infrastructure can grow or shrink",
+      "note": "Each node group keeps a minimum and maximum size, such as an AWS Auto Scaling group or an Azure Virtual Machine Scale Set. The autoscaler only ever changes a node group's size, never the machine type inside it."
+    },
+    {
+      "name": "Template node",
+      "group": "Cluster Autoscaler concepts",
+      "answer": "An imaginary machine copied from a group's labels, taints and size",
+      "note": "The autoscaler simulates pending pods against the template node to decide whether growing that node group would help. A label real nodes get at boot but the template node lacks can make a working node group look useless."
+    },
+    {
+      "name": "Expander",
+      "group": "Cluster Autoscaler concepts",
+      "answer": "Picks which node group to grow when several groups could help",
+      "note": "Strategies include least waste, most pods, random, price and priority, and you can chain several so the later ones break ties. The priority expander reads a ConfigMap of regular expressions matched against group names."
+    },
+    {
+      "name": "Placeholder pods",
+      "group": "Cluster Autoscaler concepts",
+      "answer": "Low priority pods that reserve room for a sudden burst",
+      "note": "A real pod preempts a placeholder pod when it needs space, starts at once, and the evicted placeholder then triggers a scale up in the background. Placeholder pods hide the minutes a real new node would otherwise take to boot."
+    },
+    {
+      "name": "Low CPU use but no scale-down",
+      "group": "Why nodes stay or go",
+      "answer": "Pod requests, not real use, still fill the node past the threshold",
+      "note": "Node autoscalers decide from requests, so a pod that requests a full CPU and uses a tenth still fills a full CPU. Lowering inflated requests lets quiet nodes qualify for removal."
+    },
+    {
+      "name": "PDB minAvailable equal to replicas",
+      "group": "Why nodes stay or go",
+      "answer": "Allows zero evictions, so every node running those pods stays",
+      "note": "Removing even one pod would break the budget, so scale-down cannot move any of them. Run one more replica than minAvailable, or lower minAvailable, to leave room for one eviction at a time."
+    },
+    {
+      "name": "Pod With No Requests",
+      "group": "Why nodes stay or go",
+      "answer": "Looks free to the autoscaler, so it never causes a new node",
+      "note": "Autoscalers count requests, never real use, so a pod that reserves nothing fits anywhere on paper. Set CPU and memory requests on every workload so the autoscaler sees what it needs."
+    },
+    {
+      "name": "Pending Pod With NotTriggerScaleUp",
+      "group": "Why nodes stay or go",
+      "answer": "The autoscaler saw the pod, and the event gives each group's reason it could not help",
+      "note": "Read it with kubectl describe pod. Typical reasons are Insufficient cpu, when the pod asks for more than any node type has, or a group already at its maximum size."
+    },
+    {
+      "name": "Nodes Added and Removed Over and Over",
+      "group": "Why nodes stay or go",
+      "answer": "scale-down timers shorter than the gap between bursts, or an oscillating HPA",
+      "note": "Each burst adds nodes that the next quiet spell removes, and pods restart every time. Raise scale-down-unneeded-time and scale-down-delay-after-add above the burst gap, or set consolidateAfter to several minutes in Karpenter."
+    },
+    {
+      "name": "NodePool",
+      "group": "Karpenter resources",
+      "answer": "Lists which instance types, zones and limits Karpenter may use",
+      "note": "One NodePool can cover hundreds of instance types, so Karpenter needs no node group per machine shape. Its requirements decide what Karpenter may launch, and a wide list gives Spot more chances to find capacity."
+    },
+    {
+      "name": "NodeClass",
+      "group": "Karpenter resources",
+      "answer": "Holds the cloud specific image, network and role settings",
+      "note": "Each cloud provider defines its own NodeClass, such as an EC2NodeClass on AWS, separate from the shared NodePool fields. A NodePool points at a NodeClass through a reference so Karpenter knows which image and subnets to use."
+    },
+    {
+      "name": "NodeClaim",
+      "group": "Karpenter resources",
+      "answer": "Records one real node that Karpenter has already launched",
+      "note": "A controller creates these automatically after choosing an instance type for pending pods, and you only ever read them, never write them directly. Listing them with their type and zone shows exactly what Karpenter decided to launch."
+    },
+    {
+      "name": "Disruption budget",
+      "group": "Karpenter resources",
+      "answer": "Caps how many Karpenter nodes may be disrupted at once",
+      "note": "Without one set, a single default budget lets Karpenter disrupt up to ten percent of a NodePool's nodes at a time. A budget can also name specific reasons and an active schedule, though it never limits forced expiration."
+    },
+    {
+      "name": "Consolidation",
+      "group": "Karpenter disruption methods",
+      "answer": "Removes empty nodes or repacks pods onto cheaper ones",
+      "note": "Consolidation respects pod disruption budgets and the NodePool's own disruption budgets before acting on a busy node. The default policy also repacks underutilized nodes, while the WhenEmpty setting only removes empty nodes."
+    },
+    {
+      "name": "Expiration",
+      "group": "Karpenter disruption methods",
+      "answer": "Forces a node to drain once it passes a set age",
+      "note": "Expiration ignores disruption budgets and acts only on how long a node has existed since launch. Setting expiration well below the default 720 hour lifetime keeps node images fresh at the cost of more frequent churn."
+    },
+    {
+      "name": "Interruption",
+      "group": "Karpenter disruption methods",
+      "answer": "Drains a node when the cloud reclaims its Spot capacity",
+      "note": "A queue receives the cloud's reclaim or maintenance notice, and Karpenter drains the node as soon as that warning arrives. Setting up the interruption queue early avoids draining only after the instance already vanished without notice."
+    },
+    {
+      "name": "Drift",
+      "group": "Karpenter disruption methods",
+      "answer": "Replaces a node whose settings no longer match its pool",
+      "note": "Drift happens after an image, requirement or other field on the NodePool or NodeClass changes under a running node. Karpenter then replaces that node so the fleet matches the new settings."
+    },
+    {
+      "name": "Priority expander",
+      "group": "Cluster Autoscaler concepts",
+      "answer": "Picks a node group by matching group names against ranked regular expressions",
+      "note": "Keys in the map are priorities, with higher numbers winning, and values are regular expressions matched against group names. The expander never picks a group that matches no expression, so keep a catch-all pattern in the map.",
+      "level": "advanced"
+    },
+    {
+      "name": "--scan-interval",
+      "group": "Cluster Autoscaler flags",
+      "answer": "Sets how often the autoscaler looks for pending pods",
+      "note": "The --scan-interval default checks for unschedulable pods and idle nodes every ten seconds on a loop. A shorter interval reacts faster to bursts but adds more load from repeated simulation.",
+      "level": "advanced"
+    },
+    {
+      "name": "--scale-down-utilization-threshold",
+      "group": "Cluster Autoscaler flags",
+      "answer": "Sets the usage level below which a node may be removed",
+      "note": "A node qualifies for scale down once both its CPU and memory requests sit under the --scale-down-utilization-threshold share of what it can allocate. A higher setting lets more nodes qualify, which trades savings for more frequent eviction.",
+      "level": "advanced"
+    },
+    {
+      "name": "--scale-down-unneeded-time",
+      "group": "Cluster Autoscaler flags",
+      "answer": "Sets how long a node must sit idle before removal",
+      "note": "A node only becomes a true scale down candidate once it has stayed below the utilization threshold for the full --scale-down-unneeded-time period. Raising this flag trades a longer wait for fewer node removals and restarts.",
+      "level": "advanced"
+    },
+    {
+      "name": "--max-node-provision-time",
+      "group": "Cluster Autoscaler flags",
+      "answer": "Sets how long a requested node may take to register",
+      "note": "Once the --max-node-provision-time period passes without the node joining, the autoscaler gives up, removes the request and backs that node group off for a while. Bare metal builds through a BMC often need this flag raised well past its default.",
+      "level": "advanced"
+    },
+    {
+      "name": "--expendable-pods-priority-cutoff",
+      "group": "Cluster Autoscaler flags",
+      "answer": "Sets the priority below which a pod never triggers growth",
+      "note": "The autoscaler ignores any pod with a lower priority number than --expendable-pods-priority-cutoff when it decides whether to grow a node group. Set overprovisioning placeholders at the cutoff value so they still count.",
+      "level": "advanced"
+    },
+    {
+      "name": "NodePool weight",
+      "group": "Karpenter resources",
+      "answer": "Decides which pool Karpenter prefers when several match one pending pod",
+      "note": "Karpenter picks the matching NodePool with the highest spec.weight, for example a reserved or on-demand pool before a general one. Weight ranks pools against each other; it never widens or narrows what one pool allows.",
+      "level": "advanced"
+    },
+    {
+      "name": "Pending pod with no autoscaler event",
+      "group": "Why nodes stay or go",
+      "answer": "The autoscaler is not running, or it does not see the pod",
+      "note": "A Cluster Autoscaler that sees a pending pod always writes TriggeredScaleUp or NotTriggerScaleUp. With neither, read its status ConfigMap before chasing node group limits.",
+      "level": "advanced"
+    },
+    {
+      "name": "Cluster-wide Unhealthy status",
+      "group": "Why nodes stay or go",
+      "answer": "Too many nodes are unready, so the autoscaler stops all scaling",
+      "note": "By default the limit is more than 45 percent and more than 3 nodes unready. The stop keeps the autoscaler from adding more broken nodes, so repair the unready nodes first.",
+      "level": "advanced"
+    },
+    {
+      "name": "Node Group Scale-Up From Zero",
+      "group": "Why nodes stay or go",
+      "answer": "works only when the template node carries the group's labels and taints",
+      "note": "With no real node to copy, the autoscaler builds the template from tags on the Auto Scaling group or from Cluster API capacity annotations. The first request after zero still waits for boot, image pull and start, often several minutes.",
+      "level": "advanced"
+    },
+    {
+      "name": "Node repair",
+      "group": "Karpenter disruption methods",
+      "answer": "Replaces a node that reports an unhealthy condition too long",
+      "note": "Node repair targets broken kubelets or hardware rather than cost, which sets it apart from consolidation. It is alpha behind the nodeRepair feature gate, so treat it as experimental before relying on it.",
+      "level": "advanced"
+    }
+  ]
+}

@@ -1,0 +1,195 @@
+{
+  "title": "NATS",
+  "cards": [
+    {
+      "name": "Subject",
+      "group": "core concepts",
+      "answer": "A dot-separated name that clients publish and subscribe to.",
+      "note": "Each dot-separated part is a token; the wildcard * matches exactly one token and > matches one or more at the end, as in site-a.*.readings. The server routes every message to whichever subscribers currently match the name, with no history kept by default."
+    },
+    {
+      "name": "Core NATS",
+      "group": "core concepts",
+      "answer": "Plain routing that delivers only to subscribers connected right now.",
+      "note": "Core NATS stores nothing, so a message published while nobody is subscribed is gone for good. Core NATS suits data that a newer value quickly replaces, such as a live position update."
+    },
+    {
+      "name": "JetStream",
+      "group": "core concepts",
+      "answer": "The storage layer built into the same server, which keeps messages for later.",
+      "note": "JetStream captures messages on chosen subjects and stores them on disk or in memory instead of only routing them live. Enabling JetStream on a server adds durable streams and consumers without a separate process to run."
+    },
+    {
+      "name": "Stream",
+      "group": "core concepts",
+      "answer": "Captures messages published on chosen subjects and stores them.",
+      "note": "A stream can be backed by file or memory storage, with limits set by --max-bytes and --max-age. A reader with no connection right now can still read everything the stream holds later."
+    },
+    {
+      "name": "Consumer",
+      "group": "core concepts",
+      "answer": "A server-side record of how one reader is progressing.",
+      "note": "A consumer tracks position inside a stream, so a reader that restarts resumes where it left off instead of starting over. A durable consumer keeps that position on the server, while a reader's own memory keeps none of it."
+    },
+    {
+      "name": "Leaf node",
+      "group": "core concepts",
+      "answer": "A site server that dials out to a hub, so the site needs no inbound rule.",
+      "note": "Because the connection is outbound, the site needs no inbound firewall rule or public address to reach the hub. On its own, a leaf node stores nothing published while the link is down, so a site still needs a local stream for that."
+    },
+    {
+      "name": "PubAck",
+      "group": "JetStream delivery terms",
+      "answer": "The stream's reply proving it saved a message to storage.",
+      "note": "PubAck is the only proof the stream stored a message, since a plain publish with no JetStream call can report success even when no stream captures it. A timeout on PubAck does not prove storage failed, only that the reply went missing."
+    },
+    {
+      "name": "Acknowledgement",
+      "group": "JetStream delivery terms",
+      "answer": "A reply confirming that one specific step happened.",
+      "note": "JetStream uses two kinds: PubAck from the stream confirming storage, and consumer acknowledgement from the reader confirming it finished a delivery. An application that only checks one of the two can still lose or duplicate work."
+    },
+    {
+      "name": "Consumer acknowledgement",
+      "group": "JetStream delivery terms",
+      "answer": "The reader's reply confirming it finished handling one delivery.",
+      "note": "Sending it too early, before the reader's own work is durable, lets a crash lose work that looks finished to the server. Sending it late or never makes the server redeliver the same message after the ack wait passes."
+    },
+    {
+      "name": "Retention policy",
+      "group": "stream and consumer settings",
+      "answer": "Decides how long a stream keeps its stored messages.",
+      "note": "Under limits retention, messages leave only when they age out or a size cap removes them, so acknowledging a message does not free space. Interest and workqueue retention instead release a message once consumers have finished with it."
+    },
+    {
+      "name": "Discard policy",
+      "group": "stream and consumer settings",
+      "answer": "Decides what a full stream does with a new message.",
+      "note": "Discard new refuses the new message and reports the refusal to the publisher, which suits data that must never silently vanish. Discard old deletes the oldest stored message instead and reports success, which suits a rolling window."
+    },
+    {
+      "name": "When a reader should acknowledge",
+      "group": "stream and consumer settings",
+      "answer": "Only after its own work is durable, such as after the database commit.",
+      "note": "Acknowledging on receipt lets a crash lose work the server believes is done. Acknowledging after the commit means a crash causes redelivery instead, so the reader must handle a repeat without a second effect."
+    },
+    {
+      "name": "Ack wait",
+      "group": "stream and consumer settings",
+      "answer": "The time the server allows a reader to finish before delivering the message again.",
+      "note": "Setting --wait on nats consumer add from the real worst-case processing time keeps the server from redelivering work still in progress. Too short a value makes the reader handle the same message more than once under normal load."
+    },
+    {
+      "name": "Duplicate window",
+      "group": "JetStream delivery terms",
+      "answer": "The period during which a stream drops a repeated message ID.",
+      "note": "A publish carrying the same Nats-Msg-Id header value as one already stored inside this two-minute default window reports a duplicate instead of storing a second copy. It covers retries after an uncertain timeout, but it is not a substitute for a longer-lived uniqueness check."
+    },
+    {
+      "name": "Idempotency",
+      "group": "JetStream delivery terms",
+      "answer": "The property that handling a message twice has one effect.",
+      "note": "Redelivery and publisher retries make duplicates inevitable, so design the application to absorb a repeat without a second side effect. Storing a stable event ID alongside the resulting state change in one transaction is the usual way to get it."
+    },
+    {
+      "name": "CLI fails with no servers available for connection",
+      "group": "failure modes",
+      "answer": "Nothing answers at the address the CLI dialed: the process is down, starting, or elsewhere.",
+      "note": "With no --server and no NATS_URL, the CLI dials nats://127.0.0.1:4222, and a stopped port forward fails the same way. Run nats server check connection against the exact address, then curl /healthz on the monitoring port to see whether the server answers at all."
+    },
+    {
+      "name": "JetStream publish fails with no responders",
+      "group": "failure modes",
+      "answer": "No stream captures the subject, or storage is switched off on that server.",
+      "note": "A JetStream publish expects a stream to answer with a PubAck, so with no stream listening there is nobody to reply. List the streams and their subjects with nats stream ls and fix the subject or the stream."
+    },
+    {
+      "name": "A stream is empty after a restart",
+      "group": "failure modes",
+      "answer": "The server started from another directory, so a relative store_dir found nothing.",
+      "note": "The old data is still on disk under the directory the server used before. Read the running store_dir from /varz, and use an absolute store_dir in every configuration that is not a lab."
+    },
+    {
+      "name": "The same message is processed again and again",
+      "group": "failure modes",
+      "answer": "The work outlasts the ack wait, or some code path never acknowledges.",
+      "note": "The server cannot tell slow work from failed work, so it redelivers after the ack wait. Set the wait above the worst real processing time, acknowledge on every path, and cap retries with --max-deliver."
+    },
+    {
+      "name": "A client connects but operations are refused",
+      "group": "failure modes",
+      "answer": "The user's allow list does not cover the subject, or a deny entry matches it.",
+      "note": "The server checks permissions on every publish and subscribe, after the connection opens. Reproduce the operation with the same credentials, read the subject in the error, and add the narrowest allow entry that covers it."
+    },
+    {
+      "name": "Delivery contract",
+      "group": "core concepts",
+      "answer": "A per-message-type decision about what the message must survive.",
+      "note": "A position update replaced within seconds can use Core NATS, while a provisioning command needs a stream, a stable ID and handling for uncertain outcomes. Decide this before configuring anything, because it decides whether data is lost.",
+      "level": "advanced"
+    },
+    {
+      "name": "Pull consumer",
+      "group": "stream and consumer settings",
+      "answer": "The reader fetches messages when it is ready instead of having them pushed.",
+      "note": "The reader controls its own pace by fetching instead of having every message pushed to it as soon as it arrives. This suits workers that must finish and acknowledge one message's work before taking on the next.",
+      "level": "advanced"
+    },
+    {
+      "name": "Queue group",
+      "group": "stream and consumer settings",
+      "answer": "Several subscribers sharing one name so load spreads across them.",
+      "note": "Core NATS delivers each message to only one member of the group rather than to every subscriber in it. A queue group stores nothing for a member that is briefly disconnected, the same way any other Core NATS delivery does.",
+      "level": "advanced"
+    },
+    {
+      "name": "Why a clean restart proves little about power cuts",
+      "group": "stream and consumer settings",
+      "answer": "JetStream forces a disk sync only every two minutes by default.",
+      "note": "A PubAck can arrive while the message is still in the operating system's memory, so a single-replica stream can lose it on a power cut. Set sync_interval to always, or run three replicas on separate servers.",
+      "level": "advanced"
+    },
+    {
+      "name": "Mirror",
+      "group": "site and topology concepts",
+      "answer": "A read-only copy of one stream kept on another server.",
+      "note": "A mirror is one way to move retained data from a site's local stream up to the hub after a disconnection. Unlike a plain leaf connection, a mirror preserves what the site stored locally instead of only forwarding what is live.",
+      "level": "advanced"
+    },
+    {
+      "name": "Source",
+      "group": "site and topology concepts",
+      "answer": "A stream that collects messages from one or more other streams.",
+      "note": "A source can combine data from several origin streams into one place, unlike a mirror, which copies only a single stream. Deciding which side owns each subject matters here, or the same data can loop back on itself.",
+      "level": "advanced"
+    },
+    {
+      "name": "JetStream domain",
+      "group": "site and topology concepts",
+      "answer": "A name that keeps one site's storage API separate from another site's.",
+      "note": "Setting domain: site-a in the site server's jetstream block keeps the site's streams and consumers under their own API, apart from the hub's. A stream in that domain accepts messages locally even while the leaf link is down.",
+      "level": "advanced"
+    },
+    {
+      "name": "Quorum",
+      "group": "site and topology concepts",
+      "answer": "The majority of a replicated stream's copies needed to accept writes.",
+      "note": "A stream with three replicas needs two of them reachable before it accepts any new write. A site cut off from that majority stops accepting writes, so never stretch one across a link expected to partition.",
+      "level": "advanced"
+    },
+    {
+      "name": "A leaf site is healthy but the hub sees nothing",
+      "group": "failure modes",
+      "answer": "Its outbound link is down, or it is bound to the wrong account.",
+      "note": "Local clients working proves only the site server runs, not its outbound link. Query /healthz?leaf-remotes-connected=true on the site, read its log for the connection error, and check the hub's /leafz.",
+      "level": "advanced"
+    },
+    {
+      "name": "A subscriber drops messages as a slow consumer",
+      "group": "failure modes",
+      "answer": "Arrivals outpace its handling, so a buffer between server and client fills up.",
+      "note": "When the server's outbound buffer fills, it disconnects the client; when the client library's buffer fills, it drops messages and reports only through its error callback. A slow_consumers count of zero at /varz points at the client.",
+      "level": "advanced"
+    }
+  ]
+}

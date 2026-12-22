@@ -1,0 +1,555 @@
+{
+  "order": [
+    {
+      "title": "The Steps of Starting a Stopped VM",
+      "steps": [
+        "You run virtctl start vm-example",
+        "KubeVirt creates a VM instance, or VMI, for the VirtualMachine",
+        "KubeVirt creates a virt-launcher pod to hold that VMI",
+        "The normal scheduler places the pod on a node with room",
+        "QEMU boots the guest inside the pod, using KVM on that node"
+      ],
+      "why": "A VM is an ordinary pod underneath, so starting one rides the same scheduler path as any workload. Only the last step, where QEMU boots the guest inside the pod, is specific to virtual machines."
+    },
+    {
+      "title": "Finding Why a VM Will Not Start, Cheapest Check First",
+      "steps": [
+        "kubectl get vm, to read the VM's status column",
+        "kubectl describe vmi vm-example, to read its events",
+        "kubectl get datavolume, to see the disk import's phase",
+        "kubectl describe datavolume on a Failed import, to read its events"
+      ],
+      "why": "The status column costs one command and often names the blocker, such as ErrorUnschedulable. The VMI's events come next, and the disk is worth opening once the VM waits on its volume or the events point at it."
+    },
+    {
+      "title": "Installing KubeVirt and Starting the First VM",
+      "steps": [
+        "Run virt-host-validate qemu on each node that will host VMs",
+        "Apply the release's operator manifest, which adds virt-operator and the new object types",
+        "Apply the KubeVirt custom resource from the same release",
+        "Wait for the KubeVirt object to report Available",
+        "Apply the first VirtualMachine manifest and run virtctl start"
+      ],
+      "why": "Checking nodes first catches missing hardware virtualization before any VM fails. The custom resource is the request virt-operator, the installer, acts on, so it means nothing until the operator exists, and a VM needs the components it installs to be Available."
+    },
+    {
+      "title": "Importing a VM's Disk on Storage That Waits for a Pod",
+      "steps": [
+        "You apply a VirtualMachine whose DataVolume names a 2Gi disk and an HTTP image",
+        "The DataVolume shows WaitForFirstConsumer, because the storage waits for a pod",
+        "virtctl start creates the VM's virt-launcher pod, which uses the claim",
+        "The scheduler places the pod, the volume binds, and CDI starts copying the image",
+        "The DataVolume reaches Succeeded, and the VM boots from the filled disk"
+      ],
+      "why": "WaitForFirstConsumer storage creates nothing until a pod needs the volume, so starting the VM is what triggers the import. A DataVolume sitting at WaitForFirstConsumer before that is normal, not stuck."
+    },
+    {
+      "title": "Upgrading KubeVirt With Running VMs",
+      "steps": [
+        "Set workloadUpdateMethods to LiveMigrate and Evict in the KubeVirt custom resource",
+        "Apply the next minor version's operator manifest",
+        "Watch the KubeVirt status until it reports the new version as available",
+        "KubeVirt live migrates each migratable VM into a new virt-launcher pod",
+        "KubeVirt evicts the VMs that could not migrate"
+      ],
+      "why": "An upgrade leaves running VMs on their old virt-launcher pods unless you chose a method beforehand. The new components must be available before VMs can move onto them, and KubeVirt migrates what it can before it evicts the rest.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A VM Stuck in Scheduling or Pending",
+      "stages": [
+        {
+          "evidence": "$ kubectl get vmi vm-example\nNAME         PHASE\nvm-example   Scheduling",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "kubectl describe vmi vm-example",
+              true,
+              "The events on the VMI name the blocker directly, whether that is resources, a pod-level scheduling problem, or a disk still importing, before you guess which one applies."
+            ],
+            [
+              "virtctl console vm-example",
+              false,
+              "A console connects to a running guest. A VMI stuck before Running has no guest to connect to yet."
+            ],
+            [
+              "kubectl delete vmi vm-example",
+              false,
+              "Deleting the VMI while the VirtualMachine still wants it running creates another VMI with the same blocker."
+            ],
+            [
+              "Turn on emulation in KubeVirt",
+              false,
+              "Nothing here points at missing hardware virtualization. That is only one of several reasons a VMI can stall before Running, and the events would tell you which one this is."
+            ]
+          ]
+        },
+        {
+          "evidence": "Events: 0/3 nodes are available: 3 Insufficient memory.\nThe guest is configured for 512Mi.\nEach node shows about 600Mi of allocatable memory free.",
+          "ask": "Why does a 512Mi guest not fit?",
+          "options": [
+            [
+              "The scheduler rounds memory requests up to the next whole GiB",
+              false,
+              "The scheduler compares exact quantities. 512Mi is counted as 512Mi."
+            ],
+            [
+              "KubeVirt reserves memory on each node before any VM starts",
+              false,
+              "KubeVirt's own agents are already counted in the free memory the node reports. The node holds nothing back for VMs that have not started."
+            ],
+            [
+              "The launcher pod requests more than the guest's 512Mi, for QEMU",
+              true,
+              "The virt-launcher pod carries QEMU and device emulation on top of guest memory, so a node with little more than the guest's size free cannot take it. Plan capacity from measured pod requests, not the sum of guest memory."
+            ],
+            [
+              "The DataVolume importer pod is still holding memory on every node",
+              false,
+              "An importer runs on one node for one volume, and the events would name the disk if the import were the blocker."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "DataVolume Import Never Finishes",
+      "stages": [
+        {
+          "evidence": "$ kubectl get datavolume example-dv\nNAME         PHASE\nexample-dv   ImportInProgress\n(unchanged for 40 minutes)",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "kubectl describe datavolume example-dv",
+              true,
+              "The DataVolume's own events and conditions usually name the blocker, such as an unreachable source, before you go looking at the importer pod's log."
+            ],
+            [
+              "virtctl start vm-example again",
+              false,
+              "The VM is already past WaitForFirstConsumer; starting it again does not change whether the importer can reach its source."
+            ],
+            [
+              "Delete example-dv and apply the same file",
+              false,
+              "A new DataVolume with the same unreachable source stalls at the same point, and you lose the events that would have named it."
+            ],
+            [
+              "kubectl get vmi vm-example -o yaml",
+              false,
+              "The VMI cannot start until the DataVolume finishes. Checking it tells you the VM is still waiting, not why the import itself is stuck."
+            ]
+          ]
+        },
+        {
+          "evidence": "The DataVolume's events point at its importer pod.\n$ kubectl logs -n demo importer-example-dv\nGet https://example.test/images/example-disk.qcow2: dial tcp: i/o timeout",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Let the cluster reach the image URL, or use a reachable mirror",
+              true,
+              "The importer's own log names a connection timeout to the source URL. Fixing the network path, or pointing at a reachable mirror, lets the import complete."
+            ],
+            [
+              "Request more storage in the DataVolume so the image fits",
+              false,
+              "A timeout connecting to the source has nothing to do with how much storage you requested. The importer never got a byte to store."
+            ],
+            [
+              "Set the VM's runStrategy to Always so it retries",
+              false,
+              "Run strategy decides whether the VM restarts itself. It does not affect whether the importer can reach a source URL."
+            ],
+            [
+              "Add the force-bind option so the claim binds at once",
+              false,
+              "force-bind is for an upload stuck waiting for a pod to bind its claim. This import is past binding and fails on a network timeout to its source."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Node That Cannot Run Fast VMs",
+      "stages": [
+        {
+          "evidence": "$ virt-host-validate qemu\nQEMU: Checking if device /dev/kvm exists   : FAIL",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "ls -l /dev/kvm, then lsmod | grep kvm",
+              true,
+              "Confirming whether the device file exists at all, and whether a kvm kernel module is loaded, separates a missing module from a node with no hardware virtualization underneath it."
+            ],
+            [
+              "Turn on useEmulation in the KubeVirt resource",
+              false,
+              "Emulation works around the problem and makes every VM much slower, before you know whether loading a kernel module would give this node real hardware virtualization."
+            ],
+            [
+              "kubectl describe node and read its conditions",
+              false,
+              "Kubernetes node conditions do not report whether the CPU exposes VT-x or AMD-V, or whether a kvm module is loaded."
+            ],
+            [
+              "virtctl start a test VM on that node",
+              false,
+              "A test VM fails or crawls for the same reason, and tells you nothing new. The device file and the kernel module are what decide whether /dev/kvm exists."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ lsmod | grep kvm\n(no output)\nThe node is a bare metal server, and /proc/cpuinfo shows the vmx flag.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Load the matching module, such as sudo modprobe kvm_intel",
+              true,
+              "The CPU already supports virtualization; nothing is loading the kernel module that exposes it as /dev/kvm. Loading it is the direct fix, before resorting to emulation."
+            ],
+            [
+              "Set useEmulation: true in the KubeVirt custom resource",
+              false,
+              "Emulation is the fallback for a node with no usable hardware virtualization at all. Here the hardware supports it; the module is not loaded."
+            ],
+            [
+              "Turn on nested virtualization at the hypervisor below the node",
+              false,
+              "Nested virtualization matters when the node is itself a VM. This is bare metal and the CPU flag is visible, so the missing piece is the kernel module."
+            ],
+            [
+              "Delete the virt-handler pod so a fresh one starts",
+              false,
+              "virt-handler, KubeVirt's agent on each node, cannot create /dev/kvm. The kernel module does that, and the device must exist before any VM on the node can use it."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Live Migration That Never Completes",
+      "stages": [
+        {
+          "evidence": "$ virtctl migrate vm-example\nThe migration starts. Twenty minutes later it ends as failed.\nThe VM has 8 GiB of memory and runs a busy in-memory cache.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "The VMI's LiveMigratable condition",
+              false,
+              "The migration started, so the storage and network checks already passed. That condition cannot explain a migration that ran and then failed."
+            ],
+            [
+              "migrationState in the VMI's YAML",
+              true,
+              "The migration state block records the source, target and how the migration ended. That tells a copy that never caught up apart from a failure on the target node."
+            ],
+            [
+              "The access mode of the VM's PVC",
+              false,
+              "A disk that is not ReadWriteMany stops a migration before it starts. This one started."
+            ],
+            [
+              "The virt-handler logs on every node",
+              false,
+              "Reading every node's agent log is slow when the VMI already records how its migration ended."
+            ]
+          ]
+        },
+        {
+          "evidence": "migrationState: failed after 1200 seconds, still copying memory.\nThe guest rewrites memory faster than the network copies it.",
+          "ask": "What do you change?",
+          "options": [
+            [
+              "Set the interface binding to masquerade",
+              false,
+              "The binding decides whether a migration may start. This one started, so the binding is already fine."
+            ],
+            [
+              "Turn on allowAutoConverge for migrations",
+              true,
+              "1200 seconds is the default 150 seconds per GiB for an 8 GiB guest. Auto converge, set under spec.configuration.migrations, slows the guest's CPUs until the copy catches up, so the move finishes inside that limit."
+            ],
+            [
+              "Turn on allowPostCopy for migrations",
+              false,
+              "Post copy moves the VM at the timeout and fetches the rest of its memory afterwards, but a network failure in that phase can crash it. Try the slowdown first when the workload can take it."
+            ],
+            [
+              "Move the VM's disk to ReadWriteMany storage",
+              false,
+              "Shared storage is a precondition for starting. It does nothing for a guest that outpaces the memory copy."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A DataVolume That Never Gets Big Enough",
+      "context": "The source image's virtual disk size is 2Gi. The import fails, and the importer log reports that the virtual image size is larger than the available storage.",
+      "lines": [
+        "dataVolumeTemplates:",
+        "  - metadata:",
+        "      name: example-dv",
+        "    spec:",
+        "      storage:",
+        "        resources:",
+        "          requests:",
+        "            storage: 500Mi",
+        "      source:",
+        "        http:",
+        "          url: \"https://example.test/images/example-disk.qcow2\""
+      ],
+      "bad": 7,
+      "why": "CDI copies the full image into the PVC you request, so a claim smaller than the image's virtual disk size runs out of room mid import. storage has to be at least as large as the image it is importing.",
+      "fix": "            storage: 2Gi"
+    },
+    {
+      "title": "A Service That Selects No VM",
+      "context": "The VirtualMachine vm-example carries the label app: ssh-bastion on its own metadata, and special: key under spec.template.metadata.labels. The VM is Running, but this Service has no endpoints.",
+      "lines": [
+        "apiVersion: v1",
+        "kind: Service",
+        "metadata:",
+        "  name: vm-example-service",
+        "spec:",
+        "  selector:",
+        "    app: ssh-bastion",
+        "  ports:",
+        "    - port: 2222",
+        "      protocol: TCP",
+        "      targetPort: 22"
+      ],
+      "bad": 6,
+      "why": "A Service selects pods, and KubeVirt copies only the labels under spec.template.metadata.labels to the virt-launcher pod. A label on the VirtualMachine's own metadata never reaches a pod, so the selector matches nothing.",
+      "fix": "    special: key"
+    },
+    {
+      "title": "A VM That Cannot Live Migrate",
+      "context": "Every attempt to migrate this VM fails before it even starts, with LiveMigratable reporting InterfaceNotLiveMigratable.",
+      "lines": [
+        "apiVersion: kubevirt.io/v1",
+        "kind: VirtualMachine",
+        "metadata:",
+        "  name: vm-example",
+        "spec:",
+        "  runStrategy: Always",
+        "  template:",
+        "    spec:",
+        "      domain:",
+        "        devices:",
+        "          interfaces:",
+        "            - name: default",
+        "              bridge: {}",
+        "      networks:",
+        "        - name: default",
+        "          pod: {}"
+      ],
+      "bad": 12,
+      "why": "bridge binding on the pod network does not support live migration; masquerade does. The VM runs fine either way, but only masquerade lets KubeVirt move it to another node without stopping it.",
+      "fix": "              masquerade: {}"
+    },
+    {
+      "title": "A VM Disk That Pins the Guest to One Node",
+      "context": "vm-example already uses the masquerade binding, but its LiveMigratable condition is False with a reason that names its disks. During a move, both nodes must attach the same disk at once.",
+      "lines": [
+        "dataVolumeTemplates:",
+        "  - metadata:",
+        "      name: example-dv",
+        "    spec:",
+        "      storage:",
+        "        accessModes:",
+        "          - ReadWriteOnce",
+        "        resources:",
+        "          requests:",
+        "            storage: 2Gi",
+        "      source:",
+        "        http:",
+        "          url: \"https://example.test/images/example-disk.qcow2\""
+      ],
+      "bad": 6,
+      "why": "During a live migration the source and destination nodes both reach the same disk, which only ReadWriteMany allows. A ReadWriteOnce claim attaches to one node at a time, so KubeVirt refuses to begin.",
+      "fix": "          - ReadWriteMany"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "On a node you plan to use for VMs, check that it offers the hardware virtualization KubeVirt's VMs need.",
+      "base": [
+        "virt-host-validate",
+        "qemu"
+      ],
+      "flags": [],
+      "extras": [
+        "kvm",
+        "lxc",
+        "libvirt"
+      ],
+      "why": "virt-host-validate checks the devices that QEMU uses, such as /dev/kvm. Its argument names the hypervisor to check, and KubeVirt runs every VM with QEMU."
+    },
+    {
+      "prompt": "Open a text terminal on vm-example, as if one were plugged into its serial port.",
+      "base": [
+        "virtctl",
+        "console",
+        "vm-example"
+      ],
+      "flags": [],
+      "extras": [
+        "vnc",
+        "ssh",
+        "logs"
+      ],
+      "why": "The serial console needs no network inside the guest and no key. Press Enter to bring back a prompt the guest already printed, and Ctrl+] to leave."
+    },
+    {
+      "prompt": "Open an SSH session into vm-example as the user fedora, using the key ~/.ssh/id_ed25519.",
+      "base": [
+        "virtctl",
+        "ssh",
+        "fedora@vm/vm-example"
+      ],
+      "flags": [
+        "-i ~/.ssh/id_ed25519"
+      ],
+      "extras": [
+        "scp",
+        "console",
+        "vnc"
+      ],
+      "why": "virtctl ssh opens the session through the Kubernetes API server, so you need no direct network route to the VM's address."
+    },
+    {
+      "prompt": "Move the running VM vm-example to another node without stopping it, before you drain its node.",
+      "base": [
+        "virtctl",
+        "migrate",
+        "vm-example"
+      ],
+      "flags": [],
+      "extras": [
+        "stop",
+        "restart",
+        "migrate-cancel"
+      ],
+      "why": "migrate starts a live migration: KubeVirt copies the guest's memory to a new launcher pod on another node while the VM keeps running. Its disks must be on shared storage."
+    },
+    {
+      "prompt": "Force stop the VM vm-example when it will not shut down normally.",
+      "base": [
+        "virtctl",
+        "stop",
+        "vm-example"
+      ],
+      "flags": [
+        "--grace-period 0",
+        "--force"
+      ],
+      "extras": [
+        "restart",
+        "pause",
+        "--grace-period 30"
+      ],
+      "why": "A forced stop is like pulling the power cord; use it only when a normal shutdown request gets no response from the guest.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Reach SSH inside vm-example in the default namespace from local port 2222, without exposing it on the cluster network.",
+      "tiles": [
+        "virtctl",
+        "port-forward",
+        "vm/vm-example/default",
+        "2222:22"
+      ],
+      "extras": [
+        "22:2222",
+        "expose",
+        "vmi/vm-example"
+      ],
+      "why": "port-forward tunnels through the API server and listens on your workstation. The local port comes first, and a port above 1024 needs no root.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Confirm the KubeVirt installation is Available before trusting it, with a 5 minute timeout.",
+      "base": [
+        "kubectl",
+        "wait",
+        "kv",
+        "kubevirt"
+      ],
+      "flags": [
+        "-n kubevirt",
+        "--for condition=Available",
+        "--timeout=5m"
+      ],
+      "extras": [
+        "rollout",
+        "--for condition=Ready",
+        "-n default"
+      ],
+      "why": "wait blocks until the Available condition is true or the timeout passes, instead of guessing when the operator finished.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Create a Service that sends port 2222 to SSH on vm-example. It must survive stop and start, and go away when you delete the VM.",
+      "base": [
+        "virtctl",
+        "expose",
+        "virtualmachine",
+        "vm-example"
+      ],
+      "flags": [
+        "--name vm-example-service",
+        "--port 2222",
+        "--target-port 22"
+      ],
+      "extras": [
+        "virtualmachineinstance",
+        "--type NodePort",
+        "port-forward"
+      ],
+      "why": "Exposing the virtualmachine makes the VM the Service's owner. Exposing the virtualmachineinstance would delete the Service at the next stop, because a stop deletes the instance.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "A migration of vm-example keeps stalling because the guest writes memory faster than the copy, and the workload cannot slow down. Cancel it now instead of waiting for the timeout.",
+      "base": [
+        "virtctl",
+        "migrate-cancel",
+        "vm-example"
+      ],
+      "flags": [],
+      "extras": [
+        "migrate",
+        "stop",
+        "pause",
+        "console"
+      ],
+      "why": "migrate-cancel stops the move and leaves the VM running where it was. Plan a stop and start on another node for a quiet period instead.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Before draining a node, check whether KubeVirt considers vm-example migratable and, if not, what blocks it.",
+      "base": [
+        "kubectl",
+        "get",
+        "vmi",
+        "vm-example"
+      ],
+      "flags": [
+        "-o jsonpath='{.status.conditions[?(@.type==\"LiveMigratable\")]}'"
+      ],
+      "extras": [
+        "vm",
+        "describe",
+        "-o wide"
+      ],
+      "why": "LiveMigratable is True, or False with a reason that names the blocker, such as a disk that is not ReadWriteMany or the bridge binding.",
+      "level": "advanced"
+    }
+  ]
+}

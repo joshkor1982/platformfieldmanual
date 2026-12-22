@@ -1,0 +1,241 @@
+{
+  "title": "Generative AI on Kubernetes",
+  "cards": [
+    {
+      "name": "Weights",
+      "group": "Core Concepts",
+      "answer": "The model's learned numbers stored as large files",
+      "note": "They ship as files of many gigabytes, and a model server must load the whole set into GPU memory before it can answer anything. Quantization stores each one in fewer bits to shrink that footprint, at some cost in answer quality."
+    },
+    {
+      "name": "Token",
+      "group": "Core Concepts",
+      "answer": "A word or a piece of a word, the unit a model reads and writes",
+      "note": "One request may produce 5 tokens or 5,000, so the request rate says little about real load. Queue depth and token throughput are the better signals to watch and scale on."
+    },
+    {
+      "name": "Model Server",
+      "group": "Core Concepts",
+      "answer": "Loads weights onto a GPU and answers requests over HTTP",
+      "note": "vLLM, KServe's predictor and llm-d's pods all play this role, holding weights in GPU memory and exposing an OpenAI-compatible endpoint. Loading can take minutes, so probes, rollouts and autoscaling must all allow for that delay."
+    },
+    {
+      "name": "Time to First Token",
+      "group": "Core Concepts",
+      "answer": "How long a user waits before any output appears",
+      "note": "Prefill, the step that reads the whole prompt, sets it, and a chat user feels it as whether the system is thinking at all. A growing queue of waiting requests is the earliest sign it is about to climb."
+    },
+    {
+      "name": "KV Cache",
+      "group": "Core Concepts",
+      "answer": "The per-request working memory that sits beside the weights on the GPU",
+      "note": "The KV cache holds the model's intermediate keys and values for every token in flight, so the server never recomputes them for a token it already processed. It shares GPU memory with the weights, and when it fills up the server queues new requests."
+    },
+    {
+      "name": "Startup Probe",
+      "group": "Core Concepts",
+      "answer": "Must allow minutes of weight loading, or Kubernetes restarts the pod",
+      "note": "A probe that fails before loading finishes gets the pod killed, and without a persistent cache each restart downloads the weights again. Set periodSeconds times failureThreshold well above one measured start."
+    },
+    {
+      "name": "nvidia.com/gpu",
+      "group": "GPU Sharing and Scheduling",
+      "answer": "The resource a pod requests, in whole numbers, to get a GPU",
+      "note": "A pod that asks for 1 gets the whole device, since there are no half GPUs and no overcommit. It schedules only on a node where one is still unallocated."
+    },
+    {
+      "name": "GPU Operator",
+      "group": "GPU Sharing and Scheduling",
+      "answer": "Installs drivers and helpers so a node can offer its GPUs to pods",
+      "note": "You install it once with Helm, and it runs the driver, the device plugin and a validator on each GPU node. If no node lists nvidia.com/gpu, fix the operator before anything else."
+    },
+    {
+      "name": "Time-Slicing",
+      "group": "GPU Sharing and Scheduling",
+      "answer": "Lets pods take turns on one GPU with no isolation",
+      "note": "Time-slicing works on any NVIDIA GPU with no reboot needed, but gives no memory or fault isolation, so one pod can take all the memory and crash its neighbors. Use it for development only, never between tenants who do not trust each other."
+    },
+    {
+      "name": "MIG",
+      "group": "GPU Sharing and Scheduling",
+      "answer": "Splits one GPU into isolated, fixed-size parts with their own memory",
+      "note": "MIG, short for Multi-Instance GPU, splits a supported data-center GPU into up to seven instances, each with its own memory and compute, so one tenant's crash cannot touch another's. Changing the layout is rigid: it interrupts the whole node and every pod on it."
+    },
+    {
+      "name": "vLLM",
+      "group": "Serving Stack Components",
+      "answer": "A model server that batches many users onto one GPU",
+      "note": "Continuous batching and paged KV cache management together let one GPU serve many users at once, and it exposes an OpenAI-compatible API plus Prometheus metrics. Treat its version like a database version, since releases change flags and metric names often."
+    },
+    {
+      "name": "Docker Compose",
+      "group": "Serving Stack Components",
+      "answer": "The simpler choice when one team serves one or two models on one host",
+      "note": "A cluster often adds more work than it saves for a single GPU machine you own. The trade is no failover, and you own restarts and upgrades yourself."
+    },
+    {
+      "name": "KServe",
+      "group": "Serving Stack Components",
+      "answer": "Lets you declare a model as one object and builds the rest",
+      "note": "A ClusterServingRuntime describes how to run a model format, and an InferenceService names a format and a storage location, leaving KServe to fetch the weights and create the Deployment and Service. One resource per model is easier to review than several hand-written ones."
+    },
+    {
+      "name": "Endpoint Picker",
+      "group": "Serving Stack Components",
+      "answer": "A separate service the gateway asks to pick the pod that answers",
+      "note": "It reads each server's queue depth and KV cache usage to choose a pod, where a plain Service spreads connections blindly. Its failure mode defaults to FailClose, so every request fails while the picker is down."
+    },
+    {
+      "name": "Continuous Batching",
+      "group": "Scaling and Multi-Tenancy",
+      "answer": "Adds new requests into the running batch at every step",
+      "note": "vLLM adds a new request to the running batch at every decode step instead of waiting for the current batch to finish, which keeps GPU utilization high. Paired with a paged cache, it is a core reason one GPU can serve so many users."
+    },
+    {
+      "name": "ResourceQuota",
+      "group": "Scaling and Multi-Tenancy",
+      "answer": "Caps how many GPUs one team's namespace may request",
+      "note": "A ResourceQuota caps how many GPUs a namespace may request, and the API server rejects at creation any pod that asks for more than what remains. This suits serving workloads with a fixed budget, unlike training jobs that need to wait instead of failing."
+    },
+    {
+      "name": "KEDA",
+      "group": "Scaling and Multi-Tenancy",
+      "answer": "An autoscaler that adds replicas as requests start to wait",
+      "note": "KEDA, short for Kubernetes Event-driven Autoscaling, scales a Deployment on a Prometheus query such as the count of waiting requests. A threshold of five means one replica per five requests waiting."
+    },
+    {
+      "name": "CPU-Based Autoscaling",
+      "group": "Scaling and Multi-Tenancy",
+      "answer": "Never sees the load, since the GPU saturates and requests queue first",
+      "note": "A model server's CPU stays low while its GPU fills and its queue grows, so a CPU target never adds a replica. Scale on the number of requests waiting instead."
+    },
+    {
+      "name": "Scale to Zero",
+      "group": "Scaling and Multi-Tenancy",
+      "answer": "Removes every replica of an idle model to free its GPU",
+      "note": "The cost is the cold start: scheduling, maybe a new node, the image pull, the weight load and warm-up, which together take minutes for a seven-billion-parameter model. Use it for internal tools and evaluation models, not for anything interactive."
+    },
+    {
+      "name": "Safetensors",
+      "group": "Model Supply Chain and Storage",
+      "answer": "A weight format holding only tensors with no runnable code",
+      "note": "Older checkpoints in Python's pickle format can run arbitrary code the moment they load, while safetensors stores only tensors and metadata and nothing that executes. Prefer it over pickle whenever a model offers the choice."
+    },
+    {
+      "name": "Pinned Revision",
+      "group": "Model Supply Chain and Storage",
+      "answer": "Names one exact model version so a moved tag cannot swap it",
+      "note": "Downloading by tag at start time lets a moved tag change the model without warning. Pin a revision, mirror it to your own registry, and sign it so you can prove which model runs."
+    },
+    {
+      "name": "Cached Volume",
+      "group": "Model Supply Chain and Storage",
+      "answer": "Storage the first pod fills with weights so later pods skip the download",
+      "note": "It is usually a PersistentVolumeClaim mounted at the model cache. A ReadWriteOnce claim attaches to one node at a time, so replicas on other nodes need a shared or per-node volume."
+    },
+    {
+      "name": "Image Volume",
+      "group": "Model Supply Chain and Storage",
+      "answer": "Weights pushed to a registry and mounted read-only into the pod",
+      "note": "Kubernetes mounts a model stored as an OCI artifact this way, read-only, and the kubelet pulls and caches it exactly like a container image. The next pod scheduled to that node skips the download and starts from the cached layer."
+    },
+    {
+      "name": "Prefill",
+      "group": "Core Concepts",
+      "answer": "Reads the whole prompt and produces the first token",
+      "note": "Prefill sets time to first token, the metric a chat user feels as whether the system is thinking at all. The GPU's raw compute limits this phase most, because it reads the whole prompt at once.",
+      "level": "advanced"
+    },
+    {
+      "name": "Decode",
+      "group": "Core Concepts",
+      "answer": "Produces one output token at a time after prefill",
+      "note": "Decode sets time per output token, also called inter-token latency, which a chat user feels as reading speed. Memory bandwidth limits this phase: how fast the GPU can read its own weights for each new token.",
+      "level": "advanced"
+    },
+    {
+      "name": "Taint",
+      "group": "GPU Sharing and Scheduling",
+      "answer": "Keeps CPU-only pods from filling a node whose GPUs then sit unused",
+      "note": "GPU nodes carry a taint such as nvidia.com/gpu=present:NoSchedule, and GPU pods carry a toleration with the same key and effect. A toleration with a different effect does not match, so the pod stays Pending.",
+      "level": "advanced"
+    },
+    {
+      "name": "Rolling Update on One GPU",
+      "group": "Scaling and Multi-Tenancy",
+      "answer": "Starts a new pod that waits forever for the GPU the old one holds",
+      "note": "A rolling update brings up the replacement before stopping the old pod, so one replica needs two GPUs at once. The Recreate strategy stops the old pod first, at the cost of a short gap in service.",
+      "level": "advanced"
+    },
+    {
+      "name": "Device Plugin",
+      "group": "GPU Sharing and Scheduling",
+      "answer": "Tells the kubelet how many GPUs of one type exist",
+      "note": "A node agent from the hardware vendor tells the kubelet the count, and the kubelet publishes it as a whole-integer extended resource. A pod asking for one schedules only where one is unallocated, with no half GPUs and no overcommit.",
+      "level": "advanced"
+    },
+    {
+      "name": "InferencePool",
+      "group": "Serving Stack Components",
+      "answer": "A label-selected set of model server pods used as a route backend",
+      "note": "An HTTPRoute points at the pool instead of a Service, and the gateway asks the endpoint picker which pod in it gets each request. That is what lets routing follow queue depth and cache use instead of spreading connections blindly.",
+      "level": "advanced"
+    },
+    {
+      "name": "--max-model-len",
+      "group": "Serving Stack Components",
+      "answer": "Caps the context length so the KV cache fits beside the weights",
+      "note": "A model's default maximum context can need more KV cache than the weights leave free, so the server fails at startup. Price one token of cache, multiply by the context you need, and cap the length to what remains.",
+      "level": "advanced"
+    },
+    {
+      "name": "--gpu-memory-utilization",
+      "group": "Serving Stack Components",
+      "answer": "Lower it only when something vLLM does not measure shares the GPU",
+      "note": "vLLM fills the memory the weights leave with KV cache at startup, so a second process on the same GPU leaves less than it expects. Setting this to the server's own share stops the out of memory exit.",
+      "level": "advanced"
+    },
+    {
+      "name": "Kueue",
+      "group": "Scaling and Multi-Tenancy",
+      "answer": "Queues whole jobs until enough quota becomes free",
+      "note": "A ResourceFlavor names a kind of node and a ClusterQueue holds the shared quota, so a training job waits in line instead of being rejected. Admission here does not override a namespace's own ResourceQuota, so both budgets must still agree.",
+      "level": "advanced"
+    },
+    {
+      "name": "ClusterQueue",
+      "group": "Scaling and Multi-Tenancy",
+      "answer": "Holds the shared quota that local queues draw from",
+      "note": "Each team's LocalQueue points at a ClusterQueue, and a cohort lets several ClusterQueues borrow each other's unused quota when one team is idle. Jobs opt in with a queue-name label before Kueue admits them at all.",
+      "level": "advanced"
+    },
+    {
+      "name": "llm-d",
+      "group": "Serving Stack Components",
+      "answer": "A distributed serving stack with cache aware routing across pods",
+      "note": "llm-d targets cases where one replica per GPU behind a plain Service wastes capacity, adding cache-aware routing, prefill and decode disaggregation, and wide expert parallelism. Each pattern ships as a well-lit path, a tested recipe installed with Helm.",
+      "level": "advanced"
+    },
+    {
+      "name": "Modelcar",
+      "group": "Model Supply Chain and Storage",
+      "answer": "KServe's way of serving weights packaged as a container image",
+      "note": "Modelcar gives a storage URI such as an OCI reference instead of a hub address, enabled by a flag in the storage initializer's configuration. The image it packages still needs a shell, so never build it from scratch.",
+      "level": "advanced"
+    },
+    {
+      "name": "Dynamic Resource Allocation",
+      "group": "GPU Sharing and Scheduling",
+      "answer": "Lets a workload claim devices by attribute instead of count",
+      "note": "A driver publishes device attributes in ResourceSlice objects, and a workload's claim selects among them with expressions instead of a bare count. The scheduler does not preempt a running pod to free a device for someone waiting.",
+      "level": "advanced"
+    },
+    {
+      "name": "Model Signing",
+      "group": "Model Supply Chain and Storage",
+      "answer": "A detached signature proving a model directory is unchanged",
+      "note": "The OpenSSF specification defines model signing over a manifest of every file in the model directory, using keyless identities, keys, certificates or a hardware module. Verify it before you publish or load a model, since a changed file fails with a named mismatch.",
+      "level": "advanced"
+    }
+  ]
+}

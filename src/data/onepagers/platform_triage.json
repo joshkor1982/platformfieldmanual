@@ -1,0 +1,98 @@
+{
+  "title": "Platform Triage",
+  "one_line": "Platform triage is how you work through the first hour of an outage: find the failing layer, keep the evidence, then change one thing at a time.",
+  "panels": [
+    {
+      "title": "Look Before You Act",
+      "diagram": { "kind": "flow", "nodes": ["Outage", "Urge to restart", "Evidence lost"] },
+      "bullets": [
+        "During an outage, everyone wants to restart, roll back or scale up.",
+        "Each of those actions changes the system and can erase the cause.",
+        "Triage decides where to look, and in what order, first."
+      ]
+    },
+    {
+      "title": "Symptom Far From Cause",
+      "diagram": { "kind": "flow", "nodes": ["Error at entry", "App crashes", "Database refuses", "Disk full"] },
+      "bullets": [
+        "A request crosses many layers, and failures surface layers away.",
+        "Here a full disk shows users a service-unavailable error.",
+        "Follow the first failing dependency down, one layer at a time."
+      ]
+    },
+    {
+      "title": "State the Failure",
+      "diagram": { "kind": "flow", "nodes": ["Failing request", "Working control", "Compare"] },
+      "bullets": [
+        "Name what should work, what happens instead, for whom, and when.",
+        "A control is a similar request that still works.",
+        "The difference between failing and working cases points at the cause."
+      ]
+    },
+    {
+      "title": "Guess, Then Test",
+      "diagram": { "kind": "set", "nodes": ["Supports it", "Would disprove it", "Cheapest test"] },
+      "bullets": [
+        "A useful guess predicts something you can check and prove wrong.",
+        "Keep two guesses alive, so one theory cannot eat an hour.",
+        "Change one thing at a time between tests."
+      ]
+    },
+    {
+      "title": "Check Shared Causes",
+      "diagram": { "kind": "set", "nodes": ["CPU and memory", "Disk space", "Clock time"] },
+      "bullets": [
+        "A shortage of CPU, memory or disk breaks unrelated services together.",
+        "Certificates, tokens and logs depend on clocks, so check time too.",
+        "Confirm you are on the right cluster before every command."
+      ]
+    },
+    {
+      "title": "Set Limits First",
+      "diagram": { "kind": "set", "nodes": ["Who is affected", "What data is at risk", "How to undo"] },
+      "bullets": [
+        "Before any repair, write down who is affected and how to undo it.",
+        "Restarting the only database or login service is never low risk.",
+        "Ask the owner before deleting storage or keys, or promoting a database copy."
+      ]
+    },
+    {
+      "title": "One Repair, Verify",
+      "diagram": { "kind": "flow", "nodes": ["Make one change", "Repeat the request", "Confirm recovery"] },
+      "bullets": [
+        "Make one reversible change, then repeat the original failing request.",
+        "A green status alone does not prove users recovered.",
+        "A restart that helps is a recovery, not a found cause."
+      ]
+    },
+    {
+      "title": "Write It Down",
+      "diagram": { "kind": "flow", "nodes": ["Command and time", "Target and result", "Interpretation"] },
+      "bullets": [
+        "Log each command with its time, target and result as you go.",
+        "Name one person to approve every change during the incident.",
+        "Remove passwords and personal data before you share the note."
+      ]
+    }
+  ],
+  "core": {
+    "title": "The First Five Minutes",
+    "items": [
+      "Confirm the cluster: kubectl config current-context; record UTC time: date -u.",
+      "Reproduce one failing request and save its exact error.",
+      "Determine whether one client, one service or many are affected.",
+      "Check host pressure: uptime, free -h, df -h; then kubectl get nodes.",
+      "Before any restart, save kubectl logs --previous from the crashed container."
+    ],
+    "note": "Change one thing at a time, and keep evidence before any repair."
+  },
+  "nuggets": [
+    "Restarting a struggling component destroys the evidence that explains it.",
+    "Several people changing things at once hides what fixed it.",
+    "A health check that skips the failing path stays green.",
+    "If kubectl hangs, switch to host and network checks.",
+    "Limit every diagnostic query; unbounded ones can deepen an outage.",
+    "401 means no valid login; 403 means logged in, not allowed."
+  ],
+  "remember": "Find the failing layer and keep evidence before you change anything."
+}

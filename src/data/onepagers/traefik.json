@@ -1,0 +1,143 @@
+{
+  "title": "Traefik",
+  "one_line": "Traefik is a reverse proxy that forwards each request to the right backend and builds its routes from the containers and services you already run.",
+  "panels": [
+    {
+      "title": "Traefik Defined",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Client",
+          "Traefik",
+          "Right backend"
+        ]
+      },
+      "bullets": [
+        "A reverse proxy takes each request and forwards it to the right server.",
+        "Traefik builds its routes from labels on services you already run.",
+        "When a service appears or changes, routes update with no restart."
+      ]
+    },
+    {
+      "title": "Route Providers",
+      "diagram": {
+        "kind": "set",
+        "container": "Providers",
+        "nodes": [
+          "Files",
+          "Docker labels",
+          "Kubernetes"
+        ]
+      },
+      "bullets": [
+        "A provider is a connector that watches one source of routing information.",
+        "Add a label to a container, and Traefik starts routing to it."
+      ]
+    },
+    {
+      "title": "A Request's Path",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Entry point",
+          "Router",
+          "Middleware",
+          "Service"
+        ]
+      },
+      "bullets": [
+        "An entry point is the port that accepts the connection, like 443.",
+        "A router picks requests by rule, such as Host(`app.example.com`).",
+        "Middleware adjusts or checks it, then the service picks a healthy server."
+      ]
+    },
+    {
+      "title": "Two Kinds of Config",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Install: at startup",
+          "Routing: live"
+        ]
+      },
+      "bullets": [
+        "Traefik reads install settings, like ports and providers, once at startup.",
+        "Routing settings, like routers and middleware, change while Traefik runs.",
+        "Mixing them up is the most common reason a change does nothing."
+      ]
+    },
+    {
+      "title": "Matching Rules",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Request",
+          "Rules that match",
+          "Longest rule wins"
+        ]
+      },
+      "bullets": [
+        "A rule selects traffic by host and path; it never authorizes anyone.",
+        "When several rules match, the longest rule wins unless you set priority."
+      ]
+    },
+    {
+      "title": "Middleware Chain",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Redirect to HTTPS",
+          "Authenticate",
+          "Strip path"
+        ]
+      },
+      "bullets": [
+        "Middlewares run in the order the router lists them.",
+        "Each does one job, so an HTTPS redirect authenticates nobody.",
+        "Test both allowed and refused requests after you change a chain."
+      ]
+    },
+    {
+      "title": "Automatic Certificates",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Ask the CA",
+          "Prove the name",
+          "Store",
+          "Renew"
+        ]
+      },
+      "bullets": [
+        "Traefik gets and renews its own certificates from a certificate authority (CA).",
+        "The CA confirms you control the name over HTTP, or DNS for wildcards.",
+        "Keep acme.json on persistent storage, mode 600, or every certificate reissues."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "404: no route",
+          "502: unreachable",
+          "503: none healthy"
+        ]
+      },
+      "bullets": [
+        "A 404 from Traefik means no router matched the request at all.",
+        "A 502 means Traefik could not reach the backend or its TLS failed.",
+        "A 503 means the service has no healthy servers left."
+      ]
+    }
+  ],
+  "nuggets": [
+    "Access to the Docker socket equals root on the host.",
+    "Keep the dashboard private; it maps your whole platform.",
+    "Set exposedByDefault to false so only labeled containers get routes.",
+    "On a static host with hand-written sites, nginx fits better.",
+    "TRAEFIK DEFAULT CERT in the browser: no certificate matches the name.",
+    "Objects carry their provider after an at sign, like app@docker."
+  ],
+  "remember": "Routing changes take effect live, but install changes need a restart."
+}

@@ -1,4 +1,8 @@
 ---
+import { book } from '../../lib/downloads.mjs';
+import PageSafety from '../../components/PageSafety.astro';
+import GamesLogo from '../../components/GamesLogo.astro';
+import HeadStars from '../../components/HeadStars.astro';
 // The complete edition online: every manual in reading order, each opening on its own
 // page. The manuals are not combined here, because one page holding all of them is
 // about 28 MB and crashes phone browsers. The PDF and EPUB are the single volume.
@@ -31,8 +35,8 @@ const shelves = CATEGORIES.map((c) => ({
       id: anchor(m.title),
       url: m.url,
       short: m.title.replace(/\s*Field Manual$/, ''),
-      pdf: pdfs.includes(`${slug}.pdf`) ? `/field-manuals/${slug}.pdf` : null,
-      epub: epubs.includes(`${slug}.epub`) ? `/field-manuals/epub/${slug}.epub` : null,
+      pdf: book(`/field-manuals/${slug}.pdf`),
+      epub: book(`/field-manuals/epub/${slug}.epub`),
     };
   }),
 }));
@@ -42,8 +46,8 @@ const size = (file: string) => {
   const bytes = statSync(join(process.cwd(), 'public', file), { throwIfNoEntry: false })?.size;
   return bytes ? ` (${Math.round(bytes / 1e6)} MB)` : '';
 };
-const pdf = '/field-manuals/complete-field-manual.pdf';
-const epub = '/field-manuals/epub/complete.epub';
+const pdf = book('/field-manuals/complete-field-manual.pdf');
+const epub = book('/field-manuals/epub/complete.epub');
 const { lang, core, t: tr, link, count } = pageLanguage(Astro.url);
 ---
 <!doctype html>
@@ -51,6 +55,7 @@ const { lang, core, t: tr, link, count } = pageLanguage(Astro.url);
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <PageSafety />
     <ThemeBoot />
     <title>{tr('The Complete Field Manual')} | Platform Field Manual</title>
     <meta name="description" content={tr('All {n} field manuals in reading order, online, or in one volume as a PDF or EPUB.').replace('{n}', String(n))} />
@@ -62,13 +67,15 @@ const { lang, core, t: tr, link, count } = pageLanguage(Astro.url);
     <SiteNav />
     <main id="main">
       <div class="page">
+        <GamesLogo word="MANUALS" />
         <nav class="crumb" aria-label={tr('Breadcrumb')}><a href={link('/library/')}>{tr('Library')}</a> <span>/</span> {tr('The Complete Field Manual')}</nav>
         <section class="band" aria-labelledby="completeHeading" style="padding-top: 8px">
           <div class="band-head">
             <h1 id="completeHeading">{tr('The Complete Field Manual')}</h1>
             <span class="rule" aria-hidden="true"></span>
-            <span class="band-link">{count(n)}</span>
+            <HeadStars />
           </div>
+          <p class="band-sub">{count(n)}</p>
           {lang !== 'en' && !core && <p class="band-sub">{tr('Manuals and downloads are in English unless marked otherwise.')}</p>}
           <div class="complete">
             <div class="cover"><Cover slug="complete-field-manual" loading="eager" /></div>
@@ -87,6 +94,7 @@ const { lang, core, t: tr, link, count } = pageLanguage(Astro.url);
               <div class="toc-head">
                 <h2 id={`shelf-${s.key}`}>{tr(s.title)}</h2>
                 <span class="rule" aria-hidden="true"></span>
+                <HeadStars />
               </div>
               <ol start={s.books[0].n}>
                 {s.books.map((b) => (

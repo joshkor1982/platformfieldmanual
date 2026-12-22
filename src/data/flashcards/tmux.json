@@ -1,0 +1,258 @@
+{
+  "title": "tmux",
+  "cards": [
+    {
+      "name": "Session",
+      "group": "Core vocabulary",
+      "answer": "A named set of work you can detach from and return to later",
+      "note": "A session holds windows, and each window holds panes, so one name brings back everything you had open. Name each one after its work, such as build or deploy, so you can find it among several."
+    },
+    {
+      "name": "Window",
+      "group": "Core vocabulary",
+      "answer": "A full-screen tab inside a session, listed in the bottom status line",
+      "note": "Ctrl-b c opens a new one, and the status line marks the current one with a star. Putting one task in each, such as an editor or a log tail, keeps switching between tasks to one key."
+    },
+    {
+      "name": "Pane",
+      "group": "Core vocabulary",
+      "answer": "One split of a window, running its own shell beside the others",
+      "note": "Ctrl-b % splits left and right, and Ctrl-b \" splits top and bottom. Watching a deploy in one pane while its logs scroll in another is a common reason to split."
+    },
+    {
+      "name": "Client",
+      "group": "Core vocabulary",
+      "answer": "Your terminal's connection to the tmux server, which ends when the link drops",
+      "note": "Several clients can attach to the same session at once, and each one can see and type into it. When an SSH link drops, only the client ends, while the server and everything it owns keep running."
+    },
+    {
+      "name": "tmux server",
+      "group": "Core vocabulary",
+      "answer": "The process on the remote machine that owns your shells and keeps them running",
+      "note": "Your terminal only talks to it through a client, so losing the link leaves your work untouched. It lives in memory, so a reboot of the host ends it and every session inside it."
+    },
+    {
+      "name": "Prefix key",
+      "group": "Core vocabulary",
+      "answer": "Ctrl-b by default; it tells tmux the next press is a command for tmux",
+      "note": "Press Ctrl-b, release both keys, then press the command key, so Ctrl-b then d detaches. Many people move it to Ctrl-a, which is easier to reach."
+    },
+    {
+      "name": "Copy mode",
+      "group": "Core vocabulary",
+      "answer": "Lets you scroll back through a pane's earlier output and select text",
+      "note": "Inside tmux your terminal's own scrollback no longer shows a pane's history, because tmux draws the whole screen. Ctrl-b [ enters copy mode, and q leaves it."
+    },
+    {
+      "name": "Ctrl-b d",
+      "group": "Default key bindings",
+      "answer": "Detaches your terminal and leaves the session and its jobs running",
+      "note": "Your shell prompt returns, and everything inside the session keeps going as it was. Run tmux attach later, from this login or a new one, to bring it all back."
+    },
+    {
+      "name": "Ctrl-b c",
+      "group": "Default key bindings",
+      "answer": "Opens a new window, a fresh full-screen tab, in the current session",
+      "note": "The new window appears in the status line with the next free number. Ctrl-b n and Ctrl-b p move to the next and previous window, and Ctrl-b 0 to 9 jump straight to one."
+    },
+    {
+      "name": "Ctrl-b %",
+      "group": "Default key bindings",
+      "answer": "Splits the current pane into left and right halves",
+      "note": "Use it to keep a log tail beside the shell you are typing in. Ctrl-b followed by an arrow key moves to the pane in that direction."
+    },
+    {
+      "name": "Ctrl-b \"",
+      "group": "Default key bindings",
+      "answer": "Splits the current pane into top and bottom halves",
+      "note": "Use it to watch output in a strip below the shell you are typing in. Ctrl-b x closes the current pane after asking you to confirm."
+    },
+    {
+      "name": "Ctrl-b z",
+      "group": "Default key bindings",
+      "answer": "Grows the current pane to fill the window; pressing it again restores the layout",
+      "note": "A Z after the window name in the status line shows that a pane is enlarged this way. It helps when you need to read long output in one pane without closing the others."
+    },
+    {
+      "name": "Ctrl-b [",
+      "group": "Default key bindings",
+      "answer": "Starts copy mode, for scrolling back through a pane's earlier output",
+      "note": "Scroll with the arrow keys or Page Up and Page Down, and press q to leave. With mouse support on, scrolling the wheel up over a shell pane does the same."
+    },
+    {
+      "name": "Ctrl-b ]",
+      "group": "Default key bindings",
+      "answer": "Pastes the text you most recently copied into the current pane",
+      "note": "tmux keeps each copy in a paste buffer inside tmux, not in the system clipboard. Running tmux list-buffers shows every buffer it is holding."
+    },
+    {
+      "name": "Ctrl-b ?",
+      "group": "Default key bindings",
+      "answer": "Lists every key binding with a short description of each",
+      "note": "Press q to close the list once you have found the key you need. Ctrl-b / followed by a key describes only that one key."
+    },
+    {
+      "name": "tmux new -s <name>",
+      "group": "Everyday commands",
+      "answer": "Starts a fresh session with a label you can find again later",
+      "note": "Run it on the remote machine before you start long work, not after the work is running. Name sessions after the work in them, such as build or deploy."
+    },
+    {
+      "name": "tmux ls",
+      "group": "Everyday commands",
+      "answer": "Shows every session still running on this machine",
+      "note": "Run it from a new login after a dropped connection to see whether your work survived. If it reports no server running, the server and its sessions are gone."
+    },
+    {
+      "name": "tmux attach -t <name>",
+      "group": "Everyday commands",
+      "answer": "Reconnects your terminal to a running session, picked by its label",
+      "note": "Every window and pane comes back as you left it, with jobs still running. Plain tmux attach, with no -t, joins the most recently used session."
+    },
+    {
+      "name": "tmux new -A -s <name>",
+      "group": "Everyday commands",
+      "answer": "Joins a session if it is already running, or creates it if not",
+      "note": "Because it works both ways, the same command is safe to run every time you log in. ssh -t host tmux new -A -s work connects and attaches in one step."
+    },
+    {
+      "name": "tmux kill-session -t <name>",
+      "group": "Everyday commands",
+      "answer": "Ends one chosen set of work and every job inside it; the others keep running",
+      "note": "Use it when a finished job's windows are no longer needed. It stops any process still running inside, so check that nothing important is left first."
+    },
+    {
+      "name": "tmux kill-server",
+      "group": "Everyday commands",
+      "answer": "Ends every session and every process inside them at once",
+      "note": "It stops the tmux server itself, so nothing survives, not even unrelated work in other sessions. Reach for kill-session to end one session, and source-file to apply a setting change."
+    },
+    {
+      "name": "tmux source-file ~/.tmux.conf",
+      "group": "Everyday commands",
+      "answer": "Makes the running server reread your settings after you edit them",
+      "note": "tmux reads its config only when the server starts, and detaching and attaching again does not restart it. A reload applies the edit without ending any session."
+    },
+    {
+      "name": "no server running",
+      "group": "Failure modes",
+      "answer": "Nothing of yours is left to attach to, often after a reboot or a sudo tmux",
+      "note": "Each user has a separate tmux server, so a session started with sudo tmux belongs to root. Check uptime for a reboot, and attach as the user who started the session."
+    },
+    {
+      "name": "sessions should be nested with care",
+      "group": "Failure modes",
+      "answer": "You ran tmux in a pane that is already inside tmux",
+      "note": "Usually you meant to switch sessions, which Ctrl-b s does without starting one inside another. Detaching first with Ctrl-b d also works when you want to start a new session."
+    },
+    {
+      "name": "missing or unsuitable terminal",
+      "group": "Failure modes",
+      "answer": "The remote host has no description of the TERM type your emulator sent",
+      "note": "Newer emulators such as kitty set TERM to their own name, which an older host does not know. Connect with TERM=xterm-256color ssh <host>, or install the emulator's terminfo entry on the host."
+    },
+    {
+      "name": "Sessions gone after logout",
+      "group": "Failure modes",
+      "answer": "logind's KillUserProcesses setting killed the tmux server as your login ended",
+      "note": "logind ends every process in the login session at logout, the tmux server included, whether or not you detached first. Start tmux with systemd-run --scope --user and turn on lingering so the session survives."
+    },
+    {
+      "name": "Setting has no effect",
+      "group": "Failure modes",
+      "answer": "The running server has not reread ~/.tmux.conf since you edited it",
+      "note": "tmux reads ~/.tmux.conf only when the server starts, and detaching and attaching again never starts a new server. tmux source-file ~/.tmux.conf applies the edit without ending any session, while kill-server would end every one."
+    },
+    {
+      "name": "base-index",
+      "group": "Configuration settings",
+      "answer": "Numbers new windows starting from 1 instead of the default 0",
+      "note": "set -g base-index 1 lines the first window up with the 1 key at the left edge of the number row on a keyboard. base-index only changes where counting starts, not how windows behave once created.",
+      "level": "advanced"
+    },
+    {
+      "name": "mouse",
+      "group": "Configuration settings",
+      "answer": "Lets you click, drag and scroll inside tmux with a pointer",
+      "note": "Clicking a pane to select it, dragging a border to resize it and scrolling with the wheel all need mouse support. It is on by default from tmux 3.8 and off before that, so an older tmux needs set -g mouse on.",
+      "level": "advanced"
+    },
+    {
+      "name": "history-limit",
+      "group": "Configuration settings",
+      "answer": "Caps how many lines of scrollback tmux keeps for each pane",
+      "note": "The default of 2000 lines per pane is far less than a long job prints overnight, so the pane loses the start of its output. Raise it to 50000 in the configuration file before the job starts.",
+      "level": "advanced"
+    },
+    {
+      "name": "mode-keys",
+      "group": "Configuration settings",
+      "answer": "Chooses vi or emacs key bindings for moving and selecting in copy mode",
+      "note": "set -g mode-keys vi makes Space start a selection and Enter copy it. tmux picks emacs keys by default unless VISUAL or EDITOR contains vi, so set it in the file to get the same keys everywhere.",
+      "level": "advanced"
+    },
+    {
+      "name": "Read-only attach",
+      "group": "Sharing, syncing and logging",
+      "answer": "Lets someone watch a session without being able to type into it",
+      "note": "An observer watching a live deploy unfold is a typical reason to run tmux attach -r -t <name>. Nothing they type at their own keyboard reaches the shared session while attached read-only.",
+      "level": "advanced"
+    },
+    {
+      "name": "Grouped session",
+      "group": "Sharing, syncing and logging",
+      "answer": "Shares the same windows with another session but its own current view",
+      "note": "tmux new-session -t work -s work-view lets a second person look at a different window without moving the view of whoever is already attached to the original. Both people still see the same underlying windows and panes, though each may view a different one at a time.",
+      "level": "advanced"
+    },
+    {
+      "name": "Synchronize panes",
+      "group": "Sharing, syncing and logging",
+      "answer": "Sends every key typed into one pane out to all the others",
+      "note": "Running the same command across several hosts, one pane per host, is the usual reason to turn on setw synchronize-panes on. Leaving synchronize-panes on afterward turns an ordinary mistake on one host into the same mistake on every host at once.",
+      "level": "advanced"
+    },
+    {
+      "name": "pipe-pane",
+      "group": "Sharing, syncing and logging",
+      "answer": "Appends everything a pane prints from now on to a file on disk",
+      "note": "Run pipe-pane -o 'cat >> ~/pane.log' from the command prompt in the pane you want to record. Running the same command again stops it, because -o opens a pipe only when none is open.",
+      "level": "advanced"
+    },
+    {
+      "name": "OSC 52",
+      "group": "Clipboard and scripting tools",
+      "answer": "Asks the terminal emulator itself to set the system clipboard directly",
+      "note": "OSC 52 works straight over an SSH connection with no helper program needed on either end, controlled by the set-clipboard option. Not every terminal emulator allows OSC 52 by default, so some need clipboard access turned on in their own settings first.",
+      "level": "advanced"
+    },
+    {
+      "name": "send-keys",
+      "group": "Clipboard and scripting tools",
+      "answer": "Types a command or a key into a chosen pane from a script",
+      "note": "tmux sends recognized names such as Enter or C-c as a key press and anything else as plain text, and send-keys -l forces literal text. Scripts lean on send-keys to rebuild a whole working layout and start the right commands with one call instead of many keystrokes.",
+      "level": "advanced"
+    },
+    {
+      "name": "capture-pane",
+      "group": "Clipboard and scripting tools",
+      "answer": "Prints what a pane currently shows to standard output for a script",
+      "note": "capture-pane -p prints only the visible screen by default, but capture-pane -p -S - starts from the first line and pulls the pane's entire scrollback history instead. A script can lean on capture-pane to check a command's output instead of a person reading the screen.",
+      "level": "advanced"
+    },
+    {
+      "name": "pane ID",
+      "group": "Clipboard and scripting tools",
+      "answer": "Names one pane with a stable label that never changes on renumber",
+      "note": "An ordinary numbered position such as main.1 can shift when you open and close panes around it, but a pane ID such as %3 never does. A script that addresses panes with tmux list-panes uses the pane ID instead of a position for that reason.",
+      "level": "advanced"
+    },
+    {
+      "name": "Window bordered by dots",
+      "group": "Failure modes",
+      "answer": "Means a smaller client attached to the same session is setting the window size",
+      "note": "By default the window follows the most recently active client, which is often an old connection of your own. tmux attach -d -t work detaches the other clients as you attach, and the window fills your screen.",
+      "level": "advanced"
+    }
+  ]
+}

@@ -1,0 +1,242 @@
+{
+  "title": "OpenTelemetry",
+  "cards": [
+    {
+      "name": "Telemetry",
+      "group": "signals and telemetry",
+      "answer": "The data a running system reports about itself while it works.",
+      "note": "OpenTelemetry gets that data out of your code and hands it to a backend, which stores and shows it. Because the code only talks to OpenTelemetry, switching to another backend needs no change inside every service."
+    },
+    {
+      "name": "Trace",
+      "group": "signals and telemetry",
+      "answer": "The full path of one request as it moves through a system.",
+      "note": "Spans join into one trace by sharing a trace ID, which the caller passes on in the traceparent header defined by W3C Trace Context. Reading one trace shows which service in a chain spent the time or returned the error."
+    },
+    {
+      "name": "Span",
+      "group": "signals and telemetry",
+      "answer": "One timed step inside a trace, such as one database query.",
+      "note": "A span carries a start time, an end time, a status and span attributes such as the HTTP route it served. A trace is a tree of spans, each one representing a single step of the request."
+    },
+    {
+      "name": "Metrics",
+      "group": "signals and telemetry",
+      "answer": "Numbers measured over time, such as request counts or queue depth.",
+      "note": "A metric shows a trend, such as requests per second, rather than the story of one request. Request-rate and error-rate metrics are not sampled, so they still show true traffic when most traces are dropped."
+    },
+    {
+      "name": "Logs",
+      "group": "signals and telemetry",
+      "answer": "Timestamped records of single events, one entry per thing that happened.",
+      "note": "A log entry tells you what happened at one moment, such as an error message with its time. OpenTelemetry carries logs as a third signal beside traces and metrics, over the same OTLP protocol."
+    },
+    {
+      "name": "API",
+      "group": "parts of OpenTelemetry",
+      "answer": "The interfaces your code calls to create spans and record measurements.",
+      "note": "Calling it is safe even when no SDK is configured, so instrumented code still runs without any telemetry setup. The SDK is the part that turns those calls into data that leaves the process."
+    },
+    {
+      "name": "SDK",
+      "group": "parts of OpenTelemetry",
+      "answer": "The per-language library that samples, batches and sends what your code records.",
+      "note": "Most SDKs read the same environment variables, such as OTEL_SERVICE_NAME and OTEL_EXPORTER_OTLP_ENDPOINT, so you can configure a service without changing code. A span still waiting in its memory buffer is lost if the process dies."
+    },
+    {
+      "name": "OTLP",
+      "group": "parts of OpenTelemetry",
+      "answer": "The wire format that carries telemetry from one process to the next.",
+      "note": "OTLP runs over gRPC on port 4317 or HTTP on port 4318, and each port only speaks its own transport. Pointing a sender at the wrong port for the transport it speaks looks like an open connection while nothing useful gets through."
+    },
+    {
+      "name": "Collector",
+      "group": "parts of OpenTelemetry",
+      "answer": "A separate process that receives, processes and forwards telemetry.",
+      "note": "It is where you add buffering, sampling, credentials and routing without redeploying every service. A small system can skip it and send OTLP straight to the backend."
+    },
+    {
+      "name": "Context propagation",
+      "group": "parts of OpenTelemetry",
+      "answer": "Carries the trace ID to the next service in a request header.",
+      "note": "The calling service writes the trace ID into a header, traceparent by default, and the receiving service reads it to continue the trace. When two services set different OTEL_PROPAGATORS values, both emit spans but the trace splits into unconnected pieces."
+    },
+    {
+      "name": "Receiver",
+      "group": "Collector pipeline components",
+      "answer": "The Collector component that accepts incoming telemetry data.",
+      "note": "The otlp receiver does nothing until a pipeline's receivers list, such as receivers: [otlp] under service.pipelines, names it. Accepting a request successfully here says nothing about whether the data later reaches the configured exporter's backend."
+    },
+    {
+      "name": "Processor",
+      "group": "Collector pipeline components",
+      "answer": "Transforms, filters, samples or protects data as it crosses a pipeline.",
+      "note": "Processors run in the order the pipeline's processors list gives, such as processors: [memory_limiter, tail_sampling]. A processor declared at the top of the file but missing from that list never runs at all."
+    },
+    {
+      "name": "Exporter",
+      "group": "Collector pipeline components",
+      "answer": "Queues data and sends it onward to a configured backend destination.",
+      "note": "The otlp_http exporter retries on temporary failures through its own sending_queue instead of giving up on one failed send. A pipeline's exporters list, such as exporters: [debug, otlp_http/upstream], must name every exporter declared, or the Collector leaves it unused."
+    },
+    {
+      "name": "memory_limiter",
+      "group": "Collector pipeline components",
+      "answer": "Refuses new data once the process nears its configured memory limit.",
+      "note": "A refusal sends an error back to senders, which retry or slow down, so the Collector pushes back instead of running out of memory. It goes first in every pipeline, or another processor spends memory before it can refuse."
+    },
+    {
+      "name": "Sending queue",
+      "group": "Collector pipeline components",
+      "answer": "Holds data at the exporter until the backend accepts it.",
+      "note": "The exporter retries from it on temporary failures instead of dropping a batch after one failed send. Its size sets how long a backend outage the Collector can ride out before new data is refused."
+    },
+    {
+      "name": "Persistent queue",
+      "group": "Collector pipeline components",
+      "answer": "Keeps the exporter's backlog on disk so it survives a Collector restart.",
+      "note": "It needs the file_storage extension, from Contrib, with an absolute directory that exists before startup unless create_directory is true. Data still in an earlier processor or in the application's SDK buffer is never covered by this queue."
+    },
+    {
+      "name": "Head sampling",
+      "group": "sampling and cardinality",
+      "answer": "Decides whether to keep a trace at its start, inside the SDK.",
+      "note": "This decision happens inside the application's own SDK, set by OTEL_TRACES_SAMPLER, well before anyone knows whether the request it covers will fail. It is cheap to run this way, but no later stage can recover a trace it never kept."
+    },
+    {
+      "name": "Tail sampling",
+      "group": "sampling and cardinality",
+      "answer": "Decides whether to keep a trace later, in the Collector, after seeing its spans.",
+      "note": "Running inside the tail_sampling processor rather than the application lets it see whether an error or high latency occurred before deciding. It cannot recover a trace the application's head sampling already discarded, so the two stages work together rather than replacing each other."
+    },
+    {
+      "name": "Batching",
+      "group": "sampling and cardinality",
+      "answer": "Groups many small sends into fewer, larger ones before export.",
+      "note": "Grouping sends into fewer, larger ones cuts network and backend overhead compared with many small sends. The batch processor is deprecated in favor of batching inside the exporter's sending_queue, turned on with an empty batch block there."
+    },
+    {
+      "name": "Cardinality",
+      "group": "sampling and cardinality",
+      "answer": "The number of distinct attribute combinations a piece of telemetry has.",
+      "note": "Every new combination on a metric becomes a new time series in the backend, so a user ID, request ID or full URL as an attribute creates one series per request. Prefer bounded values such as a route template like /orders/{id} instead of /orders/12345."
+    },
+    {
+      "name": "health_check extension",
+      "group": "watching the Collector",
+      "answer": "Answers whether the Collector process is currently up.",
+      "note": "A liveness probe pointed at localhost:13133 only confirms the Collector process is running, never that telemetry reaches a backend. Check otelcol_exporter_send_failed_spans on the internal metrics endpoint instead, since a Collector can answer here while delivering nothing downstream."
+    },
+    {
+      "name": "internal metrics endpoint",
+      "group": "watching the Collector",
+      "answer": "Serves the Collector's own counters on port 8888 for Prometheus to read.",
+      "note": "This endpoint listens only on 127.0.0.1:8888 by default, so a remote Prometheus needs a configured readers section to reach /metrics. A Collector that otherwise looks healthy from the outside can still be delivering nothing, as otelcol_exporter_send_failed_spans would show."
+    },
+    {
+      "name": "otelcol_exporter_send_failed_spans",
+      "group": "watching the Collector",
+      "answer": "Counts spans the Collector tried to deliver to the backend and could not.",
+      "note": "A sustained rate means the backend is unreachable or is rejecting the data, for example over a bad token. It is the number to check when the Collector looks healthy but the backend stays empty."
+    },
+    {
+      "name": "otelcol_exporter_queue_size",
+      "group": "watching the Collector",
+      "answer": "Shows how much data is waiting to be sent to the backend.",
+      "note": "Watching it climb steadily toward otelcol_exporter_queue_capacity is the earliest reliable warning that data will soon start getting dropped. Comparing the two metrics during a deliberate outage test is how you confirm the queue is filling as expected."
+    },
+    {
+      "name": "otelcol_receiver_refused_spans",
+      "group": "watching the Collector",
+      "answer": "Counts incoming spans turned away, usually by memory_limiter under pressure.",
+      "note": "A sustained nonzero rate usually means memory_limiter is protecting the process from running out of memory. Refused senders get an error back and can retry or slow down, so a refusal is back-pressure, not silent loss."
+    },
+    {
+      "name": "Services cannot connect to the Collector",
+      "group": "failure modes",
+      "answer": "The receiver listens on the localhost default, so remote senders are refused.",
+      "note": "Run sudo ss -ltnp and read the bound address: 127.0.0.1 accepts only clients on the same host. Set the receiver endpoint to an address senders can reach, such as 0.0.0.0:4318 in a container."
+    },
+    {
+      "name": "The receiver accepts data but the backend stays empty",
+      "group": "failure modes",
+      "answer": "The exporter uses the wrong protocol, TLS trust or token for the destination.",
+      "note": "Read the Collector log for exporter errors and check otelcol_exporter_send_failed_spans. A 401 or 403 in the log points at the token, while handshake errors point at protocol, TLS or network."
+    },
+    {
+      "name": "Every span shows up as unknown_service",
+      "group": "failure modes",
+      "answer": "OTEL_SERVICE_NAME was never set in that program's environment.",
+      "note": "Without it, the SDK uses the default name unknown_service, so every unnamed program lands in one bucket. Set it before anything else, for example with export OTEL_SERVICE_NAME=checkout."
+    },
+    {
+      "name": "The log says the sending queue is full",
+      "group": "failure modes",
+      "answer": "The backend is down or too slow, so data piles up faster than it leaves.",
+      "note": "Data arriving now is refused at the queue and is lost unless the sender retries it. Fix the backend, then size the queue for your longest outage or set block_on_overflow to push back on senders instead."
+    },
+    {
+      "name": "Resource attributes",
+      "group": "parts of OpenTelemetry",
+      "answer": "Describe what emitted the data, rather than any one single operation.",
+      "note": "A stable value such as service.name lets an investigation move from a slow trace to matching metrics and logs. Span attributes instead describe one specific operation, such as the HTTP route a span served.",
+      "level": "advanced"
+    },
+    {
+      "name": "Semantic conventions",
+      "group": "parts of OpenTelemetry",
+      "answer": "Agreed attribute names so every service describes the same thing identically.",
+      "note": "Without agreed names such as service.name and http.response.status_code, two services can describe the same thing in different, incompatible ways. Following the agreed names is what lets dashboards and queries work the same way across an entire fleet.",
+      "level": "advanced"
+    },
+    {
+      "name": "Zero-code instrumentation",
+      "group": "parts of OpenTelemetry",
+      "answer": "Captures frameworks, HTTP clients and database drivers without changing your code.",
+      "note": "It cannot know that a request returned 200 while it silently dropped a queued job. Only a span or event you add with the API shows business outcomes like order accepted or payment committed.",
+      "level": "advanced"
+    },
+    {
+      "name": "Collector tier",
+      "group": "parts of OpenTelemetry",
+      "answer": "Worth adding when you need buffering, sampling, credential isolation or routing.",
+      "note": "A small system can send OTLP straight to its backend or through one Collector per host. Each extra tier is another hop with its own buffers, limits and failure behavior to watch.",
+      "level": "advanced"
+    },
+    {
+      "name": "Baggage",
+      "group": "sampling and cardinality",
+      "answer": "Key-value context that travels along with a request to every downstream service.",
+      "note": "Baggage reaches every service further down the call chain, including any outside third party the request is sent to. Do not treat it as a private place for request data, because baggage keeps nothing confidential.",
+      "level": "advanced"
+    },
+    {
+      "name": "zpages extension",
+      "group": "watching the Collector",
+      "answer": "Serves live internal pages showing the pipeline layout and recent spans.",
+      "note": "The /debug/pipelinez page on localhost:55679 shows how the whole pipeline is wired, while /debug/tracez shows a sample of spans the process recently handled. Reaching for either during a live incident gives an immediate look inside the running process with no configuration change.",
+      "level": "advanced"
+    },
+    {
+      "name": "A 200 from the OTLP receiver",
+      "group": "failure modes",
+      "answer": "Does not prove every span was accepted, so read the body for partial success.",
+      "note": "OTLP can accept part of a request and report the rest in a partialSuccess object with a rejectedSpans count. Hand-written JSON fails most often on IDs, which must be hex rather than base64, and on enum fields such as kind, which are integers.",
+      "level": "advanced"
+    },
+    {
+      "name": "Unknown type at startup",
+      "group": "failure modes",
+      "answer": "The binary lacks that component, or a release removed or renamed it.",
+      "note": "Core has no file_storage, and the logging exporter was removed with no alias. Run otelcol-contrib components and otelcol-contrib --version, then switch distribution, rename the component or build your own with ocb.",
+      "level": "advanced"
+    },
+    {
+      "name": "Tail sampling keeps partial traces",
+      "group": "failure modes",
+      "answer": "Spans of one trace reach different Collectors or arrive after decision_wait.",
+      "note": "Each Collector decides only on the spans it sees, so route by trace ID with the load_balancing exporter. Raise decision_wait to cover your slowest traces, and size num_traces for traces per second times the wait.",
+      "level": "advanced"
+    }
+  ]
+}

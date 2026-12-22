@@ -1,0 +1,259 @@
+{
+  "title": "How DNS Works",
+  "cards": [
+    {
+      "name": "Recursive Resolver",
+      "group": "Server Roles and Zones",
+      "answer": "Does the asking for you, server by server, and caches what it learns",
+      "note": "Your office or internet provider usually runs it, and your computer sends it every question it cannot answer locally. It starts at the root servers and follows each referral until a server gives the real answer."
+    },
+    {
+      "name": "Authoritative Server",
+      "group": "Server Roles and Zones",
+      "answer": "Holds a domain's real records and gives the final answer",
+      "note": "Root and .org servers only point the way, while this one answers from the zone's own data. Ask it directly to see what the zone says right now, with no cache in between."
+    },
+    {
+      "name": "A Record",
+      "group": "Record Types",
+      "answer": "Points a name at an IPv4 address such as 192.0.2.10",
+      "note": "It holds the address a client connects to, and it is the record you add most often. The line www.example.org 300 IN A 192.0.2.10 lets caches keep that address for 300 seconds."
+    },
+    {
+      "name": "TTL",
+      "group": "Caching and TTL Concepts",
+      "answer": "Seconds a cache may keep an answer before it must ask again",
+      "note": "Every cache counts down its own copy and asks again at zero. In dig output it is the second column, so www.example.org 300 IN A means five more minutes at most."
+    },
+    {
+      "name": "NXDOMAIN",
+      "group": "Lookup Results",
+      "answer": "A server says the name does not exist",
+      "note": "Check the spelling and the full name first, then whether anyone ever created the record. If you created it only moments ago, a cached no can last until it expires."
+    },
+    {
+      "name": "dig",
+      "group": "Commands and Files",
+      "answer": "Asks your configured resolver and prints the status, answer and TTL",
+      "note": "It talks straight to a DNS server and skips the hosts file. That makes it the cleanest test of what DNS itself says about a name."
+    },
+    {
+      "name": "/etc/hosts",
+      "group": "Commands and Files",
+      "answer": "A local file of names and addresses that wins over DNS",
+      "note": "Your computer reads it before asking any DNS server, and its entries never expire. A forgotten line there explains an address that DNS does not have."
+    },
+    {
+      "name": "AAAA Record",
+      "group": "Record Types",
+      "answer": "Holds the IPv6 address for a name, the longer newer format",
+      "note": "A name can carry both an A and an AAAA record, one per address family. Publish it only once the service answers on IPv6, or clients that prefer IPv6 fail."
+    },
+    {
+      "name": "Root Server",
+      "group": "Server Roles and Zones",
+      "answer": "The top of the tree, pointing to the servers for org or com",
+      "note": "It holds no addresses for ordinary names, only which top-level domain servers to ask next. A resolver rarely needs it, because it caches those pointers for a long time."
+    },
+    {
+      "name": "SERVFAIL",
+      "group": "Lookup Results",
+      "answer": "The resolver tried but could not get an answer",
+      "note": "Unlike NXDOMAIN, nobody said the name is missing; something on the path failed. Ask another resolver with dig @ and the name, and if it answers, the fault sits with the first resolver or its upstream."
+    },
+    {
+      "name": "dig +short",
+      "group": "Commands and Files",
+      "answer": "Prints only the record data, such as the bare address",
+      "note": "Use it in scripts or when you only need the value. Drop it when you also want the status and the TTL, because it hides both."
+    },
+    {
+      "name": "CNAME",
+      "group": "Record Types",
+      "answer": "Says this name is an alias, so ask about another name instead",
+      "note": "It points a name at a name someone else manages, such as a load balancer. It cannot share its name with any other record, so a bare domain like example.org cannot be one."
+    },
+    {
+      "name": "Propagation",
+      "group": "Caching and TTL Concepts",
+      "answer": "Old cached copies expiring one by one; DNS pushes nothing out",
+      "note": "After a change, each resolver keeps its old copy until its TTL runs out, so clients switch at different times. The change itself must first reach every authoritative server of the zone."
+    },
+    {
+      "name": "Zone",
+      "group": "Server Roles and Zones",
+      "answer": "The part of the name tree that one owner manages",
+      "note": "example.org and every name under it form one, unless the owner hands part of it to other servers. A change must reach every authoritative server of it before anyone sees the change."
+    },
+    {
+      "name": "NOERROR",
+      "group": "Lookup Results",
+      "answer": "The lookup succeeded and the server replied without an error",
+      "note": "dig prints it in the status field near the top of its output. Read the answer section below it to see the records and how long a cache may keep each."
+    },
+    {
+      "name": "MX",
+      "group": "Record Types",
+      "answer": "Names the server that receives mail for a domain, with a priority",
+      "note": "Other mail servers read it to learn where to deliver mail for the domain. Check it with dig +short MX example.org when mail stops arriving."
+    },
+    {
+      "name": "dig @server",
+      "group": "Commands and Files",
+      "answer": "Sends the question to one address you pick, skipping your usual resolver",
+      "note": "Ask two servers this way and compare the answers to see which one is wrong. Asking an authoritative server shows what the zone says now, with no cache in between."
+    },
+    {
+      "name": "/etc/resolv.conf",
+      "group": "Commands and Files",
+      "answer": "Lists the DNS servers this Linux machine sends its questions to",
+      "note": "Programs that use the system resolver ask the nameserver lines in it, in order. If the first one is dead, every lookup waits for a timeout before it tries the next."
+    },
+    {
+      "name": "Negative Caching",
+      "group": "Caching and TTL Concepts",
+      "answer": "Remembering for a while that a name does not exist",
+      "note": "If someone looks up a name before you create it, resolvers keep that NXDOMAIN answer for a while. The new name then stays missing for them until the cached answer expires."
+    },
+    {
+      "name": "Lookup Timeout",
+      "group": "Lookup Results",
+      "answer": "No server replied at all before the client gave up",
+      "note": "dig reports timed out and no servers could be reached instead of a status, because nothing came back. Check that the nameserver in /etc/resolv.conf is up and that DNS traffic on port 53 can reach it."
+    },
+    {
+      "name": "Referral",
+      "group": "Server Roles and Zones",
+      "answer": "A reply that names the next servers to ask, not the final record",
+      "note": "Root and .org servers reply this way, because they do not hold the final record. The resolver follows each one down the tree until a server answers from its own data."
+    },
+    {
+      "name": "TXT",
+      "group": "Record Types",
+      "answer": "Holds free text, such as mail policy or proof you own a domain",
+      "note": "A certificate authority or cloud service reads it to confirm that whoever asked controls the domain. Read it with dig +short TXT example.org before you ask a service to verify you."
+    },
+    {
+      "name": "dig +trace",
+      "group": "Commands and Files",
+      "answer": "Follows each referral from the root servers down to the answer",
+      "note": "It skips your resolver's cache and shows every step of the chain. When a lookup breaks, the output stops at the server that failed to answer."
+    },
+    {
+      "name": "getent hosts",
+      "group": "Commands and Files",
+      "answer": "Resolves a name the way applications do, local file included",
+      "note": "Unlike dig, it goes through the system library, which reads /etc/hosts before it asks DNS. If dig works and this fails or differs, the fault is on the host."
+    },
+    {
+      "name": "Planned Address Move",
+      "group": "Caching and TTL Concepts",
+      "answer": "Lower the TTL to 300 or 60 one old TTL ahead, then change",
+      "note": "Caches only learn a short TTL when they next fetch the record, so lower it a full old TTL early. Keep the old address working for a while, and raise the TTL again once the new one is stable."
+    },
+    {
+      "name": "Open Connection",
+      "group": "Caching and TTL Concepts",
+      "answer": "Keeps using the old address until it closes, whatever the TTL says",
+      "note": "A program asks DNS again only when it opens a new connection, and connection pools can stay open for hours. That is one reason to keep the old server running after a move."
+    },
+    {
+      "name": "Delegation",
+      "group": "Server Roles and Zones",
+      "answer": "Hands a subtree of names to a different set of servers",
+      "note": "NS records in the parent zone point at the servers now responsible, and the root delegates org the same way. A server whose name sits inside the subtree it serves also needs a glue record in the parent.",
+      "level": "advanced"
+    },
+    {
+      "name": "SRV",
+      "group": "Record Types",
+      "answer": "Lists priority, weight, port and target for one service",
+      "note": "An A record never carries a port, and this type adds one, so a client can find both the host and the port. Kubernetes publishes one for every named Service port.",
+      "level": "advanced"
+    },
+    {
+      "name": "SOA Serial",
+      "group": "Caching and TTL Concepts",
+      "answer": "The zone's version number, which must rise for servers to pick up an edit",
+      "note": "The SOA, or start of authority, is the one record that describes the whole zone. Secondary servers copy a zone and servers such as CoreDNS reload it only when this number goes up.",
+      "level": "advanced"
+    },
+    {
+      "name": "Search Domain",
+      "group": "Kubernetes DNS Concepts",
+      "answer": "A suffix the resolver tries adding to a short name",
+      "note": "A pod in prod can ask for web because the first search domain completes it into web.prod.svc.cluster.local. A pod in another namespace must ask for web.prod instead.",
+      "level": "advanced"
+    },
+    {
+      "name": "DNSSEC",
+      "group": "Security and Privacy",
+      "answer": "Adds signatures that prove an answer came from the zone owner unchanged",
+      "note": "It does not encrypt, so anyone on the path still sees the names you ask for. It does not prove the data is correct either, since the owner signs a wrong address the same way as a right one.",
+      "level": "advanced"
+    },
+    {
+      "name": "Glue Record",
+      "group": "Server Roles and Zones",
+      "answer": "A copy of a name server's own address kept in the parent",
+      "note": "Without it, finding ns1.lab.example.org would require asking ns1.lab.example.org, a loop no resolver can break. Missing or wrong glue makes the whole child zone unreachable, and lookups fail with SERVFAIL.",
+      "level": "advanced"
+    },
+    {
+      "name": "CAA",
+      "group": "Record Types",
+      "answer": "Names which certificate authorities may issue for a domain",
+      "note": "A public certificate authority must check it before issuing, so a forgotten entry often explains a failed automated certificate request. With none published at all, any certificate authority may issue for the domain.",
+      "level": "advanced"
+    },
+    {
+      "name": "SOA Minimum",
+      "group": "Caching and TTL Concepts",
+      "answer": "The upper limit on how long a cache may keep a denial",
+      "note": "It is the last field of the SOA record and the one that matters most in daily work. Keep it short, such as 300 seconds, where you add new names often, and keep the SOA's own TTL no higher.",
+      "level": "advanced"
+    },
+    {
+      "name": "ndots",
+      "group": "Kubernetes DNS Concepts",
+      "answer": "How many dots a name needs before skipping the search list",
+      "note": "At the Kubernetes default of five, an outside name with two dots goes through every search suffix first, turning one lookup into several queries. Lowering it for one workload, or writing the name with a trailing dot, cuts that back.",
+      "level": "advanced"
+    },
+    {
+      "name": "ClusterFirst Policy",
+      "group": "Kubernetes DNS Concepts",
+      "answer": "The default pod setting that uses the cluster's own DNS",
+      "note": "Under it the kubelet writes a resolv.conf with the cluster DNS Service as nameserver, the namespace's search suffixes and ndots:5. A dnsConfig block on one pod adjusts those settings on top.",
+      "level": "advanced"
+    },
+    {
+      "name": "NodeLocal DNSCache",
+      "group": "Kubernetes DNS Concepts",
+      "answer": "A DNS cache that runs on every node in the cluster",
+      "note": "It answers the extra queries the search list creates on the node itself, instead of sending each one to the shared cluster DNS server. That removes most of the delay and the connection tracking drops behind lookup timeouts.",
+      "level": "advanced"
+    },
+    {
+      "name": "Validating Resolver",
+      "group": "Security and Privacy",
+      "answer": "Checks signatures and refuses an answer that fails the chain",
+      "note": "It follows the chain of keys from the root down, where each parent publishes a DS record, a fingerprint of its child's key. A broken chain after a key change or a provider move makes it return SERVFAIL for every name in the zone.",
+      "level": "advanced"
+    },
+    {
+      "name": "DNS over TLS",
+      "group": "Security and Privacy",
+      "answer": "Carries a plain query encrypted inside a TLS connection",
+      "note": "It runs on port 853 instead of the plain port 53 classic DNS uses, which makes it easy to spot and filter. It hides queries from the network between client and resolver, but never from the resolver itself.",
+      "level": "advanced"
+    },
+    {
+      "name": "DNS over HTTPS",
+      "group": "Security and Privacy",
+      "answer": "Carries a plain query hidden inside an ordinary web request",
+      "note": "It rides on port 443 with ordinary web traffic, so a firewall watching only port 53 cannot see it. An application with its own setting for it can skip the system resolver, breaking private names in that one app.",
+      "level": "advanced"
+    }
+  ]
+}

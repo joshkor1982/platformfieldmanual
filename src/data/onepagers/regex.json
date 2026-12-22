@@ -1,0 +1,159 @@
+{
+  "title": "Regex",
+  "one_line": "A regular expression, or regex, is a short pattern that describes a shape of text, so one rule finds or checks every string of that shape.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Pattern",
+          "Text to search",
+          "Matching parts"
+        ]
+      },
+      "bullets": [
+        "A regex describes the shape of text, not one exact string.",
+        "status=5[0-9][0-9] matches status=500 and status=503, not status=200.",
+        "One pattern replaces many hand written string comparisons."
+      ]
+    },
+    {
+      "title": "Common Uses",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Log searches",
+          "Config edits",
+          "Input checks",
+          "Routing rules"
+        ]
+      },
+      "bullets": [
+        "The grep command prints every line in a file that matches.",
+        "The sed command rewrites matching text, for example in config files.",
+        "Programs use patterns to check input and route web requests."
+      ]
+    },
+    {
+      "title": "The Building Blocks",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Plain letters",
+          "Any character .",
+          "One of a set [ ]",
+          "Start ^ and end $"
+        ]
+      },
+      "bullets": [
+        "Most characters match themselves; a few symbols carry special meaning.",
+        "Brackets match one character from a list, such as [0-9].",
+        "A backslash turns a special symbol back into a plain character."
+      ]
+    },
+    {
+      "title": "Repeating Things",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          ".* grabs it all",
+          "Rest fails",
+          "Gives text back"
+        ]
+      },
+      "bullets": [
+        "A star means zero or more, a plus means one or more.",
+        "Repeats are greedy: they take as much text as they can first.",
+        "They give characters back only when the rest of the pattern fails."
+      ]
+    },
+    {
+      "title": "Capturing Parts",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Group in ( )",
+          "Match found",
+          "Captured text",
+          "Reuse it"
+        ]
+      },
+      "bullets": [
+        "Parentheses group part of a pattern and remember what it matched.",
+        "A replacement can reuse captured text, such as swapping two fields.",
+        "A vertical bar means either side, as in ERROR|WARN."
+      ]
+    },
+    {
+      "title": "Dialects Differ",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "grep and sed",
+          "Python, JavaScript",
+          "Go and Rust"
+        ]
+      },
+      "bullets": [
+        "Each tool accepts its own dialect of patterns, called a flavor.",
+        "A pattern that works in Python can fail to compile in Go.",
+        "Plain grep needs -E before symbols like + and | work."
+      ]
+    },
+    {
+      "title": "Two Kinds of Engine",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Backtracking",
+          "Single pass"
+        ]
+      },
+      "bullets": [
+        "Most engines try one path and back up when it fails.",
+        "With (a+)+$, each added character doubles the work on a miss.",
+        "Go, Rust and ripgrep read the text once, so they never explode."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Pattern hangs",
+          "Matches too much",
+          "Accepts junk"
+        ]
+      },
+      "bullets": [
+        "A service hangs on one input: look for nested repeats like (a+)+.",
+        "A greedy .* between quotes swallows two fields instead of one.",
+        "Validation that skips ^ and $ accepts junk around a good value."
+      ]
+    }
+  ],
+  "core": {
+    "title": "Read Any Pattern",
+    "items": [
+      "A dot matches any one character, usually except a newline.",
+      "[abc] matches one listed character; [^abc] matches any other.",
+      "\\d matches a digit, \\w a word character, \\s whitespace.",
+      "* repeats zero or more times, + one or more, ? zero or one.",
+      "{2,5} repeats the item before it two to five times.",
+      "^ anchors to the start of the text, $ to the end.",
+      "( ) groups and captures; | matches either the left or right side.",
+      "A backslash makes a symbol literal, so \\. matches a real dot."
+    ],
+    "note": "Symbols vary at the edges between tools, so test in the tool you use."
+  },
+  "nuggets": [
+    "Give every character exactly one way to be matched.",
+    "Cap input length before a pattern runs on untrusted text.",
+    "Use [^\"]* instead of .* to stop at the next quote.",
+    "In Python, $ also matches before a final newline.",
+    "Use a full match function, not ^ and $, for validation.",
+    "Parse JSON, HTML and URLs with a parser, not a regex."
+  ],
+  "remember": "A regex describes a shape of text; keep it simple and fast on bad input."
+}

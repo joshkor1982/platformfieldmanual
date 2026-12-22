@@ -1,0 +1,261 @@
+{
+  "title": "Google Cloud",
+  "cards": [
+    {
+      "name": "Project",
+      "group": "Governance Concepts",
+      "answer": "Owns resources, turns on APIs and collects their charges",
+      "note": "A project is the billing boundary, the quota boundary, and the place where you enable each API before anything can call it. A globally unique project ID identifies it in commands, while a project number appears in some error messages instead."
+    },
+    {
+      "name": "Organization",
+      "group": "Governance Concepts",
+      "answer": "The top of the hierarchy, above every folder and project",
+      "note": "An organization sits above every folder and project, tied to one Google Workspace or Cloud Identity domain that defines the user directory. Below it, folders group projects the way an AWS organizational unit groups accounts."
+    },
+    {
+      "name": "Folder",
+      "group": "Governance Concepts",
+      "answer": "Groups projects under an organization and can nest further",
+      "note": "A folder groups projects the way a business unit or team owns its share of the hierarchy, and a folder can nest inside another folder. Attach IAM grants and organization policies here when they must cover everything that team owns."
+    },
+    {
+      "name": "Role",
+      "group": "Governance Concepts",
+      "answer": "A bundle of permissions that you grant to a principal",
+      "note": "Grant the narrowest one that works, and avoid the broad Owner, Editor and Viewer basic roles on new work. Predefined roles cover most needs, and custom roles cover the rest."
+    },
+    {
+      "name": "Service Account",
+      "group": "Governance Concepts",
+      "answer": "An identity for software, such as a VM or a pipeline, not a person",
+      "note": "A VM, a Cloud Run service or a pipeline runs as one and receives its IAM roles. Its name looks like an email address that ends in iam.gserviceaccount.com."
+    },
+    {
+      "name": "Organization Policy",
+      "group": "Governance Concepts",
+      "answer": "Blocks a configuration even when IAM allows it",
+      "note": "An organization policy's constraints, such as allowed regions or no public buckets, sit above IAM as a second layer of control and refuse a configuration even when IAM allows it. It does the same job as an AWS service control policy or an Azure Policy assignment."
+    },
+    {
+      "name": "Region",
+      "group": "Networks and Locations",
+      "answer": "A geographic area, such as europe-west4, that holds several zones",
+      "note": "A subnet is a regional resource, so its commands take the --region flag. Each region holds several zones, named like us-central1-a and us-central1-b."
+    },
+    {
+      "name": "Zone",
+      "group": "Networks and Locations",
+      "answer": "A separate failure area inside a region, where one VM lives",
+      "note": "Zones in one region fail separately, so spread copies of a service across them for availability. A zonal resource, such as a VM or a zonal disk, takes the --zone flag."
+    },
+    {
+      "name": "VPC Network",
+      "group": "Networks and Locations",
+      "answer": "Private space for your resources that spans every region at once",
+      "note": "Unlike AWS or Azure, a VPC network spans every region at once, and you create subnets per region inside it with no peering required between them. VMs in different regions talk over internal addresses directly."
+    },
+    {
+      "name": "Shared VPC",
+      "group": "Networks and Locations",
+      "answer": "One host project owns the subnets, and team projects run inside them",
+      "note": "Each team gets its own projects without building and peering a network of its own. The host project owns the VPC network and its subnets, and service projects run workloads inside them."
+    },
+    {
+      "name": "Compute Engine",
+      "group": "Compute Options",
+      "answer": "Rented virtual machines whose operating system you manage yourself",
+      "note": "Compute Engine is the basic compute unit, sized by a machine type that fixes a CPU and memory amount, with an optional GPU or TPU. Use it when you need control of the operating system or a workload does not fit a managed platform."
+    },
+    {
+      "name": "GKE",
+      "group": "Compute Options",
+      "answer": "Managed Kubernetes, where Google runs the control plane for you",
+      "note": "In Autopilot mode Google also manages the nodes and bills mainly for what your pods request. In Standard mode you manage node pools, groups of nodes with the same machine type, and pay for the nodes."
+    },
+    {
+      "name": "Cloud Run",
+      "group": "Compute Options",
+      "answer": "Runs a container image with no servers or cluster for you to manage",
+      "note": "It scales with traffic, down to zero when idle, and bills for the compute used. Cloud Run services answer HTTP requests, and Cloud Run jobs run a container to completion."
+    },
+    {
+      "name": "Cloud Storage",
+      "group": "Storage Options",
+      "answer": "Holds files as objects inside buckets, reached over HTTP",
+      "note": "Objects live inside buckets addressed as gs colon slash slash the bucket name, and different objects in one bucket can use different storage classes. Use it for files, backups, logs, static sites and datasets served over HTTP."
+    },
+    {
+      "name": "Deleting a VM",
+      "group": "Charges That Surprise You",
+      "answer": "Removes only disks marked auto-delete, so extra attached disks keep billing",
+      "note": "The boot disk is marked for auto-delete by default, but a disk attached separately survives the VM at full price. Filter the disk list for disks with no users to find the orphans."
+    },
+    {
+      "name": "Idle Load Balancer Rule",
+      "group": "Charges That Surprise You",
+      "answer": "Bills by the hour even when no traffic flows through it",
+      "note": "Deleting a service but leaving its forwarding rule and backend service in place keeps the hourly charge running. Check for leftover load balancer parts whenever you retire a service."
+    },
+    {
+      "name": "Data Leaving Google Cloud",
+      "group": "Charges That Surprise You",
+      "answer": "Billed per gigabyte sent to the internet, while incoming data is free",
+      "note": "This outbound traffic is called egress. Standard Tier hands traffic to the public internet sooner and costs less than the default Premium Tier, which suits batch traffic."
+    },
+    {
+      "name": "Traffic Between Zones",
+      "group": "Charges That Surprise You",
+      "answer": "Billed per GB, so a service spread for availability pays on every call",
+      "note": "Internal traffic within one zone is free, traffic between zones in one region is billed per GB, and traffic between regions costs more. Spreading a chatty service across zones buys availability at that price."
+    },
+    {
+      "name": "Persistent Disk",
+      "group": "Storage Options",
+      "answer": "A virtual disk that holds a VM's data, like a hard drive",
+      "note": "Persistent Disk is block storage for Compute Engine VMs and the long-standing choice for older machine series. Hyperdisk is the newer option for recent series, with performance provisioned separately from capacity."
+    },
+    {
+      "name": "Filestore",
+      "group": "Storage Options",
+      "answer": "A shared file system that many machines mount at the same time",
+      "note": "Several VMs and GKE pods can mount the same share at once over NFS, the Network File System protocol. Use it whenever machines must share the same files instead of each keeping its own copy."
+    },
+    {
+      "name": "Archive Storage Class",
+      "group": "Storage Options",
+      "answer": "Lowest storage price, for bucket data you almost never read",
+      "note": "Archive storage carries the lowest storage price of the four classes, along with a retrieval fee and a minimum storage duration, yet reads still return in milliseconds. Use it for compliance archives and long-term backups you almost never open."
+    },
+    {
+      "name": "Managed Instance Group",
+      "group": "Compute Options",
+      "answer": "Adds and removes identical VMs to match load or a schedule",
+      "note": "A managed instance group builds every instance from a saved instance template, so new instances come up configured the same way every time. It also recreates an instance that fails its health check, a periodic request that tests whether the application answers."
+    },
+    {
+      "name": "Cloud NAT",
+      "group": "Networks and Locations",
+      "answer": "Lets VMs with no external IP reach the internet, outbound only",
+      "note": "Cloud NAT is configured on a Cloud Router in one region and serves only the subnets there, letting resources with no external address reach the internet for updates and API calls. Nothing outside can open a connection back in through it."
+    },
+    {
+      "name": "Snapshot Schedule Without Retention",
+      "group": "Charges That Surprise You",
+      "answer": "Keeps every copy it takes, so the storage bill never stops growing",
+      "note": "Snapshots are incremental after the first and billed for the data they store. A retention policy on the schedule deletes old snapshots, which is what puts a ceiling on that bill."
+    },
+    {
+      "name": "Cloud SQL",
+      "group": "Choosing a Database",
+      "answer": "A relational app that wants Google to run patching, backups and failover",
+      "note": "Google handles patching, backups, and high-availability failover for whichever engine you pick, PostgreSQL, MySQL, or SQL Server. Move to AlloyDB instead when its PostgreSQL option's performance becomes the limit you are hitting.",
+      "level": "advanced"
+    },
+    {
+      "name": "Spot VM",
+      "group": "Compute Options",
+      "answer": "Spare capacity at a discount that Google can reclaim anytime",
+      "note": "Google can reclaim this spare Compute Engine capacity at any time, with a best-effort shutdown window of up to thirty seconds and no guarantee of receiving all of it. Keep stateful services off it unless you have an explicit recovery design.",
+      "level": "advanced"
+    },
+    {
+      "name": "Firestore",
+      "group": "Choosing a Database",
+      "answer": "Mobile and web backends that need documents pushed live to clients",
+      "note": "Firestore's real-time listeners push changes straight to connected clients instead of waiting to be polled, and it stores JSON-like documents rather than SQL tables. Use it for mobile and web backends that need data synced live.",
+      "level": "advanced"
+    },
+    {
+      "name": "Allow Policy",
+      "group": "Governance Concepts",
+      "answer": "Gives a role to a principal but never blocks one",
+      "note": "IAM stores every role grant in an allow policy, and a grant made higher in the hierarchy, such as on a folder, inherits down to every project inside it. An allow policy only ever grants access, never takes it away.",
+      "level": "advanced"
+    },
+    {
+      "name": "Private Google Access",
+      "group": "Networks and Locations",
+      "answer": "Lets a private VM reach Google APIs without Cloud NAT",
+      "note": "Private Google Access is a per-subnet setting that reaches Cloud Storage, Artifact Registry and other Google services directly, without a Cloud NAT gateway in the path. Turn it on when your workloads need only Google APIs, not the wider internet.",
+      "level": "advanced"
+    },
+    {
+      "name": "Sole-Tenant Node",
+      "group": "Compute Options",
+      "answer": "A physical host dedicated to one project's virtual machines",
+      "note": "Software licensed by physical core, or a compliance rule that forbids sharing hardware, is the usual reason to reserve a sole-tenant node for a project's VMs alone. Nobody else's workload ever lands on the same physical host.",
+      "level": "advanced"
+    },
+    {
+      "name": "Cloud Interconnect",
+      "group": "Networks and Locations",
+      "answer": "A private dedicated link from a data center into Google",
+      "note": "Dedicated Interconnect runs the link directly, and Partner Interconnect runs it through a provider instead, both reaching Google's network straight from your own facility. Reach for it when a VPN tunnel is not fast or stable enough.",
+      "level": "advanced"
+    },
+    {
+      "name": "VPC Network Peering",
+      "group": "Networks and Locations",
+      "answer": "Connects two networks directly but the link is not transitive",
+      "note": "If network A peers with B and B peers with C, A still cannot reach C, because the relationship never carries through a middle network. That limit pushes larger organizations toward Shared VPC or a connectivity hub instead.",
+      "level": "advanced"
+    },
+    {
+      "name": "AlloyDB",
+      "group": "Choosing a Database",
+      "answer": "Staying on PostgreSQL when the managed option's throughput becomes the limit",
+      "note": "AlloyDB keeps its own storage layer underneath a PostgreSQL-compatible surface, playing roughly the role Amazon Aurora plays next to RDS. Choose it over Cloud SQL once you want to stay on PostgreSQL but need more throughput.",
+      "level": "advanced"
+    },
+    {
+      "name": "Bigtable",
+      "group": "Choosing a Database",
+      "answer": "Terabytes of time series written fast and looked up by one row key",
+      "note": "Rows are keyed by one row key with columns that can differ from row to row, built for terabytes of time series, telemetry, or analytics feeds. Reach for it once Firestore's query model no longer fits your data.",
+      "level": "advanced"
+    },
+    {
+      "name": "Spanner",
+      "group": "Choosing a Database",
+      "answer": "Outgrowing one instance while keeping SQL and transactions across regions",
+      "note": "Spanner can span multiple regions while keeping SQL and full transactions, something a single-instance relational database cannot do. Reach for it once you have outgrown one instance, not by default, since it costs more and has its own data model constraints.",
+      "level": "advanced"
+    },
+    {
+      "name": "Private Service Connect",
+      "group": "Networks and Locations",
+      "answer": "Private access to one specific service through an endpoint",
+      "note": "Traffic reaches a vendor's, your own, or Google's service through an endpoint address inside your own VPC, never crossing the public internet, with no IP ranges to coordinate between the two sides. Use it to reach one service, not to join whole networks together.",
+      "level": "advanced"
+    },
+    {
+      "name": "NAT Gateway in Every Region",
+      "group": "Charges That Surprise You",
+      "answer": "Multiplies hourly and per address charges across regions that barely use it",
+      "note": "A Cloud NAT gateway bills hourly by the number of VMs using it, plus a processing charge per GiB and an hourly charge per external address. Put gateways only in regions whose private VMs need the internet.",
+      "level": "advanced"
+    },
+    {
+      "name": "Service Account Key",
+      "group": "Governance Concepts",
+      "answer": "A downloaded file that acts as the account until someone deletes it",
+      "note": "Anyone who copies the key file gets the service account's roles, and nothing expires it. Use Workload Identity Federation or an attached service account instead whenever another method exists.",
+      "level": "advanced"
+    },
+    {
+      "name": "IAM Deny Policy",
+      "group": "Governance Concepts",
+      "answer": "Blocks a permission no matter what else is granted",
+      "note": "Google offers an IAM deny policy as a separate control from an allow policy, because a role grant alone cannot stop a permission someone else granted. A deny policy blocks the permission no matter which allow policy would otherwise let it through.",
+      "level": "advanced"
+    },
+    {
+      "name": "GitHub Provider Without a Condition",
+      "group": "Governance Concepts",
+      "answer": "Trusts tokens from every organization that shares GitHub's token issuer",
+      "note": "Many unrelated organizations share one GitHub issuer, so the provider needs an attribute condition that limits it to yours. Prefer numeric ID claims over names, because someone else can register a deleted name again.",
+      "level": "advanced"
+    }
+  ]
+}

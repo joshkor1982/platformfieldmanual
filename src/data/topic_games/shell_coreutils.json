@@ -1,0 +1,338 @@
+{
+  "order": [
+    {
+      "title": "Write and Run Your First Script",
+      "steps": [
+        "Write the commands into deploy.sh, with #!/usr/bin/env bash on line 1",
+        "Run chmod +x deploy.sh to make it a program",
+        "Run it with ./deploy.sh",
+        "Run echo $? straight away to read its exit status"
+      ],
+      "why": "The file must exist before you can change its permissions, and it must have the execute bit before ./deploy.sh can start it. echo $? reads the status of the command just before it, so it comes immediately after the run."
+    },
+    {
+      "title": "Find Why a Build Script Failed",
+      "steps": [
+        "Run ./build.sh > build.log 2>&1 to keep everything it prints",
+        "Run echo $? and see a status other than 0",
+        "Run grep -n ERROR build.log to find the error lines and their numbers",
+        "Fix the cause of the first error in the list",
+        "Run the same ./build.sh > build.log 2>&1 again"
+      ],
+      "why": "The log only exists after the run, and you must read the status before any other command replaces it. The first error often causes the ones after it, so you fix that one and rerun to see what is left."
+    },
+    {
+      "title": "Rank the Most Common Value in a Log",
+      "steps": [
+        "cut pulls out the field you want from each line",
+        "sort groups identical values together",
+        "uniq -c collapses each run of identical lines into one, with a count",
+        "sort -rn orders the counts with the largest first"
+      ],
+      "why": "uniq only collapses duplicates that are already next to each other, so you sort the values before uniq -c can count them, and the counts themselves are not in rank order until a second sort orders them."
+    },
+    {
+      "title": "Find What Is Filling a Disk",
+      "steps": [
+        "Run df -h to find which filesystem is full",
+        "Run du -xh -d 1 on that mount point to find the biggest directory",
+        "Repeat du one level down in the biggest directory until you reach the files",
+        "List the files over 1 GiB there with find -xdev -size +1G",
+        "If df still reports far more used than du finds, run lsof +L1 for deleted files held open"
+      ],
+      "why": "Each command narrows the search the previous one opened: filesystem, then directory, then files. lsof comes last because it explains only the space du cannot see, and you learn that gap only after du has added everything up.",
+      "level": "advanced"
+    },
+    {
+      "title": "Install a Downloaded Release Archive Safely",
+      "steps": [
+        "Download the release archive and its SHA256SUMS list",
+        "Check the archive with sha256sum -c --ignore-missing SHA256SUMS",
+        "List the archive with tar -tzf to see its top-level directory",
+        "Extract it with --strip-components=1 -C /opt/tool"
+      ],
+      "why": "You can only check bytes you already have, and you open an archive only after its bytes match the published list. Listing comes before extracting because it shows the wrapper directory that --strip-components removes, and where every file lands.",
+      "level": "advanced"
+    },
+    {
+      "title": "Investigate a Script That Deleted the Wrong Path",
+      "steps": [
+        "Stop any automation that runs the script",
+        "Read the script and its existing logs, without rerunning it",
+        "Copy the script to a scratch directory and make the destructive command only print its arguments",
+        "Confirm from that output whether a variable was empty",
+        "Add set -u and a :? check to the destructive command",
+        "Rerun with bash -x only once you know what the script changes"
+      ],
+      "why": "Automation would repeat the damage while you look, and rerunning the real script does the same, so reading comes before any run. The printing copy proves the cause safely, the guard goes in before any real run, and tracing comes last because it executes every command and can print secrets.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Script Says Permission Denied",
+      "stages": [
+        {
+          "evidence": "$ ./deploy.sh\nbash: ./deploy.sh: Permission denied\n$ echo $?\n126",
+          "ask": "Choose what to check first.",
+          "options": [
+            ["Run ls -l deploy.sh and look for an x", true, "Exit status 126 means the file was found but could not run. The permission bits show whether the execute bit is set, which is the most likely cause."],
+            ["Run the script again with sudo in front", false, "sudo changes who runs the file, not whether it may run as a program. It fails the same way, and you would be handing an unread script root rights."],
+            ["Run df -h to check whether the disk is full", false, "A full disk stops writes, not running a script. Permission denied with status 126 points at the file's permissions."],
+            ["Run command -v bash to check bash is there", false, "The error came from bash itself, so bash is installed. Status 127, not 126, would mean a command was not found."]
+          ]
+        },
+        {
+          "evidence": "ls -l deploy.sh prints:\n-rw-r--r-- 1 ops ops 812 Dec 1 09:00 deploy.sh",
+          "ask": "Choose the fix.",
+          "options": [
+            ["Run chmod +x deploy.sh, then run it again", true, "There is no x in the permission bits, so the file may not run as a program. chmod +x adds the execute bit, and ./deploy.sh then starts."],
+            ["Run chmod 777 deploy.sh, then run it again", false, "It would run, but every user on the machine could now change the script too. Add only the execute bit you need."],
+            ["Rename the file to deploy.bash and run it", false, "The name does not decide whether a file may run; the permission bits do, and renaming leaves them as they are."],
+            ["Copy the script into /usr/local/bin first", false, "The copy carries the same missing execute bit, so it fails the same way from its new place."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Errors Never Reach the Log File",
+      "stages": [
+        {
+          "evidence": "$ ./build.sh > build.log\nerror: config.yaml not found\nThe error shows on the screen, and build.log holds only the normal output.",
+          "ask": "Choose the likely cause.",
+          "options": [
+            ["The errors travel on standard error, not on output", true, "A program writes errors to a separate stream, standard error. The > redirect moves only standard output, so errors still reach the screen."],
+            ["The script wrote errors before the file opened", false, "The shell opens build.log before the script starts, so nothing the script prints can come before the file exists."],
+            ["build.log is too small to hold the error lines", false, "A file grows as data arrives. Nothing here limits its size so that some lines fit and others do not."],
+            ["The screen keeps a copy and the file loses it", false, "> sends standard output to the file instead of the screen, never to both. What still reaches the screen is a different stream."]
+          ]
+        },
+        {
+          "evidence": "You want the output and the errors together in build.log, replacing the old log.",
+          "ask": "Choose the command.",
+          "options": [
+            ["./build.sh > build.log 2>&1", true, "> sends output to build.log, and 2>&1 then sends errors to the same place. Order matters, because the shell applies redirects from left to right."],
+            ["./build.sh 2>&1 > build.log", false, "2>&1 copies wherever output points at that moment, which is still the screen. The file redirect comes after, so errors stay on the screen."],
+            ["./build.sh >> build.log", false, "That appends instead of replacing, and it still moves only standard output. The errors stay on the screen."],
+            ["./build.sh | tee build.log", false, "A pipe carries only standard output, so tee writes the same file as before and the errors bypass it."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Pipeline Reports Success When an Early Stage Failed",
+      "stages": [
+        {
+          "evidence": "A nightly script starts with set -eu and runs:\ncurl -fsS https://example.com/export | gzip > export.gz\necho \"export ok\"\nThe export server returned 503 last night. The log says export ok, and export.gz holds only a gzip header.",
+          "ask": "Choose the first change.",
+          "options": [
+            ["Add set -o pipefail so curl's failure fails the pipeline", true, "A pipeline's status is its last command's, and gzip succeeded at compressing empty input. With pipefail the status reflects curl's failure, and set -e then stops the script."],
+            ["Move set -e to the line just before the pipeline", false, "set -e already applies. It acts on the pipeline's status, and that status was gzip's 0, so it saw nothing to stop on."],
+            ["Check $? right after the pipeline and exit when it is non-zero", false, "$? after a pipeline is the last stage's status, which is the 0 that hid the failure in the first place."],
+            ["Drop -f from curl so its errors print in the log instead", false, "-f is what makes curl exit non-zero on a 503. Without it curl reports success and saves the error page as the export."]
+          ]
+        },
+        {
+          "evidence": "With pipefail in place, a second step that counts errors, grep ERROR app.log | wc -l, now fails the job on every clean day, when there are zero errors.",
+          "ask": "Choose the fix.",
+          "options": [
+            ["Treat grep's status 1 as success, and fail on any other", true, "grep exits 1 when it finds nothing, which is fine here, and 2 for a real error such as a missing file. Passing only 1 through keeps that real error visible."],
+            ["Append || true to the grep so the step can never fail", false, "That hides the harmless zero-match case and also a missing or unreadable log, so a broken job reports zero errors."],
+            ["Turn pipefail back off for the whole script", false, "That brings back the first problem: an early failure looks like success again."],
+            ["Switch to grep -c, which prints 0 on a clean day", false, "grep -c still exits 1 on zero matches, so the job still fails on a clean day."]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "The Disk Is Full but du Does Not Add Up",
+      "stages": [
+        {
+          "evidence": "Writes on a server fail with No space left on device. df -h shows the 80 GB root filesystem 100% used, but sudo du -xsh / adds up to 45 GB. Yesterday someone deleted a 30 GB application log by hand.",
+          "ask": "Choose the next command.",
+          "options": [
+            ["sudo lsof +L1, to list deleted files still held open", true, "Deleting a file removes only its name. A process that still has it open keeps the blocks allocated, and du cannot count a file that has no name left, which is the gap you see."],
+            ["sudo du -ah / | sort -h | tail, to find the largest file", false, "du walks directory entries, and the deleted log has none, so this adds up the same 45 GB and never shows the missing space."],
+            ["sudo find / -xdev -size +1G, to list every large file", false, "find also sees only names in directories. A file deleted while open is invisible to it, so the list comes back without the culprit."],
+            ["df -i /, to check whether the filesystem ran out of inodes", false, "Inode exhaustion stops new files while blocks stay free. Here df shows the blocks themselves used, so inodes do not explain the 35 GB gap."]
+          ]
+        },
+        {
+          "evidence": "sudo lsof +L1 shows the application process still holding /var/log/app.log (deleted), with about 30 GB in the SIZE/OFF column.",
+          "ask": "Choose the fix.",
+          "options": [
+            ["Have the service reopen its logs, or restart it", true, "The kernel frees the blocks when the last open handle closes. A reopen signal or a restart closes it, and df drops by 30 GB at once."],
+            ["Run rm -f /var/log/app.log again to force the space free", false, "The name is already gone, so rm finds nothing to remove. The open handle, not the name, keeps the blocks allocated."],
+            ["Run fsck on the mounted root filesystem to reclaim the blocks", false, "Nothing is corrupt; the blocks are in use by a live process. Running fsck on a mounted filesystem can damage it."],
+            ["Grow the volume by 30 GB so writes succeed again for now", false, "Writes resume, but 30 GB stays held by a deleted file, and the next by-hand delete of a busy log repeats the outage."]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A File Name With a Space Becomes Two Names",
+      "context": "The script should count the lines of one report. wc prints monthly: No such file or directory, then report.txt: No such file or directory.",
+      "lines": [
+        "#!/usr/bin/env bash",
+        "set -euo pipefail",
+        "",
+        "file=\"monthly report.txt\"",
+        "wc -l $file",
+        "echo \"Counted $file\""
+      ],
+      "bad": 4,
+      "why": "Without quotes, the shell splits the variable's value at the space, so wc receives two names that do not exist. Double quotes keep the value together as one argument.",
+      "fix": "wc -l \"$file\""
+    },
+    {
+      "title": "The Deploy Log Loses Its First Line",
+      "context": "After a run, deploy.log should hold a started line and a finished line. It holds only the finished line.",
+      "lines": [
+        "#!/usr/bin/env bash",
+        "set -euo pipefail",
+        "",
+        "log=deploy.log",
+        "echo \"deploy started at $(date)\" > \"$log\"",
+        "./deploy.sh",
+        "echo \"deploy finished at $(date)\" > \"$log\""
+      ],
+      "bad": 6,
+      "why": "A single > empties the file before it writes, so the finished line replaces the started line. A double >> adds to the end and keeps what the file already holds.",
+      "fix": "echo \"deploy finished at $(date)\" >> \"$log\""
+    },
+    {
+      "title": "The Same Address Counts as Several Separate Groups",
+      "context": "This script's ranking of the most common client address never matches a count taken by hand, even on a small log.",
+      "lines": [
+        "#!/usr/bin/env bash",
+        "set -euo pipefail",
+        "",
+        "# Rank the most common client address in the log.",
+        "file=access.log",
+        "cut -d' ' -f1 \"$file\" | uniq -c | sort -rn | head"
+      ],
+      "bad": 5,
+      "why": "uniq only collapses duplicates on lines that are already adjacent. Without sorting first, the same address scattered through the file counts as several separate groups instead of one.",
+      "fix": "cut -d' ' -f1 \"$file\" | sort | uniq -c | sort -rn | head"
+    },
+    {
+      "title": "Writing a Root-Owned File Fails With Permission Denied",
+      "context": "This script fails with Permission denied while writing a setting into a root-owned configuration file, even though it runs under sudo.",
+      "lines": [
+        "#!/usr/bin/env bash",
+        "set -euo pipefail",
+        "",
+        "value='net.ipv4.ip_forward = 1'",
+        "sudo echo \"$value\" > /etc/sysctl.d/90-forward.conf",
+        "echo \"Wrote the setting\""
+      ],
+      "bad": 4,
+      "why": "The shell, not sudo, opens the file named in a redirection, so it tries to open a root-owned path with your own permissions and fails. Piping to sudo tee lets a process running as root open the file instead.",
+      "fix": "echo \"$value\" | sudo tee /etc/sysctl.d/90-forward.conf > /dev/null"
+    },
+    {
+      "title": "A Cleanup Script Deleted Far More Than Intended",
+      "context": "A CI job runs ./clean.sh \"$BUILD_DIR\", and BUILD_DIR was empty on one runner. The script ran without an error and deleted everything it could reach from the root directory.",
+      "lines": [
+        "#!/usr/bin/env bash",
+        "set -euo pipefail",
+        "",
+        "dir=$1",
+        "echo \"Cleaning $dir\"",
+        "rm -rf $dir/*",
+        "echo \"Done\""
+      ],
+      "bad": 5,
+      "why": "set -u catches only an unset variable, and an empty argument is still set, so $dir/* became /* and rm -rf walked the whole tree. ${dir:?} stops the script when dir is empty, and the quotes keep a path with spaces as one argument.",
+      "fix": "rm -rf \"${dir:?dir must be set}\"/*"
+    },
+    {
+      "title": "A Cleanup Job Deleted the Whole Build Directory",
+      "context": "A job meant to remove only old .tmp files under /tmp/build instead removed everything in it.",
+      "lines": [
+        "#!/usr/bin/env bash",
+        "set -euo pipefail",
+        "",
+        "# Remove old temporary files under /tmp/build.",
+        "find /tmp/build -delete -name '*.tmp'",
+        "echo \"Cleanup finished\""
+      ],
+      "bad": 4,
+      "why": "find evaluates its expression left to right. With -delete first, it deletes everything under the starting point before the -name test ever runs, instead of deleting only the files that match.",
+      "fix": "find /tmp/build -name '*.tmp' -delete",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Count the lines in app.log.",
+      "tiles": ["wc", "-l", "app.log"],
+      "extras": ["-c", "-w", "tail"],
+      "why": "wc counts, and -l asks for lines. -c would count bytes and -w words."
+    },
+    {
+      "prompt": "Keep printing new lines of app.log as they arrive, even after log rotation replaces the file.",
+      "tiles": ["tail", "-F", "app.log"],
+      "extras": ["-f", "-n 50", "head"],
+      "why": "-F follows the file by its name and reopens it after rotation. Lowercase -f keeps watching the old renamed file, so it goes quiet after the first rotation."
+    },
+    {
+      "prompt": "List the names of the files under the current folder whose text contains timeout.",
+      "tiles": ["grep", "-rl", "timeout", "."],
+      "extras": ["-v", "-c", "-n"],
+      "why": "-r searches every file under the folder, and -l prints each matching file's name once instead of every matching line."
+    },
+    {
+      "prompt": "Run ./build.sh and save its output and its errors in build.log, replacing the old log.",
+      "tiles": ["./build.sh", ">", "build.log", "2>&1"],
+      "extras": [">>", "2>", "|"],
+      "why": "> replaces build.log with the output, and 2>&1 after it sends the errors to the same file. Redirects apply from left to right, so 2>&1 goes last."
+    },
+    {
+      "prompt": "Find regular files under the current directory last modified more than seven days ago.",
+      "base": ["find", "."],
+      "flags": ["-type f", "-mtime +7"],
+      "extras": ["-mtime -7", "-size +100M", "-newer"],
+      "why": "find drops the fractional part of a file's age before comparing, so +7 matches files at least eight full days old."
+    },
+    {
+      "prompt": "Extract app-backup.tar.gz into /srv/restore.",
+      "base": ["tar"],
+      "flags": ["-xzf app-backup.tar.gz", "-C /srv/restore"],
+      "extras": ["-tzf", "--strip-components=1", "-O"],
+      "why": "-C chooses the directory files extract into, which must already exist."
+    },
+    {
+      "prompt": "Show how much each directory one level below /var holds, in human-readable sizes, without counting other disks mounted under it.",
+      "tiles": ["du", "-x", "-h", "-d 1", "/var"],
+      "extras": ["-s", "-a", "--apparent-size"],
+      "why": "-x keeps du on the filesystem that holds /var, so another disk mounted below it does not inflate the numbers. -d 1 stops one level down, so you repeat the command in the biggest directory.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Compress every .log file under the current directory, passing as many files to each gzip run as fit.",
+      "tiles": ["find", ".", "-name '*.log'", "-exec", "gzip", "{}", "+"],
+      "extras": ["\\;", "-delete", "-print0"],
+      "why": "Ending -exec with + batches matches into as few gzip runs as the argument limit allows. Ending it with \\; starts one gzip per file, which takes minutes on a large tree.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Check only the files you downloaded against a SHA256SUMS list that names many more.",
+      "tiles": ["sha256sum", "-c", "--ignore-missing", "SHA256SUMS"],
+      "extras": ["shasum -a 256", "-c -", "--quiet"],
+      "why": "--ignore-missing skips checking any file named in the list that is not present, instead of failing on it.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Start ./long-task.sh so it keeps running after your SSH session closes, with its output and its errors both in task.log.",
+      "tiles": ["nohup", "./long-task.sh", ">", "task.log", "2>&1", "&"],
+      "extras": ["2>", "&&", "disown"],
+      "why": "nohup makes the job ignore the hangup the shell passes on when the terminal closes. Redirections apply left to right, so 2>&1 must come after > task.log to send errors to the same file.",
+      "level": "advanced"
+    }
+  ]
+}

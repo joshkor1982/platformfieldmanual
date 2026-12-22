@@ -1,0 +1,203 @@
+{
+  "title": "Google Cloud CLI",
+  "cards": [
+    {
+      "name": "Property",
+      "group": "Core Terms",
+      "answer": "One named setting such as core project or compute region",
+      "note": "The core prefix on a name like core/project is optional. A property's value comes from the first source that sets it, in order: a flag, an environment variable, the active configuration, then an installation-wide default."
+    },
+    {
+      "name": "Configuration",
+      "group": "Core Terms",
+      "answer": "A named set of properties like a saved profile",
+      "note": "Create one per project or environment, and only one is active at a time, each naming its own account and properties such as the default region. Activating one changes every terminal, so many people instead choose it per shell."
+    },
+    {
+      "name": "Command Structure",
+      "group": "Core Terms",
+      "answer": "Product group, then resource, then verb, as in compute instances list",
+      "note": "The same verbs repeat everywhere: list, describe, create, update and delete. Once you know the shape, adding --help to any command prints its full manual page."
+    },
+    {
+      "name": "Setting Precedence",
+      "group": "Core Terms",
+      "answer": "A flag, then an environment variable, then the configuration, then the install default",
+      "note": "The first source with a value wins, so a CLOUDSDK_CORE_PROJECT left exported in a shell beats the project in your configuration. A --project flag on the command beats both."
+    },
+    {
+      "name": "Release Level",
+      "group": "Core Terms",
+      "answer": "Marks a command as generally available beta alpha or preview",
+      "note": "General availability commands change only with notice in the release notes, while beta, alpha and preview commands can change at any time with none. Keep an automated script on general availability commands wherever one covers the job."
+    },
+    {
+      "name": "Principal",
+      "group": "Core Terms",
+      "answer": "The identity a command runs as during one call",
+      "note": "gcloud picks exactly one per command: a raw token, a token file, a credential file, or your signed-in account, taking the first of those it finds. On a Compute Engine VM with none set, it falls back to the attached service account."
+    },
+    {
+      "name": "Service Account",
+      "group": "Credentials and Identity",
+      "answer": "An identity for software, such as a deploy job, not for a person",
+      "note": "Give each piece of software its own, with only the roles it needs. You can act as one through impersonation instead of downloading a key file for it."
+    },
+    {
+      "name": "Impersonation",
+      "group": "Credentials and Identity",
+      "answer": "Trades a signed in identity for a short lived token",
+      "note": "You stay signed in as yourself, and gcloud asks the IAM Service Account Credentials API for a short-lived token for the target account instead of a downloadable key. Impersonation needs the Token Creator role on that specific account."
+    },
+    {
+      "name": "Application Default Credentials",
+      "group": "Credentials and Identity",
+      "answer": "The separate credential search client libraries and Terraform use",
+      "note": "Client libraries, Terraform and most SDKs read Application Default Credentials instead of the gcloud sign-in, so gcloud auth login alone leaves them unauthenticated. Write it with gcloud auth application-default login, or both credentials together with the update-adc flag."
+    },
+    {
+      "name": "Service Account Key",
+      "group": "Credentials and Identity",
+      "answer": "A downloadable private key that works until someone deletes it",
+      "note": "A service account key stays valid until someone deletes it, unlike a short-lived impersonated token, which is why Google recommends impersonation or federation over handing one out. Delete a leaked key in IAM; revoking a signed-in account never touches it."
+    },
+    {
+      "name": "Stray Access Token Variable",
+      "group": "Credentials and Identity",
+      "answer": "Runs every command as an account gcloud auth list never shows",
+      "note": "CLOUDSDK_AUTH_ACCESS_TOKEN comes first in the credential order, ahead of the account you signed in with. Never put it in a shell profile, and look for it when commands run as someone unexpected."
+    },
+    {
+      "name": "--format",
+      "group": "Output Shaping",
+      "answer": "Chooses the printer and fields used for command output",
+      "note": "The default table output can change columns between releases, so a script needs a fixed choice such as json, yaml, or a value projection instead. Piping json to jq covers anything a built-in format cannot express directly."
+    },
+    {
+      "name": "--filter",
+      "group": "Output Shaping",
+      "answer": "A boolean expression over fields that selects which records print",
+      "note": "--filter joins comparisons such as equals, contains, or a regular expression with uppercase AND, OR, and NOT over the same field names a format can print. Where a command has its own server-side query instead, that query is usually faster."
+    },
+    {
+      "name": "Value Format",
+      "group": "Output Shaping",
+      "answer": "Prints bare fields with no heading, one record per line, for shell loops",
+      "note": "Write it as --format=\"value(name)\" to print one bare name per line, ready for a loop or a shell variable. Other formats, such as json and table, add brackets or headings a loop would trip over."
+    },
+    {
+      "name": "Projection",
+      "group": "Output Shaping",
+      "answer": "The specific fields named inside a format's parentheses",
+      "note": "A projection is the part inside a format's parentheses naming exactly which fields to print, each of which can carry a transform such as basename or len. Print one record in full first to discover the field names available."
+    },
+    {
+      "name": "Exit Status",
+      "group": "Scripting Safety",
+      "answer": "Zero for success and nonzero for a failed command",
+      "note": "Zero means success and anything else means an error with possibly incomplete output, so a script must test only zero against non-zero and never parse the wording of a message. An unknown flag and a failed call return different nonzero codes."
+    },
+    {
+      "name": "--quiet",
+      "group": "Scripting Safety",
+      "answer": "Takes the default answer for every prompt automatically",
+      "note": "--quiet takes the default answer for every prompt, such as a delete confirmation, and fails where no default exists. The default answer to enabling a disabled API is no, so a quiet script fails instead of enabling something unexpected."
+    },
+    {
+      "name": "--project in Scripts",
+      "group": "Scripting Safety",
+      "answer": "Names the target on every call instead of trusting the active configuration",
+      "note": "Someone may have activated another configuration or left a variable exported in the shell. A flag beats both, so the script always acts on the project it names."
+    },
+    {
+      "name": "Secret on the Command Line",
+      "group": "Scripting Safety",
+      "answer": "Lands in shell history, process listings and the gcloud log file",
+      "note": "Read the value with read -rs so it never echoes, then pipe it in with --data-file=- so it never appears as an argument. The private format attribute keeps a printed secret out of the log file."
+    },
+    {
+      "name": "Pinned CLI Version",
+      "group": "Core Terms",
+      "answer": "Every server and CI image runs one exact release, upgraded on purpose",
+      "note": "Google ships a new release most weeks, and the release notes mark breaking changes. gcloud components update with an exact version moves an install forward or back, and the CI setup action defaults to latest, which is unpinned.",
+      "level": "advanced"
+    },
+    {
+      "name": "Quota Project",
+      "group": "Credentials and Identity",
+      "answer": "The project billed for calls to a client based API",
+      "note": "Most APIs bill the project that owns the resource, but a few client-based APIs bill the caller's project instead, and a user account has none set by default. Set it separately for gcloud and for the ADC file, since each keeps its own.",
+      "level": "advanced"
+    },
+    {
+      "name": "Workload Identity Federation",
+      "group": "Credentials and Identity",
+      "answer": "Trades a CI platform token for a short lived Google token",
+      "note": "A pool and provider trust the platform's own token issuer, so a CI job authenticates with no secret stored anywhere in the pipeline. The job then acts as the federated principal directly, or impersonates a service account from there.",
+      "level": "advanced"
+    },
+    {
+      "name": "Operation",
+      "group": "Scripting Safety",
+      "answer": "A long running task on the server that gcloud can wait for",
+      "note": "Creating a cluster or enabling an API starts an operation on the server, and gcloud waits for it to finish unless you pass the async flag. Some services, such as Compute Engine, have no wait command, so poll describe instead.",
+      "level": "advanced"
+    },
+    {
+      "name": "--flatten",
+      "group": "Output Shaping",
+      "answer": "Turns a nested list inside a record into separate records",
+      "note": "An IAM policy holds bindings, and each binding holds a list of members, so a filter cannot match one member until the list is broken apart. With the flag, each member becomes its own record that a filter and format can address.",
+      "level": "advanced"
+    },
+    {
+      "name": "Local Filter on a Large List",
+      "group": "Output Shaping",
+      "answer": "Downloads every record first, so a server-side query finishes far sooner",
+      "note": "Depending on the API, gcloud sends a filter to the server or applies it after downloading everything. Commands such as logging read and asset search-all-resources take their own server-side query, which uses the service's syntax rather than the filter language.",
+      "level": "advanced"
+    },
+    {
+      "name": "--flags-file",
+      "group": "Scripting Safety",
+      "answer": "Reads flags for a command from a YAML file instead",
+      "note": "List and dictionary flags use commas and equals signs as separators, so values containing them get hard to quote, and putting them in a YAML file that --flags-file points at avoids the problem. Flags typed after it on the command line still override the file.",
+      "level": "advanced"
+    },
+    {
+      "name": "Parallel gcloud Commands",
+      "group": "Scripting Safety",
+      "answer": "Not supported by Google, so a loop runs one command at a time",
+      "note": "Google's scripting guide states that running gcloud commands in parallel is not supported, so batch loops stay sequential. Storage copy and rsync already parallelize inside a single command, so they need no outer parallel loop.",
+      "level": "advanced"
+    },
+    {
+      "name": "IAP TCP Forwarding",
+      "group": "Networking and Access",
+      "answer": "Reaches a VM with no public address through Google's range",
+      "note": "IAP TCP forwarding connects to a VM with no public address from Google's own range, so a firewall rule can allow only that range on port 22 and block the open internet. IAP closes sessions that sit idle for an hour.",
+      "level": "advanced"
+    },
+    {
+      "name": "Cloud NAT",
+      "group": "Networking and Access",
+      "answer": "Gives an address with no public IP a route outward",
+      "note": "A VM created with no external address has no route out to the internet at all unless its subnet's region has Cloud NAT, which package installs need to reach anywhere. Add a proxy instead if Cloud NAT is not available in the region.",
+      "level": "advanced"
+    },
+    {
+      "name": "Custom CA File",
+      "group": "Networking and Access",
+      "answer": "Trusts the certificate a TLS inspecting proxy re-signs traffic with",
+      "note": "A corporate proxy that inspects TLS re-signs traffic with its own certificate authority, which gcloud refuses until you point the CLI at that authority's PEM file. Set the custom CA file property so gcloud commands behind that proxy stop failing with a certificate error.",
+      "level": "advanced"
+    },
+    {
+      "name": "IAP Error 4003",
+      "group": "Networking and Access",
+      "answer": "IAP reached the project but nothing allows its range to port 22",
+      "note": "Error 4003 usually means no firewall rule allows 35.235.240.0/20 to the VM's network tag on port 22. Error 4033 is different: your account lacks the tunnel user role or the VM is stopped.",
+      "level": "advanced"
+    }
+  ]
+}

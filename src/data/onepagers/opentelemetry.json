@@ -1,0 +1,100 @@
+{
+  "title": "OpenTelemetry",
+  "one_line": "OpenTelemetry is an open standard and toolkit that gets traces, metrics and logs out of your code and delivers them to whichever storage backend you choose.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": { "kind": "flow", "nodes": ["Your code", "OpenTelemetry", "Any backend"] },
+      "bullets": [
+        "Telemetry is the data a running system reports about itself.",
+        "OpenTelemetry gets that data out; a separate backend stores and shows it.",
+        "Switching backends then needs no change inside every service."
+      ]
+    },
+    {
+      "title": "Three Signals",
+      "diagram": { "kind": "set", "nodes": ["Traces", "Metrics", "Logs"] },
+      "bullets": [
+        "A trace follows one request; each timed step in it is a span.",
+        "Metrics are numbers over time, such as request counts.",
+        "Logs are timestamped records of single events."
+      ]
+    },
+    {
+      "title": "The Parts",
+      "diagram": { "kind": "set", "nodes": ["API", "SDK", "OTLP protocol", "Collector"] },
+      "bullets": [
+        "Your code calls the API; the SDK batches and sends the data.",
+        "OTLP is the wire format: gRPC on port 4317, HTTP on 4318.",
+        "The Collector is a separate process that receives, processes and forwards."
+      ]
+    },
+    {
+      "title": "The Collector Pipeline",
+      "diagram": { "kind": "flow", "nodes": ["Receiver", "Processors", "Exporter", "Backend"] },
+      "bullets": [
+        "A receiver accepts data, processors change it, an exporter sends it.",
+        "A component does nothing until a pipeline lists it by name.",
+        "Put memory_limiter first so an overloaded Collector refuses data, not crashes."
+      ]
+    },
+    {
+      "title": "Joining a Trace",
+      "diagram": { "kind": "flow", "nodes": ["Service A", "traceparent header", "Service B"] },
+      "bullets": [
+        "The caller writes the trace ID into a request header.",
+        "The next service reads it, so both spans join one trace.",
+        "Mismatched propagator settings split one trace into unconnected pieces."
+      ]
+    },
+    {
+      "title": "Surviving an Outage",
+      "diagram": { "kind": "flow", "nodes": ["Backend down", "Queue holds data", "Backend back"] },
+      "bullets": [
+        "The exporter's queue holds data while the backend is unreachable.",
+        "The default queue lives in memory and dies with the process.",
+        "A disk-backed queue survives a restart if its directory survives."
+      ]
+    },
+    {
+      "title": "Sampling",
+      "diagram": { "kind": "set", "nodes": ["Head: in the SDK", "Tail: in Collector"] },
+      "bullets": [
+        "Traces cost the most to store, so most systems keep a sample.",
+        "Head sampling decides at the start, before anyone knows the outcome.",
+        "Tail sampling can keep error traces, but only ones it received."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["Connection refused", "Backend empty", "Queue full"] },
+      "bullets": [
+        "SDK gets connection refused: the receiver listens only on localhost.",
+        "Receiver accepts, backend stays empty: wrong protocol, TLS or token.",
+        "Sending queue is full: the backend is down or too slow."
+      ]
+    }
+  ],
+  "commands_title": "First Commands",
+  "commands": [
+    { "code": "export OTEL_SERVICE_NAME=checkout", "does": "Name the service" },
+    { "code": "otelcol-contrib validate --config=config.yaml", "does": "Validate a configuration" },
+    { "code": "otelcol-contrib --config=config.yaml", "does": "Run in the foreground" },
+    { "code": "curl -s http://localhost:13133/", "does": "Check it is up" },
+    { "code": "sudo ss -ltnp | grep -E ':4317|:4318'", "does": "See who can connect" },
+    { "code": "curl -s 127.0.0.1:8888/metrics | grep failed", "does": "Spot export failures" },
+    { "code": "sudo journalctl -u otelcol-contrib", "does": "Read service logs" },
+    { "code": "docker compose logs otel-collector", "does": "Read Compose logs" }
+  ],
+  "nuggets": [
+    "Always set OTEL_SERVICE_NAME, or data reads unknown_service.",
+    "Group by route template /orders/{id}, never /orders/12345.",
+    "A span still in the SDK buffer dies with the process.",
+    "Head sampling at 10 percent drops most traces before export.",
+    "Tail sampling holds spans in memory until it decides.",
+    "Small systems may skip the Collector and send to the backend.",
+    "Read tokens from environment variables, never literal YAML.",
+    "OpenTelemetry is not a compliance archive for audit records."
+  ],
+  "remember": "Every hop can report success while a later one fails, so test to the backend."
+}

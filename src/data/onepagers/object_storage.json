@@ -1,0 +1,100 @@
+{
+  "title": "Object Storage",
+  "one_line": "Object storage keeps whole files, called objects, in named buckets that any machine can read or write over HTTPS, giving huge cheap capacity instead of a disk.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": { "kind": "flow", "nodes": ["Your program", "HTTPS request", "Bucket"] },
+      "bullets": [
+        "Object storage keeps whole files, called objects, behind a web address.",
+        "You put, get, list and delete objects; you never edit in place.",
+        "Any machine that can make an HTTPS request can reach it."
+      ]
+    },
+    {
+      "title": "Benefits and Trade-Offs",
+      "diagram": { "kind": "set", "nodes": ["Backups", "Image layers", "Logs", "Build artifacts"] },
+      "bullets": [
+        "It trades in-place edits, renames and locks for huge, cheap capacity.",
+        "Amazon S3 set the interface; tools reach other stores by endpoint URL.",
+        "Data edited in place, like a database's files, belongs on a disk."
+      ]
+    },
+    {
+      "title": "Buckets and Keys",
+      "diagram": { "kind": "stack", "container": "Bucket", "nodes": ["logs/2026/a.gz", "logs/2026/b.gz", "backups/site1.tar"], "note": "The slashes belong to each name; there are no real folders." },
+      "bullets": [
+        "A bucket is a named container; each object lives under a key.",
+        "A prefix is a shared start of keys that commands select by.",
+        "A rename is a copy plus a delete, once per object."
+      ]
+    },
+    {
+      "title": "Large Uploads",
+      "diagram": { "kind": "flow", "nodes": ["Start upload", "Send parts", "Complete"] },
+      "bullets": [
+        "One plain upload carries at most 5 GB.",
+        "Large files go up in parts, in parallel, each retried alone.",
+        "The AWS CLI switches to parts on its own above 8 MB."
+      ]
+    },
+    {
+      "title": "Access Control",
+      "diagram": { "kind": "flow", "nodes": ["Signed request", "Policy check", "Allow or deny"] },
+      "bullets": [
+        "Every request carries a signature made from the sender's secret key.",
+        "Policies on users or buckets decide which actions each sender may take.",
+        "A presigned URL lets anyone holding it fetch one object until expiry."
+      ]
+    },
+    {
+      "title": "Versions Undo Mistakes",
+      "diagram": { "kind": "flow", "nodes": ["Overwrite", "Old version kept", "Delete adds marker"] },
+      "bullets": [
+        "With versioning on, an overwrite keeps the older copy underneath.",
+        "A delete only adds a marker, so you can undo it.",
+        "Once on, versioning can be suspended but never turned off."
+      ]
+    },
+    {
+      "title": "Replication Is Not Backup",
+      "diagram": { "kind": "flow", "nodes": ["Bad overwrite", "Replicated", "Both copies bad"] },
+      "bullets": [
+        "Replication copies new writes to a second bucket, often elsewhere.",
+        "It copies a bad overwrite as fast as a good one.",
+        "Keep an independent backup for data you cannot afford to lose."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["403 AccessDenied", "Signature mismatch", "Usage beyond listing"] },
+      "bullets": [
+        "403 AccessDenied: usually the wrong profile or a bucket policy deny.",
+        "SignatureDoesNotMatch: a wrong secret key, often a trailing space.",
+        "Bill exceeds the listing: hidden old versions or unfinished uploads."
+      ]
+    }
+  ],
+  "commands_title": "Everyday Commands",
+  "commands": [
+    { "code": "aws sts get-caller-identity", "does": "Show which identity" },
+    { "code": "aws s3 mb s3://backups", "does": "Make a bucket" },
+    { "code": "aws s3 cp db.tar.zst s3://backups/site1/", "does": "Upload a file" },
+    { "code": "aws s3 ls s3://backups/site1/", "does": "List under a prefix" },
+    { "code": "aws s3 sync ./db s3://backups/db/ --dryrun", "does": "Preview a mirror" },
+    { "code": "aws s3 presign s3://backups/site1/db.tar.zst", "does": "Make a temporary link" },
+    { "code": "mc ls --recursive --versions lab/backups/", "does": "List all versions" },
+    { "code": "mc du --versions lab/backups", "does": "Space used, old versions too" }
+  ],
+  "nuggets": [
+    "A multipart object's ETag is not an MD5 of its content.",
+    "Lifecycle rules expire old versions and clear unfinished uploads.",
+    "Bucket names are unique across the whole provider.",
+    "A clock off by over 15 minutes breaks request signatures.",
+    "Presigned URLs last one hour by default, seven days at most.",
+    "Revoking the signer's access kills every URL it signed.",
+    "Stores other than AWS need --endpoint-url on every aws command.",
+    "Self-hosted stores differ in replication, policies and object lock."
+  ],
+  "remember": "Turn on versioning to undo mistakes, and add lifecycle rules to cap its cost."
+}

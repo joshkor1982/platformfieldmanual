@@ -1,0 +1,98 @@
+{
+  "title": "nginx",
+  "one_line": "nginx is a web server most often placed in front of your applications, where it receives every request, handles the encryption and forwards each request to the right app.",
+  "panels": [
+    {
+      "title": "nginx Defined",
+      "diagram": { "kind": "flow", "nodes": ["Browser", "nginx", "Your app"] },
+      "bullets": [
+        "nginx is a web server, most often used as a reverse proxy.",
+        "A reverse proxy receives each request and forwards it to an app.",
+        "It also ends HTTPS, serves files, caches and limits request rates."
+      ]
+    },
+    {
+      "title": "Good Fits",
+      "diagram": { "kind": "set", "nodes": ["nginx: files, cache", "HAProxy: balancing", "Traefik: live routes"] },
+      "bullets": [
+        "nginx suits static files, caching and many hand-written sites.",
+        "HAProxy suits a dedicated load balancer with detailed health checks.",
+        "Traefik suits containers that come and go; routes follow labels."
+      ]
+    },
+    {
+      "title": "The Request Flow",
+      "diagram": { "kind": "flow", "nodes": ["Accept", "Pick site", "Pick path rule", "Forward to app"] },
+      "bullets": [
+        "nginx picks a site, its server block, by host: app.example.com.",
+        "A location block in that site matches the path, like /api/.",
+        "Its proxy_pass forwards to the app, the upstream, at 127.0.0.1:9000."
+      ]
+    },
+    {
+      "title": "Location Matching",
+      "diagram": { "kind": "flow", "nodes": ["Exact match", "Regex, file order", "Longest prefix"] },
+      "bullets": [
+        "An exact path match wins at once over every other rule.",
+        "Otherwise the first matching regex wins, else the longest prefix.",
+        "An unknown host name falls to the default site, often the wrong one."
+      ]
+    },
+    {
+      "title": "The Configuration File",
+      "diagram": { "kind": "stack", "container": "nginx.conf", "nodes": ["http: shared", "server: one site", "location: one path"], "note": "A location never inherits settings from a sibling location." },
+      "bullets": [
+        "The configuration nests blocks, and each block holds one-line settings.",
+        "Print the full expanded configuration instead of guessing from file names."
+      ]
+    },
+    {
+      "title": "Change Without Downtime",
+      "diagram": { "kind": "flow", "nodes": ["Edit", "Test syntax", "Reload", "Real request"] },
+      "bullets": [
+        "A test catches syntax errors, not a dead app or bad certificate.",
+        "A reload starts new workers while old workers finish their requests.",
+        "An invalid file leaves the old configuration running after reload."
+      ]
+    },
+    {
+      "title": "Reading Errors",
+      "diagram": { "kind": "set", "nodes": ["502: bad reply", "504: app too slow", "413: upload too big"] },
+      "bullets": [
+        "502 means nginx got no valid response from the app.",
+        "504 means the app did not answer in time, 60 seconds by default.",
+        "The error log names the reason; the access log records every request."
+      ]
+    },
+    {
+      "title": "Common Pitfalls",
+      "diagram": { "kind": "set", "nodes": ["Host header", "Retries", "Trusted addresses"] },
+      "bullets": [
+        "Without a Host setting, the app receives the upstream group's name.",
+        "Widening retries can run a payment or signup twice.",
+        "Trust forwarded client addresses only from proxies you list."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "sudo nginx -t", "does": "Test the configuration" },
+    { "code": "sudo nginx -T", "does": "Print the full configuration" },
+    { "code": "sudo systemctl reload nginx", "does": "Reload without dropping" },
+    { "code": "curl -I https://app.example.com/", "does": "Send a real request" },
+    { "code": "systemctl status nginx --no-pager", "does": "Check service state" },
+    { "code": "sudo tail -f /var/log/nginx/error.log", "does": "Follow the error log" },
+    { "code": "sudo ss -ltnp", "does": "Show listening ports" },
+    { "code": "openssl s_client -connect app.example.com:443", "does": "Check the certificate" }
+  ],
+  "nuggets": [
+    "A 404 only behind the proxy points at proxy_pass's trailing slash.",
+    "nginx -T reads files on disk, not what workers run.",
+    "Make the default server return 444 so wrong names fail loudly.",
+    "nginx does not check backend certificates unless told to.",
+    "Uploads over 1 MB get 413 until client_max_body_size grows.",
+    "WebSocket connections stay on old workers after a reload.",
+    "Kubernetes ingress-nginx was retired in March 2026; it gets no fixes.",
+    "Raise no timeout before finding which proxy returned the 504."
+  ],
+  "remember": "Most nginx failures come from it picking a different site or location than expected."
+}

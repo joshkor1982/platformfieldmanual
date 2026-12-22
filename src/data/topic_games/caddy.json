@@ -1,0 +1,655 @@
+{
+  "order": [
+    {
+      "title": "A Browser Asks for http://app.example.com",
+      "steps": [
+        "The browser connects to Caddy on port 80",
+        "Caddy answers with a 308 redirect to https://app.example.com/",
+        "The browser connects on port 443 and completes TLS with the managed certificate",
+        "Caddy forwards the request to the backend with X-Forwarded headers added",
+        "The backend's answer returns to the browser through Caddy"
+      ],
+      "why": "Caddy serves a host-name site only over HTTPS, so plain HTTP gets a redirect first. The backend sees the request only after TLS ends at Caddy, which is why Caddy adds the headers that carry the original client, scheme and host."
+    },
+    {
+      "title": "Changing a Caddyfile Without Breaking the Site",
+      "steps": [
+        "Edit the Caddyfile",
+        "Run caddy validate on the edited file",
+        "Run caddy reload to apply it to the running server",
+        "Check that the reload command printed no error",
+        "Request the site and confirm the change shows"
+      ],
+      "why": "validate catches a mistake before it reaches the running server. A failed reload leaves the old configuration serving with no visible change, so you read the command's result before testing the site."
+    },
+    {
+      "title": "Getting a Certificate From a Public CA",
+      "steps": [
+        "Point the site's A or AAAA record at the server",
+        "Caddy asks the CA for a certificate for the name",
+        "The CA dials back on port 80 or 443 to check the name",
+        "The CA issues the certificate",
+        "Caddy stores the certificate and key in the data directory",
+        "Caddy renews when one third of the lifetime remains"
+      ],
+      "why": "The CA dials the name to check you control it, so the DNS record must point at the server first. Only an issued certificate can be stored, and renewal works from the stored copy, which is why the data directory must survive."
+    },
+    {
+      "title": "Proving the Data Volume Keeps the Local CA",
+      "steps": [
+        "Print the local root's fingerprint from /data in the running container",
+        "Run docker compose down, which removes containers but keeps named volumes",
+        "Run docker compose up -d to create new containers",
+        "Print the fingerprint again and compare it with the first"
+      ],
+      "why": "You need a before value to compare, and only a recreated container shows whether /data survived. A matching fingerprint means the same root still signs, so clients that trust the old root keep working.",
+      "level": "advanced"
+    },
+    {
+      "title": "Moving Caddy to a New Host Without a New Local CA",
+      "steps": [
+        "Run caddy storage export on the old host",
+        "Create empty storage for /data on the new host",
+        "Run caddy storage import into that storage",
+        "Start Caddy on the new host for the first time",
+        "Compare the local root's fingerprint with the old host's"
+      ],
+      "why": "Import only fills empty storage, and Caddy creates a new local CA and orders new certificates on a first start with empty storage, so the import must land before that start. A matching fingerprint proves clients' trusted root came across.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Certificate Is Never Issued",
+      "stages": [
+        {
+          "evidence": "client: TLS handshake error for app.example.com\nlog: tls.obtain failed, tls.issuance.acme error",
+          "ask": "Which check comes first?",
+          "options": [
+            [
+              "Check what public DNS returns for the name",
+              true,
+              "Checking what public DNS returns for the name is the fastest way to rule out the most common cause before you touch a firewall or a rate limit."
+            ],
+            [
+              "Restart Caddy so it tries the order again",
+              false,
+              "Certificate work never blocks startup, so a restart does not change whether the challenge can reach Caddy or whether DNS points at it."
+            ],
+            [
+              "Set up the DNS-01 challenge instead",
+              false,
+              "DNS-01 needs a provider module and an API credential to set up. Check the simpler causes first."
+            ],
+            [
+              "Force a reload of the same configuration",
+              false,
+              "Nothing has changed in the configuration yet, and --force only matters for a configuration that looks unchanged."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ dig +short app.example.com A app.example.com AAAA\n203.0.113.9",
+          "ask": "The address matches the server. What do you check next?",
+          "options": [
+            [
+              "Request http://app.example.com/ from outside",
+              true,
+              "HTTP-01 needs port 80 reachable from the CA, which is outside your network, so testing from outside shows what the CA itself would see."
+            ],
+            [
+              "Look for an old AAAA record pointing elsewhere",
+              false,
+              "The dig already asked for AAAA and got none back, so no IPv6 address sends the CA elsewhere."
+            ],
+            [
+              "Check the fingerprint of Caddy's own local CA",
+              false,
+              "This is a public name getting a public certificate. The local CA plays no part in it."
+            ],
+            [
+              "Check which address the admin API listens on",
+              false,
+              "The admin API is for local configuration changes, not for the CA's challenge connection."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ curl -sSI http://app.example.com/\ncurl: (28) Failed to connect: Connection timed out",
+          "ask": "What is the cause, and what do you do?",
+          "options": [
+            [
+              "Port 80 is closed to the internet; open it",
+              true,
+              "HTTP-01 fails when the CA cannot reach port 80 at the name. Opening the port lets the challenge succeed; if you cannot open it, the DNS-01 challenge needs no inbound connection."
+            ],
+            [
+              "The certificate authority is down; wait for it",
+              false,
+              "The timeout is on your own port 80, from an external client, not on a request to the CA's servers."
+            ],
+            [
+              "The data directory is not writable; fix its owner",
+              false,
+              "A storage problem shows up as a write error in Caddy's own log, not as a connection timeout from outside."
+            ],
+            [
+              "DNS points at the wrong address; fix the record",
+              false,
+              "The A record already matched the server's address in the previous check."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Caddy Returns 502 or 503",
+      "stages": [
+        {
+          "evidence": "$ curl -sSI https://app.example.com/\nHTTP/2 502",
+          "ask": "Which check comes first?",
+          "options": [
+            [
+              "Read the latest error in Caddy's log",
+              true,
+              "The error record, found with docker compose logs caddy and grep http.log.error, names what failed to connect, resolve or complete TLS with the backend. That narrows the search before you touch any configuration."
+            ],
+            [
+              "Restart the backend container named whoami",
+              false,
+              "A restart might mask the symptom for a moment, but you have not yet read what Caddy says is wrong with the connection."
+            ],
+            [
+              "Give the health checks a longer timeout",
+              false,
+              "Changing a health check setting assumes the cause is a slow health check, which you have not confirmed yet."
+            ],
+            [
+              "Reload Caddy's configuration from the file",
+              false,
+              "Nothing suggests the configuration itself changed. The error is about reaching the backend, not about the loaded configuration."
+            ]
+          ]
+        },
+        {
+          "evidence": "http.log.error: dial tcp: lookup whoami on 127.0.0.11:53: no such host",
+          "ask": "What is the cause?",
+          "options": [
+            [
+              "Caddy cannot look up the name whoami",
+              true,
+              "A lookup failure for the backend's own name means the name is wrong, the service is not on the same network, or it has not started yet."
+            ],
+            [
+              "The visitor's own DNS server is broken",
+              false,
+              "The lookup in the error record runs inside the Caddy container against its own resolver, not the client's."
+            ],
+            [
+              "The site's certificate has expired",
+              false,
+              "A 502 with a DNS lookup failure for the backend's name has nothing to do with Caddy's own certificate."
+            ],
+            [
+              "The load balancing policy is wrong",
+              false,
+              "A load balancer choosing among backends only matters once at least one backend name resolves. None does yet."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ docker compose config --services\ncaddy\napp\n\nCaddyfile: reverse_proxy whoami:80",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Proxy to app:80 instead of whoami:80",
+              true,
+              "Docker's DNS resolves each service by its Compose name. The backend is called app, so whoami never resolves and every request gets 502."
+            ],
+            [
+              "Point reverse_proxy at localhost:80",
+              false,
+              "Inside the Caddy container, localhost is Caddy itself, so this proxies Caddy to its own port 80 instead of the backend."
+            ],
+            [
+              "Proxy to the app's published host port",
+              false,
+              "A published port is for traffic from outside Docker. Containers on the same network reach each other by service name and container port."
+            ],
+            [
+              "Add a passive health check for whoami",
+              false,
+              "A health check only marks a backend down after failures. It cannot make a name resolve."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Too Many Redirects Behind a Load Balancer",
+      "stages": [
+        {
+          "evidence": "A cloud load balancer ends TLS for app.example.com and\nforwards to Caddy. Browsers report too many redirects.",
+          "ask": "Which check comes first?",
+          "options": [
+            [
+              "Read the first response with curl -sSI",
+              true,
+              "Without following redirects, the first response shows who redirects and to where, which splits the two usual causes apart."
+            ],
+            [
+              "Clear the browser's cookies and cache",
+              false,
+              "Cookies do not cause a redirect from the server. Every client would loop the same way."
+            ],
+            [
+              "Restart Caddy to drop the redirect",
+              false,
+              "A restart reloads the same configuration and the same loop."
+            ],
+            [
+              "Switch the site's certificate to DNS-01",
+              false,
+              "How the certificate is validated does not decide whether a request is redirected."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ curl -sSI https://app.example.com/\nHTTP/2 308\nlocation: https://app.example.com/\nserver: Caddy\n\nLoad balancer backend: Caddy on port 80, protocol HTTP",
+          "ask": "What causes the loop?",
+          "options": [
+            [
+              "The load balancer talks to Caddy over plain HTTP",
+              true,
+              "The browser already used HTTPS, but Caddy sees an HTTP connection on port 80, answers 308, and the browser asks again through the same path."
+            ],
+            [
+              "The app redirects on X-Forwarded-Proto: http",
+              false,
+              "The 308 comes from Caddy, as the server header shows, before any request reaches the application."
+            ],
+            [
+              "The certificate on the load balancer expired",
+              false,
+              "An expired certificate gives a TLS error, not a redirect."
+            ],
+            [
+              "Caddy's lb_policy picks a backend that redirects",
+              false,
+              "lb_policy picks among Caddy's own upstreams. This response never left Caddy."
+            ]
+          ]
+        },
+        {
+          "evidence": "The load balancer can connect to backends over HTTPS on port 443.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Point the load balancer at Caddy's port 443",
+              true,
+              "Caddy redirects only plain HTTP. Caddy proxies requests that arrive over HTTPS, so the loop ends."
+            ],
+            [
+              "Add the load balancer's range to trusted_proxies",
+              false,
+              "That fixes an application that redirects on X-Forwarded-Proto. Caddy still redirects any plain HTTP connection."
+            ],
+            [
+              "Remove the Strict-Transport-Security header",
+              false,
+              "HSTS tells browsers to use HTTPS. It does not make Caddy redirect the load balancer."
+            ],
+            [
+              "Raise lb_retries so requests get through",
+              false,
+              "Retries apply to failed connections to upstreams, not to redirects Caddy sends."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Certificates and the Local CA Change After Every Restart",
+      "stages": [
+        {
+          "evidence": "Caddy was redeployed an hour ago.\n$ curl --cacert caddy-root.crt https://app.example.internal/\ncurl: (60) unable to get local issuer certificate",
+          "ask": "Which check comes first?",
+          "options": [
+            [
+              "Compare Caddy's root with the copy you saved",
+              true,
+              "Print the fingerprint, a short checksum, of the root in /data and of your saved caddy-root.crt. Different fingerprints mean Caddy now signs with a different root."
+            ],
+            [
+              "Copy the same root file again and retry",
+              false,
+              "If the root changed, copying the same old file again still does not match what the server now presents."
+            ],
+            [
+              "Add the old root to every client again",
+              false,
+              "Adding the old root again buys nothing if Caddy now signs with a new one, and it keeps making a new one on every restart. Fix the cause first."
+            ],
+            [
+              "Increase the site certificate's lifetime",
+              false,
+              "Nothing here points at a short-lived certificate expiring. The issuer itself is in question."
+            ]
+          ]
+        },
+        {
+          "evidence": "root fingerprint before the redeploy: 3C:91:..:AA\nroot fingerprint after the redeploy:  9F:02:..:BB",
+          "ask": "The two roots differ. What is the cause?",
+          "options": [
+            [
+              "/data does not survive a restart",
+              true,
+              "The local CA's root key lives only in the data directory, /data in the container. Without a volume mounted there, a new container starts with nothing and makes a new root."
+            ],
+            [
+              "The client's trust store expired",
+              false,
+              "Nothing changed on the client. The fingerprint of Caddy's own root changed, which points at the server."
+            ],
+            [
+              "Caddy rotates its root on restart",
+              false,
+              "The root's default lifetime is about 10 years and Caddy does not rotate it on a restart; a changed fingerprint means Caddy created a new root instead of keeping the old one."
+            ],
+            [
+              "The backend changed its TLS settings",
+              false,
+              "The backend plays no part in which root Caddy's own local CA presents to clients."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ docker volume ls | grep caddy\n(no caddy_data volume listed)",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Mount a named volume at /data",
+              true,
+              "A named volume, or a PVC in Kubernetes, keeps /data and the same root across restarts. Hand out the new root to clients once; after that they stay trusted."
+            ],
+            [
+              "Use only public certificates",
+              false,
+              "Internal names cannot get public certificates, so dropping the local CA removes HTTPS for them."
+            ],
+            [
+              "Always run it on the same host",
+              false,
+              "Pinning the host does not persist the container's own filesystem. The data directory still needs its own volume."
+            ],
+            [
+              "Turn off skip_install_trust",
+              false,
+              "That setting only controls whether Caddy writes its root into the container's own trust store, not whether the data directory persists."
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Public Site Served Without HTTPS",
+      "context": "The intent is HTTPS with a managed certificate for app.example.com. Caddy orders no certificate, serves the site only on port 80, and nothing answers on port 443.",
+      "lines": [
+        "{",
+        "\temail admin@example.com",
+        "}",
+        "",
+        "http://app.example.com {",
+        "\tencode",
+        "\treverse_proxy app:8080",
+        "}"
+      ],
+      "bad": 4,
+      "why": "The site address decides the protocol. An http:// prefix asks for plain HTTP, so automatic HTTPS stays off for that name; a bare host name turns it on.",
+      "fix": "app.example.com {"
+    },
+    {
+      "title": "A Proxy That Points at Itself",
+      "context": "Caddy and the app service run in one Compose project; app listens on 8080. Every request gets 502, and the error record says dial tcp 127.0.0.1:8080: connect: connection refused.",
+      "lines": [
+        "{",
+        "\temail admin@example.com",
+        "}",
+        "",
+        "app.example.internal {",
+        "\ttls internal",
+        "\treverse_proxy localhost:8080",
+        "\tlog",
+        "}"
+      ],
+      "bad": 6,
+      "why": "Inside a container, localhost is that container. Nothing in the Caddy container listens on 8080, so the connection is refused; Docker's DNS reaches the backend by its service name.",
+      "fix": "\treverse_proxy app:8080"
+    },
+    {
+      "title": "An Admin API Open to the Whole Network",
+      "context": "Anyone on the network can read and replace the whole configuration through the admin API.",
+      "lines": [
+        "{",
+        "\temail admin@example.com",
+        "\tadmin 0.0.0.0:2019",
+        "\tskip_install_trust",
+        "}",
+        "",
+        "app.example.com {",
+        "\treverse_proxy app:8080",
+        "}"
+      ],
+      "bad": 2,
+      "why": "The admin API lets anyone who reaches it replace the whole configuration. Binding it to 0.0.0.0 exposes it to the network instead of keeping it local or behind a file-permission-controlled socket.",
+      "fix": "\tadmin unix//run/caddy/admin.sock"
+    },
+    {
+      "title": "A Header Block That Removes the Wrong Header",
+      "context": "The intent is to hide which server answers. The site still sends Server: Caddy in every response.",
+      "lines": [
+        "app.example.com {",
+        "\theader {",
+        "\t\tStrict-Transport-Security \"max-age=31536000\"",
+        "\t\tX-Content-Type-Options \"nosniff\"",
+        "\t\t-X-Powered-By",
+        "\t}",
+        "\treverse_proxy app:8080",
+        "}"
+      ],
+      "bad": 4,
+      "why": "Caddy sends Server: Caddy by default unless you remove it with -Server. Removing X-Powered-By, a header Caddy never sets here, leaves the Server header in place.",
+      "fix": "\t\t-Server"
+    },
+    {
+      "title": "A Data Volume That Loses the Local CA",
+      "context": "Every new Caddy pod creates a new local CA root, and clients that trusted the old root fail.",
+      "lines": [
+        "volumes:",
+        "  - name: caddyfile",
+        "    configMap:",
+        "      name: caddy-config",
+        "  - name: data",
+        "    emptyDir: {}",
+        "  - name: config",
+        "    emptyDir: {}"
+      ],
+      "bad": 5,
+      "why": "/data holds the local CA's root key and every certificate. Kubernetes wipes an emptyDir each time it recreates the pod, so each new pod makes a new root. /config can be an emptyDir, because the ConfigMap is the source of truth.",
+      "fix": "    persistentVolumeClaim: {claimName: caddy-data}",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Check a Caddyfile for problems without serving anything.",
+      "base": [
+        "caddy",
+        "validate"
+      ],
+      "flags": [
+        "--config Caddyfile"
+      ],
+      "extras": [
+        "adapt",
+        "fmt",
+        "run"
+      ],
+      "why": "validate loads every module as if starting, so a typo or a missing module is caught before anything serves."
+    },
+    {
+      "prompt": "You edited the Caddyfile. Apply it to the running Caddy without stopping the site.",
+      "base": [
+        "caddy",
+        "reload"
+      ],
+      "flags": [
+        "--config Caddyfile"
+      ],
+      "extras": [
+        "run",
+        "validate",
+        "--watch"
+      ],
+      "why": "reload sends the new configuration through the admin API, and Caddy keeps the old configuration running if the new one fails to load."
+    },
+    {
+      "prompt": "Read the running configuration from the admin API on the local host.",
+      "base": [
+        "curl",
+        "http://localhost:2019/config/"
+      ],
+      "flags": [
+        "-s"
+      ],
+      "extras": [
+        "-X POST",
+        "--data-binary @caddy.json",
+        "-sSI"
+      ],
+      "why": "The admin API listens on localhost:2019 by default, and a plain GET there returns the configuration Caddy is running right now."
+    },
+    {
+      "prompt": "Show the JSON that a Caddyfile becomes, formatted for reading.",
+      "base": [
+        "caddy",
+        "adapt"
+      ],
+      "flags": [
+        "--config Caddyfile",
+        "--pretty"
+      ],
+      "extras": [
+        "validate",
+        "run",
+        "--overwrite"
+      ],
+      "why": "adapt runs the Caddyfile through the config adapter and prints the resulting JSON, which is the most direct way to see what a directive does."
+    },
+    {
+      "prompt": "Format a Caddyfile into the standard layout, in place.",
+      "base": [
+        "caddy",
+        "fmt",
+        "Caddyfile"
+      ],
+      "flags": [
+        "--overwrite"
+      ],
+      "extras": [
+        "--pretty",
+        "validate",
+        "adapt"
+      ],
+      "why": "--overwrite writes the formatted file back in place instead of only printing the result."
+    },
+    {
+      "prompt": "Request https://app.example.internal/ on this host, sending the name to 127.0.0.1 and verifying the certificate against the copied caddy-root.crt.",
+      "base": [
+        "curl",
+        "https://app.example.internal/"
+      ],
+      "flags": [
+        "--cacert caddy-root.crt",
+        "--resolve app.example.internal:443:127.0.0.1"
+      ],
+      "extras": [
+        "-k",
+        "--resolve app.example.internal:80:127.0.0.1",
+        "-sSI"
+      ],
+      "why": "--cacert makes curl trust only the local CA's root, so success proves the chain, while -k would skip verification and prove nothing. --resolve sends the name to this host without a DNS record.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "List every non-standard module compiled into this binary.",
+      "base": [
+        "caddy",
+        "list-modules"
+      ],
+      "flags": [
+        "--skip-standard"
+      ],
+      "extras": [
+        "adapt",
+        "validate",
+        "run"
+      ],
+      "why": "Modules are compiled in, not loaded at runtime, so this is how you confirm a custom build contains the module a configuration names.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Reload Caddy so it picks up certificate files you replaced on disk, even though the configuration text has not changed.",
+      "base": [
+        "caddy",
+        "reload"
+      ],
+      "flags": [
+        "--force"
+      ],
+      "extras": [
+        "--overwrite",
+        "validate",
+        "run"
+      ],
+      "why": "A reload of an unchanged configuration normally does nothing, so --force is what makes Caddy notice the replaced certificate files.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Reload the Caddyfile inside the Compose lab's caddy container by sending it the reload signal, without running a separate command inside the container.",
+      "tiles": [
+        "docker",
+        "compose",
+        "kill",
+        "-s USR1",
+        "caddy"
+      ],
+      "extras": [
+        "-s HUP",
+        "exec",
+        "restart"
+      ],
+      "why": "Since Caddy 2.11.0, SIGUSR1 makes a process started with caddy run reload its file, so killing the container with that signal reloads it without exec-ing in.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Caddy answers 503. Show each backend's active requests and remembered failures from the admin API.",
+      "base": [
+        "curl",
+        "http://localhost:2019/reverse_proxy/upstreams"
+      ],
+      "flags": [
+        "-s"
+      ],
+      "extras": [
+        "http://localhost:2019/config/",
+        "-X POST",
+        "-sSI"
+      ],
+      "why": "A 503 means health checks marked every backend down. The upstreams endpoint shows the failures Caddy counted against each one, before you test a backend's health path directly.",
+      "level": "advanced"
+    }
+  ]
+}

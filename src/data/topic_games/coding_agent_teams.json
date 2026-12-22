@@ -1,0 +1,213 @@
+{
+  "order": [
+    {
+      "title": "The Four Pipeline Stages, in Order",
+      "steps": [
+        "Specify: write the goal and acceptance criteria, and get a human approval",
+        "Plan: slice the work into small pieces with tests first",
+        "Build: for each slice, write a failing test, then the code that passes it",
+        "Ship: run the checks and open a pull request with the evidence"
+      ],
+      "why": "Each stage consumes the artifact the one before it produced: a plan needs approved acceptance criteria to slice, the build needs the slices and their tests, and shipping needs the evidence the build left behind."
+    },
+    {
+      "title": "Putting a New Model Into Production Work",
+      "steps": [
+        "A new model version becomes available",
+        "Re-run the eval suite on the new model",
+        "Compare the results against the recorded baseline",
+        "Route production work to the new model only if it holds the baseline",
+        "Record the new results as the baseline for the next swap"
+      ],
+      "why": "A model swap is a regression event like any dependency bump. You need fresh results and an old baseline before you can judge the change, and today's results become the yardstick for the next one."
+    },
+    {
+      "title": "Setting an Agent's Effort Band From Evidence",
+      "steps": [
+        "Map each band, low, medium and high, to a model in the environment's table",
+        "Run the task's eval cases at each band",
+        "Find where the cheapest band stops passing",
+        "Pin the agent to the cheapest band that still passes"
+      ],
+      "why": "A band can only run once the table maps it to a model, and you can only pick the cheapest passing band after measuring each one. The agent then names a band, so a vendor rename changes the table, not the agent."
+    },
+    {
+      "title": "A Review Gate Catching an Edit Made After Review",
+      "steps": [
+        "The agent stages a change and the reviewer reviews it",
+        "The gate records a pass tied to the base commit and the full file tree",
+        "The agent restages one file with an extra edit, which changes the file tree",
+        "The gate sees the tree no longer matches and voids the pass",
+        "A fresh review runs on the new change",
+        "The commit lands only after that fresh pass"
+      ],
+      "why": "The pass names exactly what the reviewer saw, so any later change to the candidate breaks the match before the commit, and the only way forward is a review of what lands."
+    },
+    {
+      "title": "Testing a Critic Before You Keep It",
+      "steps": [
+        "Give the critic one falsifiable question it must answer with evidence or stay silent",
+        "Build test cases from that question: known violations and acceptable changes",
+        "Run the critic against both sets",
+        "Measure whether it blocks the violations and passes the acceptable changes",
+        "Keep it if it changes outcomes; retire it if the tests show no useful contribution"
+      ],
+      "why": "The question defines what counts as a violation, so it comes before the test cases, and only measured results on both sets, not a low block count in production, justify keeping or retiring the critic.",
+      "level": "advanced"
+    },
+    {
+      "title": "A Bounded Refuter Handling One Finding",
+      "steps": [
+        "The reviewer flags a finding",
+        "The filter checks whether the finding flags text in the change that tries to steer the reviewer, which makes it ineligible",
+        "The refuter cites existing code and explains how that code disproves the finding",
+        "An independent check tests the explanation against a reproduction, a test or the relevant control flow",
+        "Only a refutation that passes the check drops the finding; any other leaves it in place, marked unverified"
+      ],
+      "why": "Eligibility comes first because the refuter would read the same steering text. A citation alone proves nothing, so the explanation must survive an independent check before it may remove a finding.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "The Commit Gate Is Bypassed Constantly",
+      "stages": [
+        {
+          "evidence": "Override logs show engineers bypassed the commit gate on 12 of the last 20 merges. Each override records who, when and why.",
+          "ask": "Choose the first thing to check.",
+          "options": [
+            ["Read the logged bypass reasons", true, "Frequent overrides mean the gate is wrong or too slow, and the recorded reasons say which, before you change anything."],
+            ["Disable the gate until overrides drop", false, "Disabling the gate removes the only check on unproven changes and does nothing about why people route around it."],
+            ["Require a second approver per override", false, "More friction on overrides does not tell you why people override. If the gate is slow, it makes the slow path slower."],
+            ["Warn the engineers who overrode it", false, "Frequent overrides point at the gate, not the people. Blame hides the cause the logs already record."]
+          ]
+        },
+        {
+          "evidence": "Bypass reasons, last 12:\n9 x \"build timed out again\"\n3 x \"check flags files I did not change\"",
+          "ask": "What do these reasons point to?",
+          "options": [
+            ["A slow build and a check on wrong files", true, "The reasons split cleanly into the two ways a gate fails, so each needs its own fix."],
+            ["A gate beyond repair that needs replacing", false, "Both causes are specific and fixable. Replacing the gate throws away what it catches correctly."],
+            ["Engineers who never read the gate's output", false, "The reasons are specific and describe real problems with the gate, which shows the engineers read it."],
+            ["Mainly the three wrong-file overrides", false, "Nine of twelve overrides come from the build timing out, so that cause is the larger one."]
+          ]
+        },
+        {
+          "evidence": "The build takes 38 minutes and times out at 40 on busy days. The files the check flags are generated lockfiles that it scans by mistake.",
+          "ask": "What is the fix?",
+          "options": [
+            ["Speed up the build, skip generated files", true, "Each cause gets its own fix and the gate stays. Once it stops giving people a reason to route around it, the override rate shows whether the fix worked."],
+            ["Raise the build timeout to 60 minutes", false, "A longer timeout hides the slow build without speeding it up, and it leaves the wrong-file check as it is."],
+            ["Add more friction to every override", false, "Friction on the symptom fixes neither cause. People keep the same reasons to route around the gate."],
+            ["Run the check after merge, not before", false, "A check after merge blocks nothing, which gives up the purpose of a commit gate."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Reviewers Cry Wolf and Humans Click Through",
+      "stages": [
+        {
+          "evidence": "The reviewer posts 15 to 20 findings on each agent pull request, and engineers approve within a minute. Two defects shipped last week. The reviewer had flagged both, among the other findings.",
+          "ask": "Choose the first thing to check.",
+          "options": [
+            ["The reviewer's false-positive rate", true, "The reviewer caught both defects, and people still missed them. That points at noise: when most findings are wrong, people stop reading any of them."],
+            ["The model that the reviewer runs on", false, "The reviewer found both defects, so its reasoning worked. The failure happened after the finding, with the people reading it."],
+            ["The commit gate's log of bypasses", false, "Nobody bypassed the gate here. Engineers approved through it without reading the findings."],
+            ["The names given to the eval tiers", false, "Tier names decide which question a suite answers. They do not explain why people ignore findings the reviewer got right."]
+          ]
+        },
+        {
+          "evidence": "Last month, humans marked 40 percent of the reviewer's findings as false. Most of the false ones come from two checks: a naming-style rule and a broad possible-race rule.",
+          "ask": "What does this tell you?",
+          "options": [
+            ["Two checks are teaching people to skim", true, "When two in five findings are wrong, a real one and a false one look alike, so people stop reading. Two checks cause most of the noise, which tells you where to work."],
+            ["The reviewer has quietly stopped working", false, "A reviewer that stopped working would post no findings. This one posts many, and most are right."],
+            ["The codebase itself has gotten worse lately", false, "The false-positive rate measures the reviewer's accuracy, not the quality of the code it reads."],
+            ["One month is too little data to act on", false, "A month of human-checked findings is a measurement, and it already names the two checks responsible."]
+          ]
+        },
+        {
+          "evidence": "A teammate proposes a second model that tries to refute each finding and drops every finding it disproves.",
+          "ask": "What do you do first?",
+          "options": [
+            ["Fix the two noisy checks, then re-measure", true, "The noise has a known source, so fix it there. A refuter is a second fallible model with the power to drop findings, including real ones."],
+            ["Add the refuter and let it drop findings", false, "An unmeasured refuter is a second, unaudited reviewer that can overrule the first. A wrong refutation hides a real defect behind a green gate."],
+            ["Tell engineers to read every finding", false, "Asking people to try harder against 40 percent noise does not change the noise. Lower the rate and the findings regain their meaning."],
+            ["Remove the reviewer from the gate", false, "That removes the real catches along with the noise, including the two defects it found last week."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Every Change Passes Review, and Defects Still Ship",
+      "stages": [
+        {
+          "evidence": "The review gate passed every agent pull request this month. The reviewer never flagged three defects that reached production in the same month. The reviewer scores well on a public benchmark dataset.",
+          "ask": "Choose the first thing to check.",
+          "options": [
+            ["Whether evals include your own escaped bugs", true, "A reviewer graded only on a public dataset can score well there while missing the kinds of bug your team ships. Your own escaped defects, seeded into the evals, are the test that matters."],
+            ["Whether the false-positive rate is too high", false, "A noisy reviewer explains findings that people ignore. Here nothing was flagged at all, so the problem is catches, not noise."],
+            ["Whether people bypass the commit gate", false, "The gate logs a bypass as an override. These changes went through a review that ran and passed."],
+            ["Whether the model was upgraded recently", false, "Nothing here points at a change in behavior. The question is whether this reviewer ever caught this kind of defect, on any model."]
+          ]
+        },
+        {
+          "evidence": "You add the three escaped defects to the eval harness as seeded fixtures and run the reviewer.\nSeeded defects caught: 0 of 3\nPublic dataset score: unchanged",
+          "ask": "What does this confirm?",
+          "options": [
+            ["Its checks miss this team's kind of bug", true, "A strong public score next to zero catches on your own defects shows the reviewer was tuned for a different set of bugs than the ones this team ships."],
+            ["The eval harness is broken and misreporting", false, "The harness ran the fixtures and reported a result. It is measuring the gap, not causing it."],
+            ["The three defects were never real bugs", false, "They reached production and caused trouble, which makes them real. The open question was only whether review would catch them."],
+            ["The pull requests were never reviewed", false, "The gate shows the review ran. The fixtures show the reviewer looked at this kind of code and did not flag it."]
+          ]
+        },
+        {
+          "evidence": "Two of the three seeded defects are a missing authorization check on a new endpoint. The third is a network call with no timeout.",
+          "ask": "What is the fix?",
+          "options": [
+            ["Fix the checks until a rerun catches them", true, "Keep the three defects as fixtures, so the gap becomes a measurement. A change to the reviewer counts as a fix only when the rerun shows it catching them."],
+            ["Add a security persona critic and ship", false, "A new critic is cost until tests show it catches what the first reviewer missed. Run it against the same fixtures before trusting it."],
+            ["Move the reviewer to the strongest model", false, "A stronger model is a guess until it catches the seeded defects, and a model swap is itself a change you must measure."],
+            ["Drop the public dataset from the evals", false, "The public dataset still measures something. It was not enough on its own, which is a reason to add your own cases, not to drop it."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Commit Carries Code No Reviewer Saw",
+      "stages": [
+        {
+          "evidence": "The review gate passed an agent's change to auth.py and api.py. The agent then restaged auth.py with one more edit and committed. The gate accepted the commit, and no reviewer ever saw the extra edit.\nGate record: pass for [auth.py, api.py]",
+          "ask": "Why did the gate accept the commit?",
+          "options": [
+            ["The pass was tied to file names only", true, "File names do not change when their contents do, so a pass recorded against them goes stale the moment anyone restages."],
+            ["The reviewer missed the extra edit", false, "The reviewer never saw the extra edit. The agent made it after the review."],
+            ["The agent found a way to bypass the gate", false, "The gate would log a bypass as an override. Here the gate itself accepted the commit."],
+            ["The change was too large to review well", false, "The change was two files. Size had nothing to do with an edit made after the review."]
+          ]
+        },
+        {
+          "evidence": "A teammate proposes binding the pass to a hash of the diff instead of the file names.",
+          "ask": "Is a diff hash enough?",
+          "options": [
+            ["No: two different trees can share a diff", true, "A diff only describes the lines that changed. Two candidates built on different bases can share it while the code that lands differs."],
+            ["Yes: any code change alters the diff hash", false, "Changes to the changed lines do, but a difference in a file the diff never touches leaves the hash the same."],
+            ["Yes, if the hash uses a strong algorithm", false, "Hash strength is not the problem. The input, the diff alone, leaves out the base the change applies to."],
+            ["No: hashing a diff is too slow for a hook", false, "Hashing is fast. The flaw is what the hash covers, not how long it takes."]
+          ]
+        },
+        {
+          "evidence": "The team agrees a diff hash is not enough.",
+          "ask": "What should the pass bind to?",
+          "options": [
+            ["The base commit and full candidate tree", true, "The base commit and the full tree, together with the review policy and the check versions, name exactly what the reviewer saw, so a change to any of them voids the pass. Enforce the binding in a gate the agent cannot change, or it is no gate."],
+            ["The pull request number and its title", false, "A pull request keeps its number and title while new commits arrive, so the pass would survive any change."],
+            ["The reviewer's model name and a timestamp", false, "These record who reviewed and when, not what the review covered."],
+            ["The file names plus their line counts", false, "An edit can keep the line count the same, so this still misses changed contents."]
+          ]
+        }
+      ]
+    }
+  ]
+}

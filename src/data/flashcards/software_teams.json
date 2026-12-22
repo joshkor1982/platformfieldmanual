@@ -1,0 +1,238 @@
+{
+  "title": "Software Teams",
+  "cards": [
+    {
+      "name": "Sprint",
+      "group": "Scrum Terms",
+      "answer": "A fixed-length cycle of one month or less, holding the other events",
+      "note": "Planning starts it and the retrospective ends it, with the Daily Scrum and the review in between. Many teams pick two weeks, long enough to finish something and short enough to change course."
+    },
+    {
+      "name": "Daily Scrum",
+      "group": "Scrum Terms",
+      "answer": "A fifteen-minute meeting where developers plan the day toward the Sprint Goal",
+      "note": "When people report yesterday's work to a manager, it has become a status report and changes nobody's plan. Walking the board from right to left, oldest and blocked items first, keeps it on finishing work."
+    },
+    {
+      "name": "Sprint Retrospective",
+      "group": "Scrum Terms",
+      "answer": "Ends each cycle with the team choosing one improvement to try next",
+      "note": "A retrospective that ends without an experiment produces complaints and no change. Leave with one experiment that has an owner, and start the next retrospective by checking it."
+    },
+    {
+      "name": "Sprint Review",
+      "group": "Scrum Terms",
+      "answer": "Shows the finished work to stakeholders, who help decide what changes next",
+      "note": "Its purpose is a decision about the backlog, so it needs the real increment in the environment users use. A rehearsed demo of slides produces no feedback and changes nothing."
+    },
+    {
+      "name": "Definition of Done",
+      "group": "Scrum Terms",
+      "answer": "The team's shared list of what must be true before work counts as finished",
+      "note": "A list that stops at merged with tests passing counts unreleased code as finished. For a continuously deployed service, adding deployed, observable and a tested rollback closes that gap."
+    },
+    {
+      "name": "Work in progress",
+      "group": "Kanban and Flow Terms",
+      "answer": "Items that have been started but are not yet finished",
+      "note": "Started work that sits waiting still costs attention, because people switch between tasks to keep it moving. Work item age, how long each open item has been in progress, shows which items are stuck."
+    },
+    {
+      "name": "Throughput",
+      "group": "Kanban and Flow Terms",
+      "answer": "How many items a team finishes in a given period of time",
+      "note": "Unlike velocity, it counts finished items, so bigger estimates cannot inflate it. Scrumban teams forecast from it and from cycle time instead of from story points."
+    },
+    {
+      "name": "Velocity",
+      "group": "Kanban and Flow Terms",
+      "answer": "The story points a team finishes per sprint",
+      "note": "Scrum does not require it, and it can rise with no more delivery once estimates grow. Forecast from items finished each week instead, because a bigger estimate cannot inflate a count of finished items."
+    },
+    {
+      "name": "Cycle time",
+      "group": "Kanban and Flow Terms",
+      "answer": "How long one item takes from the moment it starts until it finishes",
+      "note": "It includes waiting as well as working, which is why it grows when too much is open at once. Measuring wait time and work time separately shows where the queues are."
+    },
+    {
+      "name": "Little's law",
+      "group": "Kanban and Flow Terms",
+      "answer": "Average cycle time equals average WIP divided by average throughput",
+      "note": "A team with 12 items open that finishes 3 a week averages four weeks per item. Cap WIP at 6 with the same throughput and the average drops to two weeks, with nobody working harder."
+    },
+    {
+      "name": "Small batches",
+      "group": "What Each XP Practice Buys",
+      "answer": "Changes that are easy to review, test and roll back",
+      "note": "A small change fails in a small way, and the cause is quick to find. DORA's research finds that for most teams, shipping often and breaking less go together."
+    },
+    {
+      "name": "Continuous integration",
+      "group": "What Each XP Practice Buys",
+      "answer": "Small merge conflicts, because no branch drifts far from the shared trunk",
+      "note": "Conflicts grow with how far branches drift apart, and drift grows with time. Merging at least daily keeps every merge small and turns a broken trunk into today's problem, not a release-day surprise."
+    },
+    {
+      "name": "Ten-minute build",
+      "group": "What Each XP Practice Buys",
+      "answer": "Feedback while the change is fresh, so people keep integrating often",
+      "note": "When the full build and test run takes an hour, people batch their changes to avoid waiting. A fast build keeps each integration small and the cause of a failure obvious."
+    },
+    {
+      "name": "Pair programming",
+      "group": "What Each XP Practice Buys",
+      "answer": "Continuous review and shared knowledge, paid for in extra engineer time",
+      "note": "A second person sees every line as it is written, so design mistakes surface while they are cheap to fix. Studies that measured the cost found it partly repaid in fewer defects."
+    },
+    {
+      "name": "When Kanban fits better than Scrum",
+      "group": "When to Choose",
+      "answer": "When work arrives continuously and interruptions are part of the job",
+      "note": "Operations, site reliability and platform teams rarely control what comes in, so a fixed Sprint plan breaks every week. Continuous flow with WIP limits absorbs that work instead."
+    },
+    {
+      "name": "When to use a feature flag",
+      "group": "When to Choose",
+      "answer": "When unfinished code must reach production switched off until release",
+      "note": "A flag is a switch that turns code on without a new deploy, so deploying and releasing become separate steps. Give each release flag an owner, and remove it once the feature is fully out."
+    },
+    {
+      "name": "When a team comparison is fair",
+      "group": "When to Choose",
+      "answer": "Only when you set a team beside its own history over time",
+      "note": "Applications differ widely, so setting two teams' numbers side by side says little about either one. Measure teams and trends, never individual engineers, and keep the numbers out of performance reviews."
+    },
+    {
+      "name": "When long-lived branches still fit",
+      "group": "When to Choose",
+      "answer": "When the software keeps several supported release lines at the same time",
+      "note": "A library that maintains several major versions needs a branch per line. For continuous delivery with one active release, trunk-based development keeps merges small."
+    },
+    {
+      "name": "Deployment frequency",
+      "group": "DORA Metrics",
+      "answer": "How often a team ships to production, per day or per week",
+      "note": "It describes a system, so a per-engineer version has no valid meaning. Compare a team with its own history, because applications that differ widely do not compare fairly."
+    },
+    {
+      "name": "Change lead time",
+      "group": "DORA Metrics",
+      "answer": "How long a commit takes to reach production",
+      "note": "Small batches, strong automated tests and frequent integration are the practices that improve it. Shipping faster without them does not make changes any safer."
+    },
+    {
+      "name": "Change fail rate",
+      "group": "DORA Metrics",
+      "answer": "The share of deployments that need a rollback or an urgent hotfix",
+      "note": "Report it beside a throughput metric, because chasing stability alone produces systems that never change. For most teams, high throughput and high stability show up together."
+    },
+    {
+      "name": "Failed deployment recovery time",
+      "group": "DORA Metrics",
+      "answer": "How long it takes to get service back after a bad release",
+      "note": "It counts recovery from failures that deployments caused, not every incident the team handles. Small changes and a tested rollback in the Definition of Done are what keep it short."
+    },
+    {
+      "name": "Conway's law",
+      "group": "Team Topologies Terms",
+      "answer": "Organizations design systems that copy their own communication structures",
+      "note": "Four groups building a compiler tend to produce a four-pass compiler. The inverse Conway maneuver uses this on purpose: decide the architecture first, then shape the teams to match it."
+    },
+    {
+      "name": "Platform team",
+      "group": "Team Topologies Terms",
+      "answer": "Provides internal services that lower the load on other teams",
+      "note": "Its success is measured by how much faster and more independently the teams that use it deliver, not by its own output. It aims to be consumed as a service through a stable interface."
+    },
+    {
+      "name": "Stream-aligned team",
+      "group": "Team Topologies Terms",
+      "answer": "Owns one area of the business end to end and delivers to users",
+      "note": "Most teams in an organization should be this type, because it ships without handing work to another team. The other three types exist to make these teams faster."
+    },
+    {
+      "name": "Enabling team",
+      "group": "Team Topologies Terms",
+      "answer": "Joins another team for a limited time to build a capability, then leaves",
+      "note": "It works in facilitating mode, teaching rather than doing the work for the other team. The engagement ends when the other team can run the capability on its own."
+    },
+    {
+      "name": "Product Owner",
+      "group": "Scrum Terms",
+      "answer": "Orders the backlog and is accountable for the value delivered",
+      "note": "Ordering the backlog is how value decisions turn into the team's work. When nobody owns that order, the team builds whatever the loudest stakeholder asked for last.",
+      "level": "advanced"
+    },
+    {
+      "name": "Service level expectation",
+      "group": "Kanban and Flow Terms",
+      "answer": "A forecast of how long an item should take, stated with a probability",
+      "note": "An example is 85 percent of items finishing in eight days or less, taken from past cycle times. It reduces estimation to one question: does this item fit, or should it be split?",
+      "level": "advanced"
+    },
+    {
+      "name": "Class of service",
+      "group": "Kanban and Flow Terms",
+      "answer": "A written policy for how a team treats one type of work",
+      "note": "Without one, urgent work interrupts everything with no rules. Capping the expedite class and giving improvement work a fixed share of capacity are the two rules that matter most.",
+      "level": "advanced"
+    },
+    {
+      "name": "Test-driven development",
+      "group": "What Each XP Practice Buys",
+      "answer": "Regression tests as a by-product and code that is safe to refactor",
+      "note": "Writing the failing test first pushes the design toward small interfaces you can test. With AI assistants, the tests you wrote first become the specification the generated code must meet.",
+      "level": "advanced"
+    },
+    {
+      "name": "Refactoring",
+      "group": "What Each XP Practice Buys",
+      "answer": "The freedom to build only for today, because you can reshape code safely",
+      "note": "Small structural changes that keep behavior the same, protected by tests, let you skip speculative flexibility. That is what makes simple design affordable.",
+      "level": "advanced"
+    },
+    {
+      "name": "Collective code ownership",
+      "group": "What Each XP Practice Buys",
+      "answer": "No queue waiting on one person and no knowledge lost when they leave",
+      "note": "Anyone may change any code because tests catch breakage and pairing spreads the knowledge. The cost is a shared standard of care that the whole team keeps.",
+      "level": "advanced"
+    },
+    {
+      "name": "Sustainable pace",
+      "group": "What Each XP Practice Buys",
+      "answer": "A lower defect rate, because tired programmers write more bugs",
+      "note": "The practice protects the quality of the code, not only morale. One week of overtime is sometimes reasonable, but a second one in a row is a management failure.",
+      "level": "advanced"
+    },
+    {
+      "name": "X-as-a-Service",
+      "group": "Team Topologies Terms",
+      "answer": "One team uses another's output through a stable interface with little contact",
+      "note": "It is the target mode for a platform team, because constant meetings do not scale across many consumers. A consumer asking for a daily call wants collaboration on a product meant as a service.",
+      "level": "advanced"
+    },
+    {
+      "name": "When a change can be marked ship",
+      "group": "When to Choose",
+      "answer": "When it is trivial or was already reviewed while pairing",
+      "note": "Ship, show, ask lets each change get the review it needs instead of one gate for everything. Trivial changes then stop waiting in the same queue as risky ones.",
+      "level": "advanced"
+    },
+    {
+      "name": "Deployment rework rate",
+      "group": "DORA Metrics",
+      "answer": "The share of releases that are unplanned fixes for an incident",
+      "note": "It shows how much delivery capacity goes to cleaning up after failures instead of planned work. Together with change fail rate, it makes up DORA's measure of instability.",
+      "level": "advanced"
+    },
+    {
+      "name": "When to use mob programming",
+      "group": "When to Choose",
+      "answer": "For hard design decisions and onboarding that need the whole team",
+      "note": "Putting everyone at one screen is costly, so save it for problems where every voice matters. For routine production code, pairing gets the review benefit at a lower cost.",
+      "level": "advanced"
+    }
+  ]
+}

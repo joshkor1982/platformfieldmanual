@@ -1,0 +1,25 @@
+---
+// A topic's games live on the Games page at /games/#<topic>. This address is
+// kept so old links still work: it forwards there.
+import { TOPICS } from '../../../lib/topic_games.mjs';
+
+export function getStaticPaths() {
+  return TOPICS.map((topic) => ({ params: { topic: topic.key }, props: { topic } }));
+}
+const { topic } = Astro.props;
+const to = `/games/#${topic.key}`;
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>{topic.title} Games | Platform Field Manual</title>
+    <meta name="robots" content="noindex" />
+    <link rel="canonical" href={to} />
+    <meta http-equiv="refresh" content={`0; url=${to}`} />
+    <script is:inline define:vars={{ to }}>location.replace(to);</script>
+  </head>
+  <body>
+    <p><a href={to}>{topic.title} Games</a></p>
+  </body>
+</html>

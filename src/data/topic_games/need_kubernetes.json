@@ -1,0 +1,460 @@
+{
+  "order": [
+    {
+      "title": "Run the Ten-Question Checklist",
+      "steps": [
+        "Answer each of the ten questions yes or no",
+        "Count the yes answers",
+        "Read which tier that count points to",
+        "Check the answers that override the count",
+        "Write the decision down, with the event that reopens it"
+      ],
+      "why": "The count comes from the answers and the tier from the count, so those go first. An override, such as a customer mandate, can reverse the tier, so it comes after it, and the record comes last because it captures the choice and the point at which you choose again."
+    },
+    {
+      "title": "Choose Again When the Simple Option Stops Fitting",
+      "steps": [
+        "Notice two or more signs that the simple option has stopped working",
+        "Answer the ten questions again",
+        "Compare the alternatives against the new need",
+        "Test the smallest option that meets the new need",
+        "Write the new decision down, with a new event that reopens it"
+      ],
+      "why": "The signs tell you when to look again, and the questions and comparison tell you what changed. Testing the smallest option that fits keeps you from treating Kubernetes as the automatic next step, and the record only means something once the test is done."
+    },
+    {
+      "title": "Turn a Single-Host Outage Into a Known Recovery Time",
+      "steps": [
+        "Commit every Compose file and setting to Git",
+        "Back up the data to somewhere other than the host",
+        "Rebuild on a spare machine from Git and restore the backup",
+        "Time the rebuild from start to a working service",
+        "Compare that time with how long users accept being down",
+        "If the rebuild is still too slow, add a second host behind a load balancer"
+      ],
+      "why": "A rebuild needs the configuration and the data to exist off the host first. Only a timed rehearsal tells you whether one host is good enough, so more machines come last and only when the measured time is too long."
+    },
+    {
+      "title": "A kubeadm Cluster Nobody Upgrades Locking Out the Administrators",
+      "steps": [
+        "kubeadm builds the cluster and issues client certificates valid for one year",
+        "The team skips control plane upgrades to save time",
+        "With no upgrade, kubeadm never renews the client certificates",
+        "The client certificates reach their one-year expiry",
+        "The administrators can no longer reach the cluster with their credentials"
+      ],
+      "why": "kubeadm renews client certificates as part of a control plane upgrade. Skipping upgrades removes the renewal, so the expiry arrives with nothing to stop it, which is one reason upgrade work is a fixed cost of owning a cluster.",
+      "level": "advanced"
+    },
+    {
+      "title": "One Site Losing the Link in a Stretched Cluster",
+      "steps": [
+        "The wide-area link to site C drops",
+        "Sites A and B still hold two of three votes, a majority",
+        "Site C holds one of three votes, so it freezes while its running containers keep going",
+        "The default three hundred second toleration for an unreachable node expires",
+        "The control plane at A and B can evict site C's pods",
+        "A Deployment creates replacements at A and B if they have room"
+      ],
+      "why": "The vote count decides which side can still change state, and the frozen side keeps only what was already running. Eviction waits for the toleration timer, and replacements need a controller and free room on the majority side, which is why a site that must work alone needs its own control plane.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Customer Requires Kubernetes and One Person Runs Operations",
+      "stages": [
+        {
+          "evidence": "Contract: the system must run on Kubernetes.\nServices: four.\nOperations: one engineer, shared with two other projects.\nThe system runs in a public cloud with a reliable link to it.",
+          "ask": "The four-service system scores low on the checklist. What do you decide?",
+          "options": [
+            [
+              "Kubernetes, because the contract requires it",
+              true,
+              "The count is a rough guide, and a customer mandate overrides it. What is left to decide is how to run Kubernetes at the lowest cost to this team."
+            ],
+            [
+              "Compose, because four services is a low count",
+              false,
+              "A customer mandate means yes whatever the count. Arguing the count against the contract wastes time the team needs for running the cluster well."
+            ],
+            [
+              "Nomad, because it places work the same way",
+              false,
+              "Nomad schedules work, but it is not Kubernetes. Its jobs, tools and API differ, so it does not meet a Kubernetes requirement."
+            ]
+          ]
+        },
+        {
+          "evidence": "Checklist question 4, two people with time set aside to run,\nupgrade and restore a cluster: no.",
+          "ask": "Who should run the control plane, the cluster's core?",
+          "options": [
+            [
+              "A managed service, such as EKS, GKE or AKS",
+              true,
+              "A no to question 4 rules out running the cluster yourself. The provider upgrades the control plane, and the one engineer upgrades only nodes and add-ons."
+            ],
+            [
+              "The engineer, with kubeadm on three servers",
+              false,
+              "Three self-run members bring backups and restores, certificate care and about three upgrades a year, all on one part-time person."
+            ],
+            [
+              "The engineer, with K3s on one small server",
+              false,
+              "K3s shrinks the install, not the three upgrades a year, and one server is still a control plane this person must run and restore. With a reliable cloud link, a managed service takes that work away."
+            ],
+            [
+              "The engineer, upgrading when there is time",
+              false,
+              "Upgrades that wait for spare time fall behind. A cluster left unupgraded for a year can lock out its administrators."
+            ]
+          ]
+        },
+        {
+          "evidence": "Proposed add-ons: Cilium, Traefik, cert-manager, Longhorn,\nPrometheus, Grafana, Fluent Bit, Kyverno, Velero, Argo CD.",
+          "ask": "How do you set the add-on list?",
+          "options": [
+            [
+              "Keep only the add-ons a requirement needs",
+              true,
+              "Each add-on is a small product with its own releases and security fixes. For one part-time engineer, every add-on with no requirement behind it is upkeep with no return. Upgrade the ones you keep on a fixed schedule."
+            ],
+            [
+              "Keep all ten, since real clusters need add-ons",
+              false,
+              "A cluster needs some add-ons, not every one on a list. Ten add-ons is the upkeep of a much larger system."
+            ],
+            [
+              "Drop the backup tool; the provider has it",
+              false,
+              "The provider looks after its control plane, not your volumes and application data. Backup outside the cluster still does that job."
+            ],
+            [
+              "Add each one the day a service fails without it",
+              false,
+              "Installing under pressure skips the planning and testing an add-on needs. Decide from requirements before launch, not from outages."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Four-Person Team at Six Remote Sites Picks a Platform",
+      "stages": [
+        {
+          "evidence": "Team: four engineers. Nobody has run a Kubernetes cluster.\nSystem: five services at six remote sites, one server per site.\nSite links drop often, sometimes for days.\nNo customer requires Kubernetes.",
+          "ask": "Which fact shapes the answer before you count anything?",
+          "options": [
+            [
+              "Site links drop, sometimes for days",
+              true,
+              "A cluster needs more than half its members to agree, so a site cut off for days cannot take part in a shared cluster. This answer overrides the count: give each site its own setup."
+            ],
+            [
+              "Nobody on the team has run a cluster",
+              false,
+              "That matters, but training or a managed service can close a skills gap. No amount of skill lets a site that is cut off for days take part in a shared cluster."
+            ],
+            [
+              "The system is only five services",
+              false,
+              "Five services is a no to the first question, one input to the count. It does not say where control has to live when links drop."
+            ],
+            [
+              "Six sites hold six machines in all",
+              false,
+              "The machine question counts machines at one site, and each site here has one server. Machines spread across sites do not need a shared scheduler."
+            ]
+          ]
+        },
+        {
+          "evidence": "Checklist result: 0 yes answers out of 10.\nQuestion 10, a problem Kubernetes solves this year: no.",
+          "ask": "What does each site run?",
+          "options": [
+            [
+              "Podman on the one server at each site",
+              true,
+              "Zero yes answers points to one host per site, and one host has no quorum to lose. systemd restarts failed containers, and nothing at the site waits on the remote link."
+            ],
+            [
+              "One K3s cluster spread over three sites",
+              false,
+              "That stretches one quorum across links that drop for days, so a cut-off site freezes. It also hands Kubernetes upgrade work to a team with nobody to do it."
+            ],
+            [
+              "A managed service in the nearest cloud",
+              false,
+              "A managed platform needs a link to the provider. A site cut off for days would stop serving."
+            ],
+            [
+              "A one-node K3s cluster at each site",
+              false,
+              "It survives link loss, but it brings three Kubernetes upgrades a year to a team with no Kubernetes skills and no problem Kubernetes solves. K3s shrinks the install, not the upgrades."
+            ]
+          ]
+        },
+        {
+          "evidence": "The draft decision record holds the context, the choice and its costs.\nThe section 'When We Will Revisit' is empty.",
+          "ask": "What goes in that section?",
+          "options": [
+            [
+              "Events you can count, plus a set review date",
+              true,
+              "A trigger turns 'we chose simple' into 'we chose simple until this happens'. Anyone can check a count, such as services or teams, so the team knows when to answer the ten questions again."
+            ],
+            [
+              "Nothing, since the choice is now settled",
+              false,
+              "Systems grow. With no trigger, the team either never looks again or argues the choice at every meeting."
+            ],
+            [
+              "Whenever the team feels ready for it",
+              false,
+              "Nobody can check a feeling. A trigger has to be something you can count, such as services, teams or servers per site."
+            ],
+            [
+              "A plan to move every site to Kubernetes",
+              false,
+              "That makes the next choice before the facts that should drive it exist. The section says when to choose again, not what to choose."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Homegrown Setup No Candidate Knows",
+      "stages": [
+        {
+          "evidence": "A new engineer joins. After a week with the written documentation,\nthey still cannot ship a small change through the deploy pipeline.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Which parts have no documentation outside the team",
+              true,
+              "A week with the docs is the test that separates a training gap from a homegrown platform. Parts nobody outside the team documents are the ones no candidate already knows."
+            ],
+            [
+              "Whether the hire needs Kubernetes training",
+              false,
+              "That guesses the answer. The week-long test exists to tell a training gap apart from a private, undocumented platform."
+            ],
+            [
+              "Whether the internal docs need more detail",
+              false,
+              "More detail on custom tooling still leaves a skill nobody outside the team has. Find out what is custom first."
+            ],
+            [
+              "Whether a senior hire would have coped better",
+              false,
+              "Seniority does not replace public documentation when the setup exists only inside this team."
+            ]
+          ]
+        },
+        {
+          "evidence": "Three of five pipeline steps are custom shell scripts. One engineer\nwrote them and left last year. No public documentation exists.",
+          "ask": "What does that tell you?",
+          "options": [
+            [
+              "A homegrown setup with no hiring pool",
+              true,
+              "No hiring pool exists for custom scripts with one author and no outside documentation, however long a new engineer studies them. Standard tools are easier to hire for than homegrown ones."
+            ],
+            [
+              "The scripts are fine, since they run daily",
+              false,
+              "Running today says nothing about whether anyone left on the team can change or debug them safely."
+            ],
+            [
+              "The fix is to rehire the engineer who left",
+              false,
+              "That keeps the single point of knowledge instead of removing it."
+            ],
+            [
+              "New hires should learn the scripts' source",
+              false,
+              "Reading undocumented scripts builds a skill that transfers nowhere, which is the problem itself."
+            ]
+          ]
+        },
+        {
+          "evidence": "The team agrees the three custom steps duplicate what standard\ntools already do.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Swap the custom steps for standard tools",
+              true,
+              "Standard tools such as Compose, Ansible, Nomad or Kubernetes come with public documentation and a hiring pool. Document whatever custom part remains."
+            ],
+            [
+              "Write internal docs for the custom scripts",
+              false,
+              "Better internal docs still leave a private skill no candidate brings. Replace the scripts, do not only describe them."
+            ],
+            [
+              "Ask for this exact setup in job adverts",
+              false,
+              "Nobody outside the team has used this setup, so no candidate can meet that requirement."
+            ],
+            [
+              "Hire the author back as a contractor",
+              false,
+              "That keeps the knowledge in one person and depends on that person staying available."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Kubernetes Platform That Takes All the Team's Time",
+      "stages": [
+        {
+          "evidence": "Hours logged this month: platform 142, product features 38.\nThe cluster runs 6 services for one team.",
+          "ask": "What do you gather first?",
+          "options": [
+            [
+              "A list of add-ons and their newest versions",
+              true,
+              "Each add-on is a small product with its own upgrades. The list shows how much platform exists for six services and how far it has fallen behind."
+            ],
+            [
+              "A quote for hiring a second platform engineer now",
+              false,
+              "More people cost more before you know whether the work needs doing at all. Find what drives the hours first."
+            ],
+            [
+              "A plan for a bigger cluster with more nodes",
+              false,
+              "A bigger cluster does not reduce the add-ons or the upgrade cadence. It can raise the bill and leave the cause in place."
+            ],
+            [
+              "Each engineer's time per task, to see who is slow",
+              false,
+              "The hours go to platform upkeep, not slow work. Faster people still have the same add-ons and upgrades to carry."
+            ]
+          ]
+        },
+        {
+          "evidence": "Add-ons: Cilium, Traefik, cert-manager, Longhorn, Prometheus,\nGrafana, Fluent Bit, Kyverno, Velero, Argo CD.\nThe control plane is self-run on three bare-metal servers.",
+          "ask": "What explains the hours?",
+          "options": [
+            [
+              "A self-run control plane and too many add-ons",
+              true,
+              "Cluster upkeep costs about the same for three services as for three hundred. A self-run control plane and ten add-ons is the cost structure of a much larger system."
+            ],
+            [
+              "The team does not know Kubernetes well enough",
+              false,
+              "Nothing here points at a skills gap. The evidence points at scope: a lot of platform for a little product."
+            ],
+            [
+              "The cluster hardware is too small for the load",
+              false,
+              "Nothing shows resource pressure. Small hardware would slow the services, not add platform hours."
+            ],
+            [
+              "The six services are badly written and slow",
+              false,
+              "The team logs the hours against the platform, not the product code. The services are not what this evidence measures."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl version\nClient Version: v1.37.4\nServer Version: v1.34.9\nSupported lines today: 1.35, 1.36 and 1.37.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Go managed, cut add-ons, upgrade on a schedule",
+              true,
+              "That removes the self-run control plane, shrinks the list of products to keep current, and stops upgrades from piling up. If the checklist now scores 0 to 3, move small, stable services to a simpler option."
+            ],
+            [
+              "Upgrade straight from 1.34 to 1.37 this weekend",
+              false,
+              "A kubeadm cluster cannot skip a minor version, so that is three upgrades, each able to remove an API. It also leaves the self-run control plane and ten add-ons that caused the backlog."
+            ],
+            [
+              "Keep every add-on in case a future service needs it",
+              false,
+              "An add-on with no requirement today is upkeep now for a maybe later. It is part of what produced the hours."
+            ],
+            [
+              "Switch the cluster to another network plugin",
+              false,
+              "Nothing points at the network plugin. The cause is platform scope and upgrades that fell behind."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Revisit Trigger Nobody Can Measure",
+      "context": "The record is a year old. The team now runs fourteen services, and nobody agrees whether that is a reason to choose again.",
+      "lines": [
+        "# ADR 0001: Run each site on Podman with systemd, not Kubernetes",
+        "Status: accepted  Date: 2026-12-13",
+        "## Context",
+        "A team of four runs five services at six remote sites, one server each.",
+        "Site links drop often. No customer requires Kubernetes.",
+        "## Decision",
+        "Each site runs its services as Podman containers under systemd.",
+        "## Consequences",
+        "- A site keeps working through any link outage.",
+        "- A server failure stops that site until a spare is in place.",
+        "## When We Will Revisit",
+        "- When the team feels ready for Kubernetes.",
+        "- Otherwise at the review on 2027-12-13."
+      ],
+      "bad": 11,
+      "why": "A trigger has to be something anyone can count. 'Feels ready' gives the team nothing to check, while a service count would have fired at eleven and sent them back to the checklist.",
+      "fix": "- We run more than ten services, or a second team deploys."
+    },
+    {
+      "title": "A Record That Bets an Uptime Contract on One Host",
+      "context": "In month two the server's disk failed. The rebuild took three hours, and the customer invoked the outage penalty.",
+      "lines": [
+        "# ADR 0004: Choose the platform for the order service",
+        "Status: accepted  Date: 2026-12-13",
+        "## Context",
+        "Three services. One team of three, all in one data center.",
+        "The load fits one server with room to spare.",
+        "An outage longer than five minutes breaks the customer contract.",
+        "## Decision",
+        "Run the three services with Docker Compose on one server.",
+        "## Consequences",
+        "- Containers restart on failure; a server failure needs a rebuild.",
+        "## When We Will Revisit",
+        "- We run more than ten services, or a second team deploys."
+      ],
+      "bad": 7,
+      "why": "One host fits only when hours of downtime after a hardware failure are survivable, and this contract allows five minutes. The load still fits one machine, so a second host behind a load balancer buys the redundancy without the cost of a cluster.",
+      "fix": "Run the services on two hosts with Ansible behind a load balancer."
+    },
+    {
+      "title": "A Record That Gives One Part-Time Engineer a Control Plane",
+      "context": "Six months in, the cluster is two minor versions behind and the one operations engineer spends most weeks on cluster upkeep.",
+      "lines": [
+        "# ADR 0003: Run the billing system on Kubernetes",
+        "Status: accepted  Date: 2026-12-13",
+        "## Context",
+        "The customer contract requires Kubernetes. Four services.",
+        "One operations engineer, shared with two other projects.",
+        "The system runs in a public cloud with a reliable link to it.",
+        "## Decision",
+        "Run our own cluster on three servers we install and upgrade ourselves.",
+        "Add only the add-ons a requirement of these services needs.",
+        "## Consequences",
+        "- We upgrade nodes and add-ons on a fixed quarterly schedule.",
+        "## When We Will Revisit",
+        "- The contract changes, or we run more than ten services."
+      ],
+      "bad": 7,
+      "why": "Nobody here has time set aside to run a cluster, and a no to question 4 rules out running the cluster yourself. With a reliable cloud link, a managed service takes the control plane upgrades and leaves nodes and add-ons for the one engineer.",
+      "fix": "Run on a managed Kubernetes service that upgrades the control plane."
+    }
+  ]
+}

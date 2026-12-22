@@ -1,0 +1,564 @@
+{
+  "order": [
+    {
+      "title": "Find Why a Name Will Not Resolve",
+      "steps": [
+        "Check that the CoreDNS container is running",
+        "Read what the container logged when it started",
+        "Ask the server for a name you know it holds",
+        "Ask for the failing name and read the status line"
+      ],
+      "why": "Each check rules out one layer, working outward from the process. You never chase a Corefile bug in a container that never started, or a bad record on a server that is not answering at all."
+    },
+    {
+      "title": "Add a Name to the Hosts File and See It Answer",
+      "steps": [
+        "Add the line 192.0.2.20 db.example.test to the hosts file",
+        "Wait for the hosts reload check, every 5 seconds by default",
+        "Ask the server for db.example.test with dig",
+        "If dig still says NXDOMAIN, send SIGUSR1 to empty the cache"
+      ],
+      "why": "hosts reads its file again on its reload interval, so a new line answers within seconds. If someone asked for the name before you added it, the cache keeps the old not-found answer, and a SIGUSR1 reload empties it."
+    },
+    {
+      "title": "One Query Through the Plugin Chain",
+      "steps": [
+        "A query arrives on port 53 and CoreDNS picks the matching server block",
+        "The query enters that block's plugin chain",
+        "cache answers if it already holds the name",
+        "On a cache miss, hosts answers names listed in its file",
+        "With fallthrough, any other name passes on to forward",
+        "forward sends the query to the upstream resolver"
+      ],
+      "why": "Plugins run in the order compiled into the binary, not the order written in the Corefile, so cache always gets a chance before hosts even when the Corefile lists hosts first."
+    },
+    {
+      "title": "Publish a Changed Record From a Zone File",
+      "steps": [
+        "Edit the record and raise the zone's serial number, such as 2026120901 to 2026120902",
+        "The file plugin's reload check runs, once a minute by default",
+        "The check sees a serial higher than the one in memory",
+        "CoreDNS loads the new zone into memory",
+        "The next query that misses the cache gets the new record"
+      ],
+      "why": "file reloads only when the serial goes up, so it never loads an edit without a higher serial. Even after the load, cache keeps serving the old answer until it expires, so only a query that misses the cache sees the change."
+    },
+    {
+      "title": "A First Lookup From Inside a Pod With search and ndots",
+      "steps": [
+        "The pod's resolv.conf has ndots:5 and the search list default.svc.cluster.local, svc.cluster.local, cluster.local",
+        "An application asks for api.example.org, which has fewer than 5 dots",
+        "The resolver tries api.example.org.default.svc.cluster.local",
+        "The resolver tries api.example.org.svc.cluster.local",
+        "The resolver tries api.example.org.cluster.local",
+        "Only after every search suffix fails does the resolver try api.example.org as given"
+      ],
+      "why": "With ndots:5, the resolver tries a name with fewer than five dots with each search suffix in list order before it tries the name as given. So the first lookup of an external name from a pod pays for several failed lookups. A trailing dot skips the search list.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Every Outside Name Returns SERVFAIL",
+      "stages": [
+        {
+          "evidence": "Names in the hosts file answer fine. Every public\nname, such as example.org, returns SERVFAIL.",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "Read the container log for the failing plugin",
+              true,
+              "The log tells a missing forward (no next plugin found) apart from an unreachable upstream (an i/o timeout) before you change any configuration."
+            ],
+            [
+              "Add example.org as a line in the hosts file",
+              false,
+              "That makes one name answer and hides the fault. Every other public name still fails, and you still do not know why."
+            ],
+            [
+              "Add a second CoreDNS replica behind the Service",
+              false,
+              "A second copy with the same Corefile answers public names the same broken way."
+            ],
+            [
+              "Lower cache 300 to cache 30 in the Corefile",
+              false,
+              "A shorter cache changes how long cache keeps answers. It does not explain why public names fail in the first place."
+            ]
+          ]
+        },
+        {
+          "evidence": "[ERROR] plugin/errors: 2 example.org. A:\nno next plugin found\nThe .:53 block holds hosts with fallthrough,\ncache 300, log and errors.",
+          "ask": "Decide the fix.",
+          "options": [
+            [
+              "Add forward . 192.0.2.1 to the .:53 block",
+              true,
+              "no next plugin found means nothing in the chain answered. hosts passed the name on, and with no forward there is nowhere left to send it."
+            ],
+            [
+              "Remove fallthrough from the hosts block",
+              false,
+              "Then hosts ends the chain itself and still returns SERVFAIL for every name it does not list. Public names need a plugin that asks another server."
+            ],
+            [
+              "Restart the container to reread the Corefile",
+              false,
+              "A restart loads the same Corefile, which still has no forward line, so public names fail the same way."
+            ],
+            [
+              "Raise cache 300 to cache 3600 in the block",
+              false,
+              "The chain never reaches an answer that could be cached. The missing piece is forward itself."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Name You Just Added Still Returns NXDOMAIN",
+      "stages": [
+        {
+          "evidence": "A minute ago you added 192.0.2.20 app.example.test\nto the hosts file.\n$ dig @192.0.2.53 app.example.test\n;; status: NXDOMAIN",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "Check whether anyone queried the name earlier",
+              true,
+              "cache keeps serving a not-found answer it stored before the line existed until that answer expires, even though the file is now correct."
+            ],
+            [
+              "Move hosts above cache in the Corefile block",
+              false,
+              "The order you write never changes the compiled plugin order, so cache still runs first. A cached answer explains the symptom without any Corefile change."
+            ],
+            [
+              "Add a second upstream to the forward line",
+              false,
+              "The upstream is not where this name lives. hosts should answer it, so look at what is answering before hosts gets the query."
+            ],
+            [
+              "Raise the hosts ttl option for the new name",
+              false,
+              "The TTL of future answers does not clear a not-found answer that is already cached."
+            ]
+          ]
+        },
+        {
+          "evidence": "The name was looked up two minutes ago, before\nyou added it. The Corefile has cache 300.",
+          "ask": "Decide the fix.",
+          "options": [
+            [
+              "Send SIGUSR1 to the container to reload it",
+              true,
+              "A reload rebuilds every plugin and empties the cache, so the next query reaches hosts and gets the new line."
+            ],
+            [
+              "Save the hosts file again with the same line",
+              false,
+              "Saving the same content does not touch the cache that is serving the old answer."
+            ],
+            [
+              "Lower the hosts reload interval to 1 second",
+              false,
+              "The reload interval controls how often hosts reads the file. hosts has already read it; the cache is what answers."
+            ],
+            [
+              "Wait up to 300 seconds for the answer to expire",
+              false,
+              "That works in the end, but you need the record now, and a reload clears the old answer at once."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "CoreDNS Pods Crash in a Loop",
+      "stages": [
+        {
+          "evidence": "$ kubectl -n kube-system get pods -l k8s-app=kube-dns\ncoredns-7d9-abc   0/1   CrashLoopBackOff",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "Read the logs of a crashing CoreDNS pod",
+              true,
+              "The loop plugin probes for a forwarding loop at start and stops the server with a Loop ... detected message when it finds one."
+            ],
+            [
+              "Scale the CoreDNS Deployment to more replicas",
+              false,
+              "More replicas each run the same startup probe and crash the same way."
+            ],
+            [
+              "Check the node for an image pull failure",
+              false,
+              "A pull failure shows as ImagePullBackOff. CrashLoopBackOff means the image ran and the process then exited."
+            ],
+            [
+              "Delete and recreate the coredns ConfigMap",
+              false,
+              "Nothing yet points at the ConfigMap's content, only at the pods crashing on start."
+            ]
+          ]
+        },
+        {
+          "evidence": "Log: Loop (127.0.0.53:49821 -> 127.0.0.53:53)\ndetected for zone \".\", see\nhttps://coredns.io/plugins/loop#troubleshooting",
+          "ask": "Decide the cause.",
+          "options": [
+            [
+              "The node resolver on 127.0.0.53 sends queries back",
+              true,
+              "forward . /etc/resolv.conf sends queries to whatever the node calls its resolver, and a stub on 127.0.0.53 that forwards to CoreDNS closes the loop. Point the kubelet's resolvConf at the file that lists the real upstream."
+            ],
+            [
+              "The kubernetes block has the wrong cluster domain",
+              false,
+              "The log names a forwarding loop, not a mismatch between the kubernetes plugin's zone and the cluster domain."
+            ],
+            [
+              "The CoreDNS image on this node is corrupted",
+              false,
+              "A broken image would fail to start the process, not run it long enough to detect and report a loop."
+            ],
+            [
+              "The cluster runs too few CoreDNS replicas",
+              false,
+              "Replica count changes capacity, not where forward sends a query. Every replica reads the same resolv.conf and finds the same loop."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Pod Gets SERVFAIL for an Internal Name",
+      "stages": [
+        {
+          "evidence": "$ dig @10.96.0.10 -p 53 app.internal.example.test\n;; status: SERVFAIL",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "Read the errors plugin lines in the CoreDNS log",
+              true,
+              "errors logs which plugin ran out of options, such as plugin/hosts: no next plugin found, which points at the cause."
+            ],
+            [
+              "Delete the CoreDNS pods so fresh ones start",
+              false,
+              "New pods empty the cache and may hide the problem for a while, without showing which plugin failed."
+            ],
+            [
+              "Point forward at a different upstream resolver",
+              false,
+              "SERVFAIL for an internal name does not by itself point at an upstream; the name may never leave this server's own plugin chain."
+            ],
+            [
+              "Lower the cache TTL so the next try is fresh",
+              false,
+              "Changing how long cache keeps answers does not explain why this name failed."
+            ]
+          ]
+        },
+        {
+          "evidence": "[ERROR] plugin/errors: 2 app.internal.example.test.\nA: plugin/hosts: no next plugin found",
+          "ask": "Decide the cause.",
+          "options": [
+            [
+              "hosts passed the miss on and nothing follows it",
+              true,
+              "no next plugin found means hosts passed the query on and nothing came after it to answer. Add the name to the hosts file, or add the plugin that should handle the miss."
+            ],
+            [
+              "The upstream resolver rejected the forwarded query",
+              false,
+              "The log names the hosts plugin as the one that gave up. The query never reached an upstream."
+            ],
+            [
+              "The hosts block has no fallthrough line at all",
+              false,
+              "Without fallthrough, hosts ends the chain itself and returns SERVFAIL for the miss. It would not pass the query on, so there would be no next plugin to look for."
+            ],
+            [
+              "The cache plugin holds a corrupted entry for it",
+              false,
+              "cache runs before hosts in the chain and only stores answers; it would not produce an error naming the hosts plugin."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Cache That Keeps Old Answers Too Long",
+      "context": "You want a changed address in the hosts file to reach clients within 5 minutes. Today a client can keep getting the old address for up to an hour.",
+      "lines": [
+        ".:53 {",
+        "    hosts /etc/coredns/hosts {",
+        "        reload 5s",
+        "        fallthrough",
+        "    }",
+        "    forward . 192.0.2.1",
+        "    cache 3600",
+        "    log",
+        "    errors",
+        "}"
+      ],
+      "bad": 6,
+      "why": "The number after cache is the longest time, in seconds, that cache keeps an answer, so 3600 can hold an old answer for an hour. cache 300 caps it at 5 minutes.",
+      "fix": "    cache 300"
+    },
+    {
+      "title": "A Service Name With the Wrong Namespace",
+      "context": "The orders pod runs in namespace shop. It calls the Service api, which lives in namespace payments. Every lookup of its API host returns NXDOMAIN.",
+      "lines": [
+        "apiVersion: v1",
+        "kind: Pod",
+        "metadata:",
+        "  name: orders",
+        "  namespace: shop",
+        "spec:",
+        "  containers:",
+        "    - name: orders",
+        "      image: registry.example.org/orders:1.4",
+        "      env:",
+        "        - name: API_HOST",
+        "          value: api.shop.svc.cluster.local"
+      ],
+      "bad": 11,
+      "why": "A Service answers as service.namespace.svc.cluster.local, so the name must carry the namespace the Service lives in. api.shop asks for a Service named api in shop, and no such Service exists.",
+      "fix": "          value: api.payments.svc.cluster.local"
+    },
+    {
+      "title": "A Forward Line That Points Back at CoreDNS",
+      "context": "Outside names should go to the network's resolver at 192.0.2.1. Instead the container exits at start and logs Loop (127.0.0.1:41733 -> 127.0.0.1:53) detected for zone \".\".",
+      "lines": [
+        ".:53 {",
+        "    hosts /etc/coredns/hosts {",
+        "        fallthrough",
+        "    }",
+        "    forward . 127.0.0.1",
+        "    cache 300",
+        "    loop",
+        "    log",
+        "    errors",
+        "}"
+      ],
+      "bad": 4,
+      "why": "Inside the container, 127.0.0.1 port 53 is CoreDNS itself, so forward sends every name the hosts file lacks straight back in. The loop plugin's start probe sees it return and stops the server.",
+      "fix": "    forward . 192.0.2.1"
+    },
+    {
+      "title": "A Denial Cache That Hides New Names Too Long",
+      "context": "The team wants a name added to the hosts file to answer within 30 seconds. A client that asked for the name just before the team added it still gets NXDOMAIN for up to half an hour.",
+      "lines": [
+        ".:53 {",
+        "    hosts /etc/coredns/hosts {",
+        "        reload 5s",
+        "        fallthrough",
+        "    }",
+        "    forward . 192.0.2.1",
+        "    cache {",
+        "        success 9984 3600",
+        "        denial 9984 1800",
+        "    }",
+        "    errors",
+        "}"
+      ],
+      "bad": 8,
+      "why": "A miss on hosts falls through to forward, and cache stores the upstream NXDOMAIN in its denial pool for up to that pool's maximum TTL. Capping denial at 30 seconds bounds how long a stale NXDOMAIN can outlive the new record.",
+      "fix": "        denial 9984 30",
+      "level": "advanced"
+    },
+    {
+      "title": "A Blocking Template That Hides Cluster Names",
+      "context": "The team added a template to answer NXDOMAIN for names under blocked.example.test. Since then every Service name in the cluster returns NXDOMAIN too.",
+      "lines": [
+        ".:53 {",
+        "    errors",
+        "    health",
+        "    ready",
+        "    template ANY ANY {",
+        "        rcode NXDOMAIN",
+        "    }",
+        "    kubernetes cluster.local in-addr.arpa ip6.arpa {",
+        "        pods insecure",
+        "        fallthrough in-addr.arpa ip6.arpa",
+        "    }",
+        "    forward . /etc/resolv.conf",
+        "    loop",
+        "    reload",
+        "}"
+      ],
+      "bad": 4,
+      "why": "template runs before kubernetes in the compiled plugin order. With no zone after ANY ANY it matches every name the block serves, so it answers NXDOMAIN before kubernetes sees the query.",
+      "fix": "    template ANY ANY blocked.example.test {",
+      "level": "advanced"
+    },
+    {
+      "title": "A Rename That Confuses the Client",
+      "context": "dig shows a correct answer for the renamed record, but applications that follow the rewrite silently discard the reply.",
+      "lines": [
+        "example.test:53 {",
+        "    rewrite name suffix .old.example.test. .new.example.test.",
+        "    file /etc/coredns/db.example.test",
+        "    log",
+        "    errors",
+        "}"
+      ],
+      "bad": 1,
+      "why": "The suffix form needs answer auto to rewrite the name in the reply back to what the client asked. Without it, the client receives an answer for a name it never sent and may discard it.",
+      "fix": "    rewrite name suffix .old.example.test. .new.example.test. answer auto",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Check quietly, with no progress meter, that the CoreDNS process at 192.0.2.53 is still alive.",
+      "base": [
+        "curl",
+        "http://192.0.2.53:8080/health"
+      ],
+      "flags": [
+        "-s"
+      ],
+      "extras": [
+        "http://192.0.2.53:9153/metrics",
+        "http://192.0.2.53:53/health",
+        "-v"
+      ],
+      "why": "/health on port 8080 answers OK while the process runs, the quickest proof CoreDNS has not stopped. -s hides the progress meter; 9153 serves metrics and 53 is the DNS port itself."
+    },
+    {
+      "prompt": "CoreDNS will not start on port 5353 and logs address already in use. List the UDP listeners with their process names.",
+      "base": [
+        "sudo",
+        "ss"
+      ],
+      "flags": [
+        "-ulpn"
+      ],
+      "extras": [
+        "-tlpn",
+        "-s",
+        "-x"
+      ],
+      "why": "DNS runs over UDP, and -ulpn lists UDP listeners with the process that holds each port, such as avahi-daemon on 5353. -tlpn shows TCP instead."
+    },
+    {
+      "prompt": "Ask the CoreDNS server at 192.0.2.53, which listens on port 5353, for app.example.test and show the full reply.",
+      "base": [
+        "dig",
+        "@192.0.2.53",
+        "app.example.test"
+      ],
+      "flags": [
+        "-p 5353"
+      ],
+      "extras": [
+        "+short",
+        "-p 53",
+        "@127.0.0.1"
+      ],
+      "why": "Naming the server with @ bypasses your system resolver, so you see what that CoreDNS answers. Without -p 5353, dig asks port 53, where nothing listens."
+    },
+    {
+      "prompt": "The container dnslab still serves an old not-found answer for a name you just added. Reload the Corefile and empty the cache.",
+      "base": [
+        "docker",
+        "kill",
+        "dnslab"
+      ],
+      "flags": [
+        "-s SIGUSR1"
+      ],
+      "extras": [
+        "-s SIGHUP",
+        "-s SIGTERM",
+        "restart"
+      ],
+      "why": "SIGUSR1 reloads the Corefile and rebuilds every plugin, which empties the cache. SIGHUP does nothing in CoreDNS, and SIGTERM shuts it down."
+    },
+    {
+      "prompt": "Check that the coredns ConfigMap, which holds the cluster's Corefile, exists in the kube-system namespace.",
+      "base": [
+        "kubectl",
+        "get",
+        "configmap",
+        "coredns"
+      ],
+      "flags": [
+        "-n kube-system"
+      ],
+      "extras": [
+        "-n default",
+        "secret",
+        "deployment"
+      ],
+      "why": "The cluster's own CoreDNS runs in kube-system and reads its Corefile from the coredns ConfigMap. Add -o yaml when you want to read the Corefile itself."
+    },
+    {
+      "prompt": "A script needs only the address of app.example.test from the server at 192.0.2.53 on port 5353, with nothing else printed.",
+      "base": [
+        "dig",
+        "+short",
+        "@192.0.2.53",
+        "app.example.test"
+      ],
+      "flags": [
+        "-p 5353"
+      ],
+      "extras": [
+        "+answer",
+        "+tcp",
+        "+noall"
+      ],
+      "why": "+short strips everything except the record data, which is what a script wants instead of the full reply."
+    },
+    {
+      "prompt": "Ask the server for the reverse record of the address 198.51.100.10.",
+      "tiles": ["dig", "@192.0.2.53", "-p 53", "-x", "198.51.100.10"],
+      "extras": ["+short", "AAAA", "+tcp"],
+      "why": "-x asks for the PTR record of an address instead of a forward lookup, and dig builds the reverse name for you.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Prove the whoami block on the server is answering, by reading the additional section.",
+      "base": [
+        "dig",
+        "@192.0.2.53",
+        "whoami.example.test",
+        "+noall",
+        "+additional"
+      ],
+      "flags": [
+        "-p 53"
+      ],
+      "extras": [
+        "+short",
+        "+answer",
+        "CH TXT version.bind"
+      ],
+      "why": "whoami reports the client's address in the additional section only, so +short and +answer print nothing useful for it.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Check that Corefile.new in the current directory parses before you deploy it, in a throwaway container.",
+      "tiles": [
+        "docker",
+        "run",
+        "--rm",
+        "-v \"$PWD:/etc/coredns:ro\"",
+        "coredns/coredns:1.15.0",
+        "-conf /etc/coredns/Corefile.new"
+      ],
+      "extras": [
+        "-validate",
+        "-d",
+        "-plugins"
+      ],
+      "why": "CoreDNS has no validate-only flag, so you start the file in a temporary container. A parse error names the plugin, file and line and exits 1, while a good file prints its listener lines.",
+      "level": "advanced"
+    }
+  ]
+}

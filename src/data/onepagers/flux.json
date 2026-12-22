@@ -1,0 +1,99 @@
+{
+  "title": "Flux",
+  "one_line": "Flux is a set of programs inside a Kubernetes cluster that pull the desired setup from Git and keep the cluster matching it.",
+  "panels": [
+    {
+      "title": "GitOps Defined",
+      "diagram": { "kind": "flow", "nodes": ["Commit to Git", "Flux pulls it", "Cluster matches"] },
+      "bullets": [
+        "GitOps keeps a system's desired state as files in Git.",
+        "An agent inside the cluster pulls those files and applies them.",
+        "A change to production is a commit; undoing it is a revert."
+      ]
+    },
+    {
+      "title": "Flux Is Controllers",
+      "diagram": { "kind": "set", "container": "Flux Controllers", "nodes": ["Source", "Kustomize", "Helm", "Notification"] },
+      "bullets": [
+        "A controller is a cluster program that watches one object type.",
+        "Each Flux controller does one job, such as fetching or applying.",
+        "You configure Flux only through Kubernetes objects kept in Git."
+      ]
+    },
+    {
+      "title": "Sources Fetch Content",
+      "diagram": { "kind": "set", "container": "Source Kinds", "nodes": ["Git repository", "OCI registry", "Helm chart index", "S3 bucket"] },
+      "bullets": [
+        "A source checks its location on an interval, such as every minute.",
+        "It stores a packed copy, called an artifact, inside the cluster.",
+        "The other controllers read that artifact instead of fetching themselves."
+      ]
+    },
+    {
+      "title": "Kustomization Applies",
+      "diagram": { "kind": "flow", "nodes": ["Pick a path", "Build", "Apply, prune", "Check health"] },
+      "bullets": [
+        "A Flux Kustomization applies one folder from a source to the cluster.",
+        "Pruning deletes cluster objects you removed from Git.",
+        "It reapplies on a timer, undoing hand edits made with kubectl."
+      ]
+    },
+    {
+      "title": "HelmRelease Installs Charts",
+      "diagram": { "kind": "flow", "nodes": ["Chart source", "Your values", "Install or upgrade"] },
+      "bullets": [
+        "A Helm chart is a packaged app; a HelmRelease installs one.",
+        "The helm-controller upgrades the release when Git changes its spec.",
+        "Hand edits to its resources stay unless drift detection is on."
+      ]
+    },
+    {
+      "title": "From Merge to Cluster",
+      "diagram": { "kind": "flow", "nodes": ["Merge to main", "New revision", "Apply runs", "Status set"] },
+      "bullets": [
+        "Source fleet polls main every minute; new commits apply at once.",
+        "The timer still runs, correcting drift when nothing new arrived.",
+        "flux reconcile asks for an immediate pass instead of waiting."
+      ]
+    },
+    {
+      "title": "Start a Cluster",
+      "diagram": { "kind": "flow", "nodes": ["flux bootstrap", "Commits Flux files", "Flux manages itself"] },
+      "bullets": [
+        "Bootstrap installs the controllers and commits their files to Git.",
+        "From then on, Flux manages its own installation from Git.",
+        "Rerunning bootstrap is safe and upgrades the controllers."
+      ]
+    },
+    {
+      "title": "Find What Is Stuck",
+      "diagram": { "kind": "flow", "nodes": ["List not ready", "Trace the object", "Fix in Git"] },
+      "bullets": [
+        "Every Flux object reports a Ready status with a reason.",
+        "flux trace shows which source and Kustomization manage an object.",
+        "Suspend an object to pause it during a repair, then resume."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "flux check --pre", "does": "Check cluster prerequisites" },
+    { "code": "flux check", "does": "Verify the install is healthy" },
+    { "code": "flux get all -A --status-selector ready=false", "does": "List everything not ready" },
+    { "code": "flux reconcile kustomization <name>", "does": "Apply now, skip the wait" },
+    { "code": "flux suspend kustomization <name>", "does": "Pause during repair" },
+    { "code": "flux resume kustomization <name>", "does": "Resume after a repair" },
+    { "code": "flux trace -n <ns> <kind> <name>", "does": "Show what manages an object" },
+    { "code": "flux bootstrap github --owner=<org>", "does": "Bootstrap a cluster" }
+  ],
+  "nuggets": [
+    "HelmRelease drift detection is off by default.",
+    "Flux undoes a helm upgrade run by hand on its release.",
+    "A chart edit in Git rebuilds only after a version bump.",
+    "A suspended object ignores every commit until you resume it.",
+    "Run flux migrate before every minor Flux upgrade.",
+    "Rerun bootstrap with all original flags; a shorter command drops controllers.",
+    "Pick Argo CD instead when teams want a web interface.",
+    "A change outside the Kustomization's path never reaches the cluster."
+  ],
+  "remember": "Change the cluster by committing to Git; Flux pulls it in and keeps it there."
+}

@@ -1,0 +1,235 @@
+{
+  "title": "Kyverno",
+  "cards": [
+    {
+      "name": "ValidatingPolicy",
+      "group": "policy types",
+      "answer": "Checks a resource against conditions and denies, warns, or records a failure.",
+      "note": "It does the Validate job, such as refusing a Deployment with no team label. Its validationActions decide whether a failure is recorded, warned about or refused."
+    },
+    {
+      "name": "MutatingPolicy",
+      "group": "policy types",
+      "answer": "Changes an incoming resource's fields before any checking of it even runs.",
+      "note": "It does the Mutate job, such as adding a missing label on the way in. Because mutation runs first, a validating policy sees the object as the mutation left it."
+    },
+    {
+      "name": "GeneratingPolicy",
+      "group": "policy types",
+      "answer": "Creates additional objects nobody directly asked for when a trigger appears.",
+      "note": "A new namespace getting its own default-deny NetworkPolicy and ResourceQuota automatically is the classic use for a GeneratingPolicy. The kyverno-background-controller performs the creation, so a missing RBAC permission there is the usual reason nothing shows up."
+    },
+    {
+      "name": "ImageValidatingPolicy",
+      "group": "policy types",
+      "answer": "Checks a signature or attestation on each container before letting the Pod run.",
+      "note": "By default an ImageValidatingPolicy also rewrites a tag to its exact digest on the object it admits. An unsigned or tampered image never starts once you set validationActions to Deny."
+    },
+    {
+      "name": "PolicyException",
+      "group": "policy types",
+      "answer": "Exempts a named resource from a named policy, with an expiry and an owner.",
+      "note": "A required owner and expiry keep a PolicyException from becoming a permanent way around a rule for everyone. Anyone who can create a PolicyException inside its namespace can switch a rule off for their own workload."
+    },
+    {
+      "name": "admission webhook",
+      "group": "how admission works",
+      "answer": "The API server's call to Kyverno before it stores a new or changed object.",
+      "note": "Kyverno rewrites its webhook rules so the API server sends only the kinds and operations installed policies match. If no policy matches Pods, no Pod request ever reaches Kyverno."
+    },
+    {
+      "name": "background scan",
+      "group": "how admission works",
+      "answer": "Rechecks existing resources every hour, so workloads older than the policy get results.",
+      "note": "A scan never blocks or deletes anything, whatever the policy's action says. Set evaluation.background.enabled to false on a policy that reads request.userInfo, because a scan has no requester."
+    },
+    {
+      "name": "fail closed",
+      "group": "how admission works",
+      "answer": "An unanswered webhook call blocks the request instead of letting it through.",
+      "note": "It is Kyverno's default, set by failurePolicy Fail. With the admission controller down, every matching write fails with context deadline exceeded until it answers again."
+    },
+    {
+      "name": "mutation before validation",
+      "group": "how admission works",
+      "answer": "Lets the checking step judge the object as every change left it, not as submitted.",
+      "note": "The API server calls the mutating webhooks first, then the validating webhooks. It stores the object only when every validating webhook allows it."
+    },
+    {
+      "name": "CEL",
+      "group": "policy fields and settings",
+      "answer": "A short formula language for rules, such as object.spec.replicas <= 10.",
+      "note": "Each validation expression must come out true for the object to pass. A syntax or type error leaves the policy not READY, with the error in its status."
+    },
+    {
+      "name": "validationActions",
+      "group": "policy fields and settings",
+      "answer": "Sets whether a failure gets recorded, warned about, or refused.",
+      "note": "Starting with Audit and moving toward Deny is the normal safe rollout path for validationActions. You cannot combine Deny and Warn on the same policy."
+    },
+    {
+      "name": "failurePolicy",
+      "group": "policy fields and settings",
+      "answer": "Decides whether a request is blocked or admitted when Kyverno cannot answer.",
+      "note": "Fail is the safer default, but it blocks every matching request when kyverno-admission-controller goes down. Ignore keeps things moving but lets a request through unchecked during an outage."
+    },
+    {
+      "name": "matchConstraints",
+      "group": "policy fields and settings",
+      "answer": "Names the exact kinds, versions and operations a policy watches for.",
+      "note": "Resources take the plural name the API server uses, so pod matches nothing while pods works. An exclude rule in matchConstraints always wins over an include rule."
+    },
+    {
+      "name": "kyverno-admission-controller",
+      "group": "controllers",
+      "answer": "Serves the webhooks and decides whether each incoming write is allowed.",
+      "note": "Every matching create or update waits on it, so its latency lands on every kubectl apply. Run three replicas and give it enough memory, because a pod killed for memory leaves the webhook one endpoint short."
+    },
+    {
+      "name": "kyverno-background-controller",
+      "group": "controllers",
+      "answer": "Carries out mutation and generation work that happens after admission finishes.",
+      "note": "A queued UpdateRequest object tells it what still needs doing once the original request has returned. A missing RBAC permission on the target kind is the most common reason queued work never completes."
+    },
+    {
+      "name": "kyverno-reports-controller",
+      "group": "controllers",
+      "answer": "Writes each admission and scan result into objects you read with kubectl get polr.",
+      "note": "Each report describes one resource and disappears with it, so reports show current state, not history. It also runs the hourly background scan of objects that already exist."
+    },
+    {
+      "name": "kyverno-cleanup-controller",
+      "group": "controllers",
+      "answer": "Deletes objects on a schedule, including ones whose exemption has expired.",
+      "note": "It runs DeletingPolicy schedules, the Delete job among the five policy jobs. It can also remove a PolicyException when its time is up, so the exemption does not linger."
+    },
+    {
+      "name": "kyverno apply",
+      "group": "CLI commands",
+      "answer": "Checks one or more manifests or a live cluster against a set of policies.",
+      "note": "Running kyverno apply against local manifest files catches a problem before anything reaches a real cluster. Running kyverno apply --cluster against a live cluster only reports, since it denies or changes nothing it finds there."
+    },
+    {
+      "name": "kyverno test",
+      "group": "CLI commands",
+      "answer": "Compares a policy's actual results on fixtures against results written down ahead of time.",
+      "note": "Each test directory holds the policy, good and bad fixtures, and a kyverno-test.yaml listing the expected pass, fail or skip. Running it in CI means you review and test a policy change like any other code."
+    },
+    {
+      "name": "kubectl get polr",
+      "group": "CLI commands",
+      "answer": "Lists the policy reports in a namespace, or in every namespace with -A.",
+      "note": "Each report counts pass, fail, warn, error and skip results for one resource. A denied request stores nothing, so denials never appear here."
+    },
+    {
+      "name": "--require-tests",
+      "group": "CLI commands",
+      "answer": "Fails the CI run when a directory has nothing to check.",
+      "note": "A test fixture file that got renamed or moved away would otherwise let kyverno test pass with nothing checked. --require-tests closes that gap by failing the run when a test directory holds no tests."
+    },
+    {
+      "name": "rolling back a Deny policy",
+      "group": "rolling out policies",
+      "answer": "Set the action to Audit and keep the policy object in place.",
+      "note": "Audit keeps the policy reporting while it blocks nothing. Deleting the policy also deletes its results from every report, so you lose the evidence you need to fix the workloads."
+    },
+    {
+      "name": "a count of zero failures",
+      "group": "rolling out policies",
+      "answer": "Proves nothing until the policy is READY and covers the resources it must.",
+      "note": "Few or no results mean the policy never evaluated anything, which is not the same as passing. An error result means the policy could not evaluate a resource, so it also blocks the move to Deny."
+    },
+    {
+      "name": "a new policy that calls a registry",
+      "group": "rolling out policies",
+      "answer": "Start it with failurePolicy Ignore until the dependency stays reachable and fast.",
+      "note": "A fail-closed policy that waits on a slow registry turns that registry's outage into a cluster-wide deploy outage. Switch it to Fail only once the registry has stayed reachable and fast for a while."
+    },
+    {
+      "name": "denials missing from reports",
+      "group": "rolling out policies",
+      "answer": "A refused request stores nothing, so there is no object to attach a result to.",
+      "note": "Count denials from PolicyViolation events and admission metrics instead of reports. Reports only show admitted resources and what the background scan finds."
+    },
+    {
+      "name": "policy stays not ready",
+      "group": "failure modes",
+      "answer": "Means the engine could not compile the policy's own written expression.",
+      "note": "A CEL syntax error, a type error such as comparing a string with a number, or a reference to an undefined variable are the usual reasons. The exact compile error always sits in that policy's own status.conditionStatus field."
+    },
+    {
+      "name": "webhook timeout breaks all deploys",
+      "group": "failure modes",
+      "answer": "Usually means the admission controller is down, unreachable, or matching its own namespace.",
+      "note": "A Kyverno pod killed for memory, a removed namespace exclusion or a blocked network path are the usual causes. Start with kubectl -n kyverno get pods, since the controller being down is the most common one."
+    },
+    {
+      "name": "generated resources do not appear",
+      "group": "failure modes",
+      "answer": "Usually means the background controller lacks permission to create that kind.",
+      "note": "Granting kyverno-admission-controller a permission never helps here, since creation runs through kyverno-background-controller. The RBAC role also has to name the target kind in its plural resource form."
+    },
+    {
+      "name": "policy is ready but nothing happens",
+      "group": "failure modes",
+      "answer": "Usually means the request never matched what the policy was watching for.",
+      "note": "A singular resource name, a wrong apiGroup, an excluded namespace, or a requester in excludeGroups are the usual causes. Reproducing the check offline with kyverno apply removes the webhook from the question."
+    },
+    {
+      "name": "autogen",
+      "group": "how admission works",
+      "answer": "Extends a policy written for Pods to Deployments, Jobs and other Pod controllers.",
+      "note": "Without it, Kyverno admits a Deployment that breaks the rule and denies only its Pods later, where the controller sees the error and you do not. Narrow the list with spec.autogen.podControllers.controllers or turn it off with enabled: false.",
+      "level": "advanced"
+    },
+    {
+      "name": "matchConditions",
+      "group": "policy fields and settings",
+      "answer": "Filters that run only after the broader kind and operation match already passed.",
+      "note": "Every CEL expression in matchConditions must be true before the rest of a policy applies. An expression that reads an absent field without the optional operator comes out false, so the policy quietly skips the resource.",
+      "level": "advanced"
+    },
+    {
+      "name": "reinvocationPolicy",
+      "group": "policy fields and settings",
+      "answer": "Reruns a policy's mutations when another mutation changed the object afterward.",
+      "note": "Mutations inside one MutatingPolicy run in order, once. Setting reinvocationPolicy to IfNeeded is the fix for ordering problems, where a later mutation changes the object after yours ran.",
+      "level": "advanced"
+    },
+    {
+      "name": "generateExisting",
+      "group": "policy fields and settings",
+      "answer": "Runs a creation rule once against triggers that were in the cluster before it.",
+      "note": "Without generateExisting set to true, only a trigger created after the GeneratingPolicy exists ever causes a new object. Setting generateExisting to true retroactively applies the same creation logic to triggers already in the cluster.",
+      "level": "advanced"
+    },
+    {
+      "name": "--registry",
+      "group": "CLI commands",
+      "answer": "Lets an offline check reach real signature data using local credentials for the test.",
+      "note": "Without --registry, kyverno apply run offline has no way to confirm a signature against a real registry. --registry lets you test an ImageValidatingPolicy accurately outside the cluster.",
+      "level": "advanced"
+    },
+    {
+      "name": "--generate-exceptions",
+      "group": "CLI commands",
+      "answer": "Writes one exemption automatically for every existing violation a scan already found.",
+      "note": "Treat each generated PolicyException as a starting inventory of real problems to fix, never as a final decision. Each one carries a 720-hour default time to live so it does not become permanent.",
+      "level": "advanced"
+    },
+    {
+      "name": "mutation does not appear on the resource",
+      "group": "failure modes",
+      "answer": "Usually means the change rule is not ready, is skipped, or gets overwritten later.",
+      "note": "Another mutating webhook or a controller can overwrite the change after Kyverno runs. An atomic field that Kubernetes replaces as a whole, such as a container's args, needs JSONPatch instead of ApplyConfiguration.",
+      "level": "advanced"
+    },
+    {
+      "name": "signed images are denied or verification times out",
+      "group": "failure modes",
+      "answer": "Usually means kyverno-admission-controller cannot reach the registry, or the match missed.",
+      "note": "Verifying the same signature from a workstation with cosign verify first tells you whether the signature is the real problem. If that passes, the problem is kyverno-admission-controller's path to the registry or to Rekor, not the signature.",
+      "level": "advanced"
+    }
+  ]
+}

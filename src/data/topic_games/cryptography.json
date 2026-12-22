@@ -1,0 +1,505 @@
+{
+  "order": [
+    {
+      "title": "Store a New User's Password",
+      "steps": [
+        "The user picks a password at sign-up",
+        "The server generates a fresh random salt, a value unique to this user",
+        "The server runs Argon2id over the password and salt with 19 MiB of memory and 2 iterations",
+        "The server stores the salt, the settings and the resulting hash, never the password",
+        "At the next login, the server reruns Argon2id with the stored salt and settings and compares"
+      ],
+      "why": "The salt has to exist before the hash can include it, and login can only compare against something already stored. Because Argon2id is one way, the server never needs the password itself again, only the salt and settings to repeat the same work."
+    },
+    {
+      "title": "An Attacker Replacing a File and the Matching Hash",
+      "steps": [
+        "An attacker intercepts a download and the plain hash listed beside it",
+        "The attacker replaces the file with a modified version",
+        "The attacker computes a new hash over the modified file",
+        "The attacker sends the modified file with the new hash",
+        "You hash the file, see a match, and trust it, because hashing takes no key"
+      ],
+      "why": "A hash proves only that the file matches the hash next to it, not that either one came from the publisher. That is why releases sign their checksum list instead of only hashing the files."
+    },
+    {
+      "title": "Send One File With Hybrid Encryption",
+      "steps": [
+        "The sender generates a fresh random shared key for this one file",
+        "The sender encrypts the file with that key and locks the key with the recipient's public key",
+        "The locked key and the encrypted file travel together; the plain shared key never does",
+        "The recipient unlocks the shared key with their private key",
+        "The recipient decrypts the file, and the tamper check confirms nothing changed"
+      ],
+      "why": "The slow key pair only ever touches the small shared key, never the bulk data, which is why this is fast. The recipient needs the shared key back before decrypting, so unlocking it comes first."
+    },
+    {
+      "title": "Derive a Shared Secret With ECDH",
+      "steps": [
+        "Each side generates its own private key",
+        "Each side extracts and shares its public key",
+        "Each side combines its own private key with the other side's public key",
+        "Both sides arrive at the same raw shared secret, which an eavesdropper who saw both public keys cannot compute",
+        "A key derivation function turns the raw secret into the session keys a protocol uses"
+      ],
+      "why": "ECDH only produces a number both sides can compute. It proves nothing about who is on the other end, and a protocol never uses it directly as a key, so authentication and a key derivation function must both follow it.",
+      "level": "advanced"
+    },
+    {
+      "title": "Rehash a Password at Its Next Successful Login After Raising Parameters",
+      "steps": [
+        "Store each password hash in the PHC string format, with its parameters beside it",
+        "Raise the Argon2id work factor for new hashes going forward",
+        "At each user's next successful login, check their password against the old stored parameters",
+        "Rehash the password with the new parameters and store that in place of the old hash"
+      ],
+      "why": "The PHC format stores the parameters each hash used, so you can tell an old hash from a new one and upgrade each password the moment you have the plaintext in hand, without forcing a mass reset.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "sha256sum -c Says FAILED",
+      "stages": [
+        {
+          "evidence": "$ sha256sum -c SHA256SUMS\nrelease.tar.gz: FAILED\nsha256sum: WARNING: 1 computed checksum did NOT match",
+          "ask": "Decide your first step.",
+          "options": [
+            [
+              "Download the file again and recheck it",
+              true,
+              "The most common cause is an incomplete or corrupt download. A fresh copy that passes settles it; one that fails again points at the file or the list."
+            ],
+            [
+              "Install it, since the file size looks right",
+              false,
+              "A FAILED line means the content differs from what the publisher hashed. A file can be the right size and still be cut short, corrupt or changed."
+            ],
+            [
+              "Replace the line in SHA256SUMS with your hash",
+              false,
+              "That makes the check pass by changing the answer key. It hides the mismatch instead of explaining it."
+            ],
+            [
+              "Ask a teammate to send you their own copy",
+              false,
+              "A copy from a chat or a share is a second unknown source. It needs the same check, so the cleaner move is a fresh download from the publisher."
+            ]
+          ]
+        },
+        {
+          "evidence": "The fresh download also says FAILED.\nThe release page lists SHA256SUMS.sig\nbeside SHA256SUMS.",
+          "ask": "Decide the next step.",
+          "options": [
+            [
+              "Verify the signature on SHA256SUMS",
+              true,
+              "The signature tells you whether the checksum list came from the publisher. Do not use the file until both the signature and the checksum pass."
+            ],
+            [
+              "Fetch the file from an unofficial mirror",
+              false,
+              "A mirror you do not control is a weaker source, not a stronger one. Its copy needs the same signed list to mean anything."
+            ],
+            [
+              "Trust it, since both downloads match",
+              false,
+              "Two identical downloads only show the server keeps sending the same bytes. If someone changed those bytes, they match each other and still fail the list."
+            ],
+            [
+              "Hash it with SHA-512 and compare again",
+              false,
+              "The list holds SHA-256 values, so a SHA-512 digest has nothing to compare against."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "openssl enc -d Says bad decrypt",
+      "stages": [
+        {
+          "evidence": "$ openssl enc -d -aes-256-cbc -pbkdf2\n  -in secret.env.enc -pass pass:lab-only\nbad decrypt",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "The -iter value used when it was encrypted",
+              true,
+              "Without -iter, OpenSSL uses 10,000 iterations, so a file encrypted with -iter 600000 fails to decrypt unless you repeat that exact flag."
+            ],
+            [
+              "Other passwords the team might have used",
+              false,
+              "openssl enc cannot tell a wrong password apart from a wrong iteration count, and the options are the simpler fact to rule out first."
+            ],
+            [
+              "A new secret, since this file seems lost",
+              false,
+              "Throwing away the only copy of the secret before ruling out a flag mismatch risks losing it for nothing."
+            ],
+            [
+              "The cipher, switched to -aes-256-gcm",
+              false,
+              "openssl enc refuses GCM with a different error; that cipher is not available in this command at all."
+            ]
+          ]
+        },
+        {
+          "evidence": "Re-run with -iter 600000.\nDecryption succeeds.",
+          "ask": "Decide what to do going forward.",
+          "options": [
+            [
+              "Use age, a tool with no count to set, for new files",
+              true,
+              "age encrypts under a random key with no iteration count to match, and it also detects tampering, which openssl enc never does."
+            ],
+            [
+              "Drop -pbkdf2 so OpenSSL picks the count itself",
+              false,
+              "Without -pbkdf2, openssl enc derives the key with a single round of SHA-256, far weaker than PBKDF2 at any iteration count."
+            ],
+            [
+              "Memorize -iter 600000 and type it every time",
+              false,
+              "Relying on memory for a security setting is the same fragile setup that failed here."
+            ],
+            [
+              "Save the -iter value inside the encrypted file",
+              false,
+              "openssl enc has no way to carry that value in the file; you must give it again on every command."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "An Algorithm Is Not Found",
+      "stages": [
+        {
+          "evidence": "$ openssl genpkey -algorithm ML-KEM-768 -out mlkem.key\nAlgorithm ML-KEM-768 not found",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "openssl version, to see which build ran",
+              true,
+              "The exact build matters: on macOS the first openssl on PATH is often LibreSSL, which has no ML-KEM support at all, whatever flag you pass."
+            ],
+            [
+              "Whether ML-KEM-768 is a valid key size",
+              false,
+              "The error names the whole algorithm as not found, not a size parameter."
+            ],
+            [
+              "Your Homebrew packages, upgraded all at once",
+              false,
+              "Upgrading everything is a far larger change than checking which openssl binary is running, and it may not change which one the shell finds first."
+            ],
+            [
+              "RSA instead, so that a key gets made",
+              false,
+              "Switching algorithms works around the error without ever explaining why ML-KEM was missing."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ openssl version\nLibreSSL 3.3.6",
+          "ask": "Decide the fix.",
+          "options": [
+            [
+              "Install OpenSSL 3.5+ and put it first in PATH",
+              true,
+              "LibreSSL's openssl command has no ML-KEM keys, kdf or mac, so the fix is reaching a real OpenSSL build, not configuring this one further."
+            ],
+            [
+              "Upgrade LibreSSL to its newest version",
+              false,
+              "Newer LibreSSL uses ML-KEM only inside TLS; its openssl command still lacks ML-KEM keys, kdf and mac."
+            ],
+            [
+              "Pass -provider legacy to the same command",
+              false,
+              "A provider flag selects among OpenSSL's own providers; a LibreSSL binary lacks the algorithm no matter which provider flag you pass."
+            ],
+            [
+              "Generate the key as RSA-3072 for now and move on",
+              false,
+              "That avoids the missing feature instead of fixing which openssl binary the shell finds first."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "A Nonce Was Reused",
+      "stages": [
+        {
+          "evidence": "A design review finds a process\nkeeps its own AES-GCM nonce counter\nin a file baked into a VM snapshot\nused to clone new instances.",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "Whether all clones start from one saved counter",
+              true,
+              "A cloned instance started from the same snapshot restarts the same counter from the same point, so two different instances can emit the same nonce under the same key with no error from either."
+            ],
+            [
+              "The logs, for an error from the AEAD cipher",
+              false,
+              "Nonce reuse raises no error at all under AES-GCM or ChaCha20-Poly1305; this is a design-review finding, not a runtime symptom."
+            ],
+            [
+              "Whether the key is long enough, such as 256 bits",
+              false,
+              "The key can be perfectly strong; the problem is the nonce repeating under that key, not the key's size or generation."
+            ],
+            [
+              "The TLS certificate chain on the service in front",
+              false,
+              "This is about an AEAD nonce inside the application, not a certificate chain."
+            ]
+          ]
+        },
+        {
+          "evidence": "Confirmed: two cloned instances\nencrypted different messages with\nthe same key and the same nonce.",
+          "ask": "Decide the fix.",
+          "options": [
+            [
+              "Retire the key and derive a fresh key per instance",
+              true,
+              "Reuse under AES-GCM leaks the authentication key and lets an attacker forge messages under that key, so you must retire the key. A key per instance means clones can never share a counter again."
+            ],
+            [
+              "Keep the key but start the counter from a new value",
+              false,
+              "The authentication key may already have leaked, so forgeries stay possible under the old key whatever the counter does next."
+            ],
+            [
+              "Switch the cipher from AES-GCM to AES-CBC",
+              false,
+              "CBC is unauthenticated and does not solve a nonce management problem; it removes the only protection against tampering that AES-GCM provides."
+            ],
+            [
+              "Widen the nonce but keep tracking it the same way",
+              false,
+              "A larger nonce does not fix a counter that restarts from the same saved value on every clone."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Password Hashing Config That Looks Right at a Glance",
+      "context": "This configuration uses Argon2id, but a security review flags it as too weak against attackers guessing passwords on graphics cards.",
+      "lines": [
+        "# auth-config.yaml",
+        "password_hashing:",
+        "  algorithm: argon2id",
+        "  memory_kib: 19456",
+        "  iterations: 1",
+        "  parallelism: 1"
+      ],
+      "bad": 4,
+      "why": "The recommended Argon2id minimum is 19 MiB of memory (19456 KiB) with 2 iterations and 1 lane. Dropping to 1 iteration falls below that minimum, even though the memory setting alone looks correct.",
+      "fix": "  iterations: 2"
+    },
+    {
+      "title": "A Release Script That Ignores Its Own Signature Check",
+      "context": "This release verification script prints release verified even when the checksum file's signature does not check out.",
+      "lines": [
+        "#!/bin/sh",
+        "set -eu",
+        "openssl pkeyutl -verify -pubin -inkey ed.pub \\",
+        "  -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig || true",
+        "sha256sum -c SHA256SUMS",
+        "echo \"release verified\""
+      ],
+      "bad": 3,
+      "why": "The trailing || true swallows a failed signature check, so set -e never stops the script and it runs on to the checksum check and the success message. Signing the checksum file exists to close exactly that gap.",
+      "fix": "  -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig"
+    },
+    {
+      "title": "A Backup Script That Exposes Its Own Password",
+      "context": "The script encrypts correctly, but while it runs, a teammate who types ps aux on the same shared host sees the backup password in plain text.",
+      "lines": [
+        "#!/bin/sh",
+        "set -eu",
+        "openssl enc -aes-256-cbc -pbkdf2 -iter 600000 \\",
+        "  -salt -in \"$1\" -out \"$1.enc\" \\",
+        "  -pass pass:\"$BACKUP_PASSWORD\"",
+        "echo \"encrypted $1\""
+      ],
+      "bad": 4,
+      "why": "The pass: form puts the password on the command line, which the process list shows to every user on the host for as long as the command runs. The env: form reads the same variable without ever printing it there.",
+      "fix": "  -pass env:BACKUP_PASSWORD"
+    },
+    {
+      "title": "A Key Script That Leaves the Key Readable",
+      "context": "After this script runs, ls -l shows /etc/app/keys/session.key as -rw-r--r--, and a review flags a secret that every user on the host can read.",
+      "lines": [
+        "#!/bin/sh",
+        "set -eu",
+        "umask 022",
+        "mkdir -p /etc/app/keys",
+        "openssl rand -hex 32 > /etc/app/keys/session.key",
+        "echo \"key written\""
+      ],
+      "bad": 2,
+      "why": "A shell redirect creates the file with the mode your file mode mask allows, and 022 leaves it readable by everyone. 077 limits new files to their owner; openssl genpkey sets 0600 itself, but a redirect does not.",
+      "fix": "umask 077"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Check every file named in the checksum list SHA256SUMS against the fingerprint saved for it.",
+      "base": [
+        "sha256sum",
+        "SHA256SUMS"
+      ],
+      "flags": [
+        "-c"
+      ],
+      "extras": [
+        "sha512sum",
+        "-b",
+        "SHA256SUMS.sig"
+      ],
+      "why": "sha256sum -c rehashes each listed file and prints OK or FAILED, exiting nonzero on any mismatch so a script can stop on it."
+    },
+    {
+      "prompt": "Generate 32 random bytes from the operating system's generator, printed as hex.",
+      "base": [
+        "openssl",
+        "rand"
+      ],
+      "flags": [
+        "-hex 32"
+      ],
+      "extras": [
+        "-base64 32",
+        "-hex 16",
+        "genpkey"
+      ],
+      "why": "openssl rand draws from the operating system's generator, the source to trust for a key, token or nonce. -hex 32 means 32 bytes, which print as 64 hex characters."
+    },
+    {
+      "prompt": "Hash a file with SHA-256 using OpenSSL, anywhere OpenSSL is installed.",
+      "tiles": ["openssl", "dgst", "-sha256", "hello.txt"],
+      "extras": ["sha256sum", "-sha3-256", "-blake2b512"],
+      "why": "openssl dgst covers every digest the build supports, so naming -sha256 picks the one you want from all of them."
+    },
+    {
+      "prompt": "Generate a private key for new signing work with the default signing algorithm, saved as signing.key.",
+      "base": [
+        "openssl",
+        "genpkey"
+      ],
+      "flags": [
+        "-algorithm ed25519",
+        "-out signing.key"
+      ],
+      "extras": [
+        "-algorithm RSA",
+        "-algorithm X25519",
+        "-out signing.pub"
+      ],
+      "why": "Ed25519 is the default for new signatures: its keys and signatures have a fixed size, and its signing nonce comes from the key and message, removing a mistake that has leaked real signing keys. X25519 agrees on shared keys; it does not sign."
+    },
+    {
+      "prompt": "Encrypt a file to a recipient with age, the authenticated choice over openssl enc.",
+      "tiles": ["age", "-R lab.agepub", "-o secret.env.age", "secret.env"],
+      "extras": ["age -d", "-i lab.agekey", "openssl enc -aes-256-gcm"],
+      "why": "age encrypts under a random key with an AEAD cipher, so a modified file fails to decrypt instead of silently producing garbage the way unauthenticated openssl enc does.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Generate an identity and its recipient for age, the current default post-quantum key type.",
+      "base": [
+        "age-keygen"
+      ],
+      "flags": [
+        "-o lab.agekey"
+      ],
+      "extras": [
+        "age-keygen -y",
+        "age -R",
+        "openssl genpkey"
+      ],
+      "why": "Since age 1.4, age-keygen generates a post-quantum hybrid key by default, with no extra flag needed.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Sign a file with an Ed25519 key, signing the message itself rather than a digest.",
+      "base": [
+        "openssl",
+        "pkeyutl"
+      ],
+      "flags": [
+        "-sign",
+        "-inkey ed.key",
+        "-in hello.txt",
+        "-out hello.sig",
+        "-rawin"
+      ],
+      "extras": [
+        "-sigopt rsa_padding_mode:pss",
+        "-pubin",
+        "openssl dgst"
+      ],
+      "why": "-rawin tells OpenSSL to sign the message itself, as the Ed25519 standard requires, instead of hashing it first the way RSA and ECDSA signing do.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Compute an HMAC-SHA256 tag over a file with a given key.",
+      "tiles": ["openssl", "mac", "-digest SHA256", "-macopt key:lab-key", "-in hello.txt", "HMAC"],
+      "extras": ["openssl dgst", "-macopt hexkey:", "openssl kdf"],
+      "why": "HMAC hashes in two passes with the key, which is what stops the length-extension attack a plain keyed hash would allow.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Decrypt a CBC file with openssl enc, matching the iteration count used to encrypt and reading the password from the SECRET_PASSWORD variable.",
+      "base": [
+        "openssl",
+        "enc"
+      ],
+      "flags": [
+        "-d",
+        "-in secret.env.enc",
+        "-aes-256-cbc",
+        "-pbkdf2",
+        "-iter 600000",
+        "-pass env:SECRET_PASSWORD"
+      ],
+      "extras": [
+        "-pass pass:lab-only",
+        "-aes-256-gcm",
+        "age -d"
+      ],
+      "why": "Without the exact -iter value, OpenSSL derives a different key and fails with bad decrypt, which looks identical to a wrong password. The env: form keeps the password out of the process list, where pass: would show it to every user.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Measure how long Argon2id takes at given parameters, before choosing them for production.",
+      "tiles": [
+        "openssl",
+        "kdf",
+        "-keylen 32",
+        "-kdfopt pass:correct-horse",
+        "-kdfopt salt:saltsaltsaltsalt",
+        "-kdfopt iter:2",
+        "-kdfopt memcost:19456",
+        "-kdfopt lanes:1",
+        "ARGON2ID"
+      ],
+      "extras": [
+        "openssl mac",
+        "-kdfopt lanes:4",
+        "b3sum"
+      ],
+      "why": "Memory cost multiplies by concurrent logins, so timing the real parameters on production hardware catches a login-latency problem before it ships.",
+      "level": "advanced"
+    }
+  ]
+}

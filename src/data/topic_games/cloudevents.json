@@ -1,0 +1,417 @@
+{
+  "order": [
+    {
+      "title": "Shipping an Incompatible Change to an Event",
+      "steps": [
+        "Confirm the change removes or renames a field in data, which breaks old consumers",
+        "Give the new event a new type, such as com.example.order.placed.v2, and a new dataschema",
+        "Have the producer send both the old and the new type",
+        "Move each consumer to subscribe to the new type",
+        "Stop sending the old type once no consumer reads it"
+      ],
+      "why": "Consumers pick events by exact type, so the new type must exist and be flowing before any consumer can switch to it, and the old type can stop only after the last consumer has left it."
+    },
+    {
+      "title": "Carrying an Image in a Structured JSON Event",
+      "steps": [
+        "The producer Base64-encodes the image bytes",
+        "The producer puts the encoded text in data_base64 and sends the JSON event",
+        "The consumer sees Content-Type application/cloudevents+json and parses the body",
+        "The consumer finds data_base64 instead of data",
+        "The consumer Base64-decodes the value back into image bytes"
+      ],
+      "why": "JSON cannot hold raw bytes, so encoding has to happen before the event is built, and the consumer can only look for data_base64 after Content-Type has told it the event is in the body."
+    },
+    {
+      "title": "Fixing a Request Rejected for Oversized Headers",
+      "steps": [
+        "Resend the binary-mode request with curl -v and read the 431 status line",
+        "Count the ce- extension headers and the length of each value",
+        "Move metadata routing does not need into data, or switch the producer to structured mode",
+        "Resend and confirm the receiver logs the event"
+      ],
+      "why": "You cannot shrink what you have not measured, and the fix has to come before the resend that proves it; structured mode works because it carries every attribute in the body instead of in headers."
+    },
+    {
+      "title": "Telling the Three HTTP Content Modes Apart",
+      "steps": [
+        "Read the Content-Type header of the incoming request",
+        "If it starts with application/cloudevents-batch, parse the body as an array of events",
+        "Else, if it starts with application/cloudevents, parse the body as one JSON event",
+        "Else, read the attributes from the ce- headers and treat the body as data"
+      ],
+      "why": "The batch value also starts with application/cloudevents, so testing the plain prefix first would parse a batch as one event; binary mode is the fallback because its Content-Type is only the payload's own media type.",
+      "level": "advanced"
+    },
+    {
+      "title": "An Event With No Data Erasing a Key on Kafka",
+      "steps": [
+        "The producer sends an event with no data in Kafka binary mode",
+        "The attributes go into ce_ headers and the record value is empty",
+        "Kafka treats the record with no value as a tombstone for its key",
+        "Compaction runs on the topic",
+        "Compaction deletes earlier records with the same key"
+      ],
+      "why": "Each step causes the next: binary mode puts only data in the value, an empty value is what Kafka reads as a tombstone, and the tombstone deletes earlier records only when compaction runs.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Consumer Finds No Attributes Where It Looks",
+      "stages": [
+        {
+          "evidence": "Consumer code expects ce- headers on every incoming request. Today it logs: no ce-id header found. Payload: {\"specversion\":\"1.0\",\"id\":\"00042\",...}",
+          "ask": "Choose the first thing to check.",
+          "options": [
+            [
+              "The Content-Type header of the request",
+              true,
+              "Content-Type is the one field that tells you which content mode the producer used, which settles whether looking for headers was ever the right place to look."
+            ],
+            [
+              "Whether the id attribute is missing",
+              false,
+              "The payload shown already contains an id value; the consumer failed to find any ce- headers at all, which points at the wrong location, not a missing attribute."
+            ],
+            [
+              "The version of the producer's SDK",
+              false,
+              "The logged body is a complete event with specversion and id, so the attributes arrived intact; the question is only where the consumer looked for them."
+            ],
+            [
+              "Whether the request body was cut short",
+              false,
+              "The full JSON body arrived and was logged intact, which rules out a dropped or truncated request."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ docker compose logs receiver --no-color\nreceiver-1 | {\"headers\": {\"Content-Type\": \"application/cloudevents+json\"}, \"body\": \"{...}\"}",
+          "ask": "Content-Type is application/cloudevents+json. What does this tell you?",
+          "options": [
+            [
+              "Structured mode, so every attribute is inside the JSON body",
+              true,
+              "A Content-Type that starts with application/cloudevents means structured mode, so the attributes were never going to appear as ce- headers."
+            ],
+            [
+              "It is binary mode with a mislabeled Content-Type",
+              false,
+              "Binary mode's Content-Type carries datacontenttype, such as application/json, not a value that starts with application/cloudevents; this value matches structured mode exactly."
+            ],
+            [
+              "The event is invalid because it has no ce- headers",
+              false,
+              "A structured-mode event is not malformed for lacking ce- headers; the specification does not require them in that mode."
+            ],
+            [
+              "The producer sent a batch of several events in one body",
+              false,
+              "Batched mode's Content-Type starts with application/cloudevents-batch, not plain application/cloudevents."
+            ]
+          ]
+        },
+        {
+          "evidence": "(Consumer code only reads ce-* headers.)",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Read Content-Type first, then look in headers or body",
+              true,
+              "Reading Content-Type before deciding where to look is the one rule that works for every mode the producer might choose. An SDK does this for you."
+            ],
+            [
+              "Make the producer always send binary mode instead",
+              false,
+              "The producer is free to choose either mode; the consumer, not the producer, is the side that assumed a mode without checking."
+            ],
+            [
+              "Add a ce-id header to every structured-mode request",
+              false,
+              "Copying attributes into headers patches this producer only; the next producer that picks structured mode breaks the consumer again."
+            ],
+            [
+              "Switch the consumer to an SDK that reads binary mode only",
+              false,
+              "An SDK scoped to one mode leaves the consumer unable to read whichever mode the producer sends, which is the same gap as before."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Kafka Consumer Finds No ce-id Header",
+      "stages": [
+        {
+          "evidence": "Consumer code ported from an HTTP service logs: no ce-id header found on this Kafka record.",
+          "ask": "Choose the first thing to do.",
+          "options": [
+            [
+              "Print a few records with their headers",
+              true,
+              "The Kafka console consumer with print.headers=true shows each record's real header names, so you see whether the attributes are there under another prefix or not in the headers at all."
+            ],
+            [
+              "Read the producer's HTTP access logs for errors",
+              false,
+              "This record arrived over Kafka; the HTTP logs, if they even exist for this path, say nothing about what the Kafka binding wrote onto this record."
+            ],
+            [
+              "Reset the consumer group's offsets",
+              false,
+              "Resetting offsets re-reads the same records with the same header-name assumption and fails the same way."
+            ],
+            [
+              "Delete the topic and create it again",
+              false,
+              "Recreating the topic does not change which header prefix the Kafka binding uses; the same mismatch would reappear on the first new record."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ bin/kafka-console-consumer.sh ... --formatter-property print.headers=true\nHeaders: ce_specversion=1.0,ce_id=a3b1f6e2-0001,ce_source=urn:example:orders,content-type=application/json\t...",
+          "ask": "The real headers use ce_ with an underscore. What is the cause?",
+          "options": [
+            [
+              "Kafka's binding uses ce_, while HTTP uses ce-",
+              true,
+              "HTTP and Kafka use different header naming for the same attributes, so code written for one binding's names finds nothing under the other binding's names."
+            ],
+            [
+              "The producer sent the event in structured mode",
+              false,
+              "Structured mode would put the attributes in the record value with only a content-type header present; here every attribute already appears as its own header, which is binary mode."
+            ],
+            [
+              "The topic has log compaction turned on",
+              false,
+              "Compaction affects which old records survive over time; it has no effect on which prefix a binding writes for the attributes on a given record."
+            ],
+            [
+              "The broker version is too old for headers",
+              false,
+              "The consumer is reading real header values right now, which means this broker already supports record headers."
+            ]
+          ]
+        },
+        {
+          "evidence": "(Consumer code: headers.get(\"ce-id\"))",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Read ce_id and the other ce_ names, or use the SDK",
+              true,
+              "Matching the prefix the Kafka binding writes, or letting the SDK's Kafka binding handle it, is what makes the attributes visible to this consumer."
+            ],
+            [
+              "Make the producer write HTTP-style ce- headers on Kafka",
+              false,
+              "The Kafka protocol binding defines the underscore prefix; a producer that wrote hyphenated headers instead would not be following the binding other Kafka consumers expect."
+            ],
+            [
+              "Raise max.poll.records on the consumer side",
+              false,
+              "A polling setting controls how many records a consumer fetches at once; it has no effect on which header names are present on each record."
+            ],
+            [
+              "Set the topic's cleanup.policy to delete instead",
+              false,
+              "Cleanup policy controls retention and compaction, not which header prefix the Kafka binding writes for CloudEvents attributes."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Events Without Data Disappear From a Compacted Kafka Topic",
+      "stages": [
+        {
+          "evidence": "Events with no data, sent to a compacted topic, vanish along with earlier records under the same key.",
+          "ask": "Choose the first command to run.",
+          "options": [
+            [
+              "Describe the topic's cleanup.policy",
+              true,
+              "kafka-configs.sh --describe on the topic shows its cleanup.policy, which confirms whether compaction is even active before you look for a cause tied to compaction."
+            ],
+            [
+              "Resend every event that went missing",
+              false,
+              "Resending without knowing the cause repeats the same silent loss if the records are still sent as binary-mode tombstones."
+            ],
+            [
+              "Raise the topic's retention.ms value",
+              false,
+              "Compaction removes old records for a key regardless of time-based retention, so a longer retention window does not stop a tombstone from taking effect."
+            ],
+            [
+              "Switch the topic to more partitions",
+              false,
+              "Partition count affects throughput and ordering scope, not whether a record with no value is treated as a tombstone."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ bin/kafka-configs.sh ... --describe\ncleanup.policy=compact",
+          "ask": "Compaction is active on the topic. What is the likely cause?",
+          "options": [
+            [
+              "Each event with no data was written as a Kafka tombstone",
+              true,
+              "In Kafka binary mode only data goes in the record value, so an event without data leaves it empty, and compaction treats an empty value as a delete marker, a tombstone, for the key. Confirm the producer sent the key with a null value before you settle on it."
+            ],
+            [
+              "The consumer group's offsets reset to the beginning",
+              false,
+              "An offset reset would replay records that still exist; it would not explain records disappearing from the topic itself."
+            ],
+            [
+              "The schema registry rejected each event without data",
+              false,
+              "A schema registry rejection would stop the record from being produced at all, not delete earlier records sharing its key after it was produced."
+            ],
+            [
+              "The broker's disk filled up and dropped old records",
+              false,
+              "A full disk produces write errors and alerts on the broker, not a silent, compaction-shaped removal of specific keys."
+            ]
+          ]
+        },
+        {
+          "evidence": "(Confirmed: producer sends data-less events for a status update, in binary mode.)",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Send events with no data in structured mode",
+              true,
+              "Structured mode's value is the full JSON event, so it is never empty even when data is absent, and compaction no longer reads it as a tombstone."
+            ],
+            [
+              "Add a dummy data field with a placeholder value",
+              false,
+              "A fabricated field changes what the event claims happened and still leaves every other data-less event, including ones this producer is not aware of, exposed to the same tombstone behavior."
+            ],
+            [
+              "Have consumers skip records that have no value",
+              false,
+              "Compaction deletes the earlier records on the broker itself; what a consumer skips cannot bring back history that is already gone."
+            ],
+            [
+              "Move the producer to a different, new topic",
+              false,
+              "A new topic with the same compaction policy and the same binary-mode data-less events hits the identical tombstone behavior."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Producer That Reuses One id for Every Update",
+      "context": "The consumer stores source and id to skip repeats. It processes the first status update for each order and drops every later update for that order as a duplicate.",
+      "lines": [
+        "def status_event(order, status):",
+        "    return CloudEvent(",
+        "        {",
+        "            \"type\": \"com.example.order.updated\",",
+        "            \"source\": \"urn:example:orders\",",
+        "            \"id\": order[\"orderId\"],",
+        "        },",
+        "        {\"orderId\": order[\"orderId\"], \"status\": status},",
+        "    )"
+      ],
+      "bad": 5,
+      "why": "Two events with the same source and id may be treated as the same event, so the consumer is right to drop the second one. A producer reuses an id only when it resends the same event; each new occurrence needs a new id, such as a UUID.",
+      "fix": "            \"id\": str(uuid.uuid4()),"
+    },
+    {
+      "title": "A Structured Event Sent With the Payload's Media Type",
+      "context": "The producer means to send structured mode. The receiver, which follows the Content-Type rule, treats the request as binary mode and reports no ce-id header.",
+      "lines": [
+        "POST / HTTP/1.1",
+        "Host: events.example.com",
+        "Content-Type: application/json",
+        "",
+        "{\"specversion\":\"1.0\",\"id\":\"00002\",",
+        " \"source\":\"urn:example:producer\",",
+        " \"type\":\"com.example.order.placed\",",
+        " \"datacontenttype\":\"application/json\",",
+        " \"data\":{\"orderId\":\"example-002\"}}"
+      ],
+      "bad": 2,
+      "why": "In structured mode the Content-Type names the event format, not the payload type. With application/json the receiver sees no CloudEvents prefix, assumes binary mode and looks for ce- headers that are not there.",
+      "fix": "Content-Type: application/cloudevents+json"
+    },
+    {
+      "title": "An HTTP Header Using the Kafka Prefix",
+      "context": "An HTTP consumer built to the CloudEvents HTTP binding finds no ce-id header on this request.",
+      "lines": [
+        "POST / HTTP/1.1",
+        "ce-specversion: 1.0",
+        "ce_id: a3b1f6e2-0001",
+        "ce-source: urn:example:orders",
+        "ce-type: com.example.order.placed",
+        "Content-Type: application/json",
+        "",
+        "{\"orderId\":\"example-001\"}"
+      ],
+      "bad": 2,
+      "why": "The HTTP binding prefixes every attribute header with ce- and a hyphen. ce_id uses the Kafka binding's underscore instead, so an HTTP consumer reading for ce-id finds nothing.",
+      "fix": "ce-id: a3b1f6e2-0001"
+    },
+    {
+      "title": "An MQTT 5 User Property Using the HTTP Prefix",
+      "context": "A subscriber on MQTT 5 reads specversion, source and type from the User Properties but finds no id.",
+      "lines": [
+        "PUBLISH",
+        "Content Type: application/json",
+        "User Properties:",
+        "  specversion: 1.0",
+        "  ce-id: 00077",
+        "  source: urn:example:sensors",
+        "  type: com.example.sensor.read",
+        "Payload: {\"reading\": 42}"
+      ],
+      "bad": 4,
+      "why": "MQTT 5 User Properties carry each attribute name unchanged, with no ce- or ce_ prefix. A property named ce-id is not the name id, so the subscriber finds no id.",
+      "fix": "  id: 00077"
+    },
+    {
+      "title": "A Binary Payload Stored Under the Wrong Member",
+      "context": "The producer meant to send a PNG image in structured mode. The consumer's SDK hands over the text iVBORw0KGgo= as the payload instead of image bytes, and the image does not open.",
+      "lines": [
+        "{",
+        "  \"specversion\": \"1.0\",",
+        "  \"id\": \"00042\",",
+        "  \"source\": \"urn:example:images\",",
+        "  \"type\": \"com.example.image.captured\",",
+        "  \"datacontenttype\": \"image/png\",",
+        "  \"data\": \"iVBORw0KGgo=\"",
+        "}"
+      ],
+      "bad": 6,
+      "why": "The JSON event format stores binary data Base64-encoded under data_base64, and an SDK decodes that member back to bytes. The SDK reads a value under data as an ordinary JSON string, so the consumer gets the encoded text.",
+      "fix": "  \"data_base64\": \"iVBORw0KGgo=\"",
+      "level": "advanced"
+    },
+    {
+      "title": "A Key Mapper That Never Finds the Partition Key",
+      "context": "Every event carries the partitionkey extension set to its order number, yet events for one order land on different partitions and arrive out of order.",
+      "lines": [
+        "def key_mapper(event):",
+        "    \"\"\"Pick the Kafka record key from the event.\"\"\"",
+        "    key = event.get(\"partitionKey\")",
+        "    if key is None:",
+        "        key = event[\"id\"]",
+        "    return key"
+      ],
+      "bad": 2,
+      "why": "Attribute names are all lowercase, so partitionKey never exists and the mapper always falls back to id. Every event has its own id, so related events get different keys and spread across partitions.",
+      "fix": "    key = event.get(\"partitionkey\")",
+      "level": "advanced"
+    }
+  ]
+}

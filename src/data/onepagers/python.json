@@ -1,0 +1,97 @@
+{
+  "title": "Python",
+  "one_line": "Python is a programming language for scripts, automation and small services that you run straight from the source file, trading speed and early error checks for short, readable code.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": { "kind": "flow", "nodes": ["Write script.py", "python3 runs it", "Result"] },
+      "bullets": [
+        "Python is a general language for scripts, tools and small services.",
+        "You run the source file directly, with no separate build step.",
+        "Shell suits a short pipeline; Go suits one shipped binary."
+      ]
+    },
+    {
+      "title": "Reasons to Choose Python",
+      "diagram": { "kind": "set", "nodes": ["Big standard library", "Short code", "Interactive prompt"] },
+      "bullets": [
+        "A large built in library covers files, networks, logs and more.",
+        "A task takes far less code than in most compiled languages.",
+        "The price is slower code and fewer checks before it runs."
+      ]
+    },
+    {
+      "title": "Program Execution",
+      "diagram": { "kind": "flow", "nodes": ["Syntax check", "Run line by line", "Error at that line"] },
+      "bullets": [
+        "Python checks only the syntax before the program starts.",
+        "A typo like user.nmae crashes only when that line runs.",
+        "You add the missing checks back with type hints, linters and tests."
+      ]
+    },
+    {
+      "title": "Names Point at Objects",
+      "diagram": { "kind": "flow", "nodes": ["a = [1]", "b = a", "b.append(2)", "a is now [1, 2]"] },
+      "bullets": [
+        "A variable is a name pointing at an object, not a copy.",
+        "Two names can point at one and the same list.",
+        "Changing that list through one name shows through the other."
+      ]
+    },
+    {
+      "title": "One Environment per Project",
+      "diagram": { "kind": "flow", "nodes": ["pyproject.toml", "uv sync", "Project .venv"] },
+      "bullets": [
+        "Each project installs its packages into its own folder, a virtual environment.",
+        "That keeps one project's packages from breaking another or the system.",
+        "The uv tool installs the exact versions recorded in a lock file."
+      ]
+    },
+    {
+      "title": "Checking Your Work",
+      "diagram": { "kind": "set", "nodes": ["Type hints", "mypy", "ruff", "pytest"] },
+      "bullets": [
+        "Type hints label what each value should be; mypy checks them.",
+        "ruff flags common mistakes and formats the code the same way.",
+        "pytest runs small tests that prove the code still behaves."
+      ]
+    },
+    {
+      "title": "Doing Several Things",
+      "diagram": { "kind": "set", "nodes": ["Threads", "asyncio", "Processes"] },
+      "bullets": [
+        "Normally only one thread runs Python code at a time.",
+        "Threads and asyncio still help while waiting on network or disk.",
+        "Heavy computation needs separate processes to use several cores."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["ModuleNotFoundError", "externally-managed", "Silent logs"] },
+      "bullets": [
+        "ModuleNotFoundError for an installed package: print sys.executable to see the interpreter.",
+        "pip says externally-managed-environment: you targeted the system Python; use .venv.",
+        "Nothing in docker logs: output is buffered; set PYTHONUNBUFFERED=1."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "python3 --version", "does": "Show which version runs" },
+    { "code": "uv init --bare", "does": "Start a new project" },
+    { "code": "uv add <pkg>", "does": "Add a dependency" },
+    { "code": "uv sync", "does": "Install the locked packages" },
+    { "code": "uv run pytest -q", "does": "Run the tests" },
+    { "code": "uv run mypy --strict <files>", "does": "Check the types" },
+    { "code": "uvx ruff check .", "does": "Lint the project" },
+    { "code": "python3 -m pdb -c continue <script>", "does": "Debug at the crash" }
+  ],
+  "nuggets": [
+    "Assignment never copies; it points another name at the object.",
+    "In systemd or cron, call .venv/bin/python by its full path.",
+    "Commit the lock file so every install gets identical versions.",
+    "Python shares a list default argument between calls; default to None.",
+    "Catch a specific exception class, never a bare except.",
+    "Pass subprocess a list of arguments, never a shell string."
+  ],
+  "remember": "Python trades early checks for speed of writing, so add hints, linting and tests."
+}

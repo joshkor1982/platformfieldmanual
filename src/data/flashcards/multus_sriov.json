@@ -1,0 +1,211 @@
+{
+  "title": "Multus and SR-IOV",
+  "cards": [
+    {
+      "name": "Multus",
+      "group": "core concepts",
+      "answer": "Adds extra interfaces to a pod by calling other network plugins in turn.",
+      "note": "Multus writes 00-multus.conf into /etc/cni/net.d/, ahead of the primary CNI's file in alphabetical order, so the container runtime calls Multus first for eth0. Multus then calls the primary CNI for eth0 and one more plugin for each extra network the pod's networks annotation requests."
+    },
+    {
+      "name": "NAD, a NetworkAttachmentDefinition",
+      "group": "core concepts",
+      "answer": "A namespaced resource holding the settings for one extra network.",
+      "note": "The NAD's name is what pods write in the networks annotation to ask for that extra network. Control who may create one, since each NAD gives every pod that uses it a presence on the named VLAN."
+    },
+    {
+      "name": "networks annotation",
+      "group": "core concepts",
+      "answer": "Asks Multus for one or more extra interfaces on a pod.",
+      "note": "Multus names the resulting interfaces net1, net2 and so on unless the pod chooses its own name. Multus reads the networks annotation only when the pod starts, so editing it on a running pod does nothing without the dynamic networks controller."
+    },
+    {
+      "name": "When a pod needs a second interface",
+      "group": "decisions",
+      "answer": "It must sit on a physical VLAN, receive multicast, or keep bulk traffic apart.",
+      "note": "Devices on a VLAN expect a neighbor with its own MAC and IP address, which the cluster network cannot give. If clients only need TCP or HTTP to the pod, a Service or ingress is simpler and keeps Kubernetes managing the network."
+    },
+    {
+      "name": "macvlan",
+      "group": "secondary network types",
+      "answer": "Gives the pod an interface with its own MAC, so it looks like its own host.",
+      "note": "The master field names the parent, and the default bridge mode lets its children reach each other, so a pod looks like a separate host on the VLAN. Each child adds its own MAC address to the switch port, which some ports limit or drop."
+    },
+    {
+      "name": "ipvlan",
+      "group": "secondary network types",
+      "answer": "Creates an interface that shares its parent's single MAC address.",
+      "note": "The kernel tells interfaces apart by IP address instead of by MAC, which suits a switch port that limits how many MAC addresses it allows. Mode l2 keeps interfaces on the parent's layer 2 network, while l3 and l3s route to them instead."
+    },
+    {
+      "name": "SR-IOV",
+      "group": "core concepts",
+      "answer": "Shares one network card's port among pods in hardware, not software.",
+      "note": "A supported card presents one physical function and can create many virtual functions, lightweight devices handed one to a pod. Packets then move between the card and the pod without the host's software switch, giving near line-rate throughput."
+    },
+    {
+      "name": "virtual function",
+      "group": "core concepts",
+      "answer": "A hardware slice of one card port, handed to one pod as its own device.",
+      "note": "Each one carries its own MAC address and queues, belongs to one pod at a time, and comes from a limited pool. A rescheduled pod needs a free one elsewhere, so capacity planning matters as much as node capacity."
+    },
+    {
+      "name": "network-status annotation",
+      "group": "core concepts",
+      "answer": "Lists every interface Multus created on the pod and its addresses.",
+      "note": "Multus writes it after building the interfaces, so it is the first thing to read when net1 is missing. No annotation at all means Multus never ran; an annotation listing eth0 only means the pod never asked for a network."
+    },
+    {
+      "name": "IPAM",
+      "group": "core concepts",
+      "answer": "The part of a network's settings that picks each interface's address.",
+      "note": "IPAM is short for IP address management, and each NAD picks one IPAM plugin, such as Whereabouts or host-local. Each plugin expects its own field names and ignores a misspelled optional field without an error."
+    },
+    {
+      "name": "whereabouts",
+      "group": "IPAM plugins",
+      "answer": "Hands out addresses from a range, with state shared across the cluster.",
+      "note": "whereabouts stores its allocations in IPPool resources rather than on individual nodes, which makes it the usual choice when pods on several nodes share one range. A reconciler process also releases addresses held by pods that no longer exist."
+    },
+    {
+      "name": "host-local",
+      "group": "IPAM plugins",
+      "answer": "Hands out addresses from a range, with state kept on each node.",
+      "note": "host-local works safely only on a single-node cluster, because each node tracks its own allocations with no shared view. On several nodes, two separate nodes can hand out the same address to different pods without warning."
+    },
+    {
+      "name": "static",
+      "group": "IPAM plugins",
+      "answer": "Uses a fixed address written directly in the NAD or pod.",
+      "note": "The static plugin suits one pod that needs a documented, unchanging address rather than one pulled from a range. Two pods that ask for the same fixed address on the same VLAN both receive it, so the operator must track addresses by hand."
+    },
+    {
+      "name": "dhcp",
+      "group": "IPAM plugins",
+      "answer": "Asks the VLAN's own lease server for the pod's address.",
+      "note": "dhcp needs a daemon running on every node to relay the request, and it works with macvlan but not ipvlan. ipvlan interfaces share one MAC address, which a DHCP server cannot hand separate leases to."
+    },
+    {
+      "name": "bridge plugin",
+      "group": "secondary network types",
+      "answer": "Joins pods on one node to a shared software switch on that node.",
+      "note": "The bridge plugin suits pods on one node that must talk to each other or to the node, rather than to a physical VLAN. Always set the bridge field by hand, since the default name cni0 collides with Canal or Flannel's own bridge."
+    },
+    {
+      "name": "sriov plugin type",
+      "group": "secondary network types",
+      "answer": "Set in a NAD to hand a pod a hardware slice of a network card.",
+      "note": "The sriov type is the NAD type that requests line-rate hardware I/O or DPDK support instead of a software-shared kernel interface. The SR-IOV Network Operator and its device plugin must already be running before a pod can request one."
+    },
+    {
+      "name": "Why secondary traffic goes unfiltered",
+      "group": "decisions",
+      "answer": "NetworkPolicy and the primary CNI's policy engine apply to eth0 only, never to net1.",
+      "note": "A pod on net1 sits on the physical network outside every cluster control. Limit who may create NADs, turn on Multus namespace isolation, and filter on the switch or the VLAN's firewall."
+    },
+    {
+      "name": "Why multicast needs a secondary interface",
+      "group": "decisions",
+      "answer": "Most cluster networks forward only unicast between nodes, so groups never reach eth0.",
+      "note": "A macvlan or SR-IOV interface puts the pod on the sensors' own layer 2 segment, where multicast frames arrive as they do for any host. The pod must still join with net1's address, and the switch needs an IGMP querier."
+    },
+    {
+      "name": "When to choose ipvlan over macvlan",
+      "group": "decisions",
+      "answer": "If the switch port or cloud network limits or drops unknown MAC addresses.",
+      "note": "ipvlan interfaces share the parent's MAC and the kernel tells them apart by IP address. The trade is that DHCP does not work, because a DHCP server cannot give separate leases to one MAC."
+    },
+    {
+      "name": "When to choose SR-IOV over macvlan",
+      "group": "decisions",
+      "answer": "Only after measuring that the kernel packet path is too slow or too variable.",
+      "note": "SR-IOV gives near line-rate I/O and steady latency, but VF counts are fixed per port, policy changes drain nodes, and only listed cards work. Start with macvlan and Whereabouts, which need no special hardware."
+    },
+    {
+      "name": "Pod runs but has no net1",
+      "group": "failure modes",
+      "answer": "Multus never ran, or the pod never asked for a network; network-status tells which.",
+      "note": "No network-status annotation means Multus never ran, often because the main plugin renamed the Multus file; eth0 alone means the annotation is missing from the pod template. After fixing either, recreate the pods, because Multus reads the annotation only at pod start."
+    },
+    {
+      "name": "Two pods got the same address",
+      "group": "failure modes",
+      "answer": "host-local IPAM on several nodes, each keeping its own allocation state.",
+      "note": "Each node hands out addresses from the same range without knowing what the others gave. Move multi-node NADs to Whereabouts, which stores allocations in the cluster, and exclude addresses that devices outside the cluster use."
+    },
+    {
+      "name": "Small packets pass, large ones stall",
+      "group": "failure modes",
+      "answer": "The MTU differs somewhere between the NAD, the parent, the switch and the device.",
+      "note": "Send ping -M do -s 1472 from a host on the VLAN: no reply while small pings work confirms it. Set one MTU on every link of the VLAN, since a macvlan interface cannot exceed its parent."
+    },
+    {
+      "name": "Node cannot reach its own macvlan pods",
+      "group": "failure modes",
+      "answer": "The kernel never passes traffic between a parent interface and its children.",
+      "note": "Other hosts on the VLAN still reach the pods, which is how you recognize it. Give the node its own macvlan shim interface on the same parent, because children on one parent in bridge mode reach each other."
+    },
+    {
+      "name": "Pods Pending on an SR-IOV resource",
+      "group": "failure modes",
+      "answer": "Every VF in the pool is in use, or the pod names a pool that does not exist.",
+      "note": "Compare allocatable with Allocated resources on the node to tell a full pool from a wrong name. With single-numa-node topology, a pod whose CPUs and VF cannot share one NUMA node fails later with TopologyAffinityError."
+    },
+    {
+      "name": "host-device",
+      "group": "secondary network types",
+      "answer": "Moves an existing host network interface directly into the pod.",
+      "note": "The chosen port leaves the node and belongs to one pod alone, which suits a case where one pod must own a whole port. No other workload, including the node, can use that interface afterward.",
+      "level": "advanced"
+    },
+    {
+      "name": "vlan plugin",
+      "group": "secondary network types",
+      "answer": "Creates a tagged sub-interface on a trunk for each pod that uses it.",
+      "note": "Each pod using the vlan plugin gets its own tagged interface instead of sharing one sub-interface created ahead of time on the node. The vlan plugin suits a case where only a few pods need a given VLAN rather than many.",
+      "level": "advanced"
+    },
+    {
+      "name": "physical function",
+      "group": "SR-IOV components",
+      "answer": "The card's real port, which stays with the host and splits into VFs.",
+      "note": "A card that supports SR-IOV exposes this function and can then split it into many lightweight virtual devices. Firmware and kernel support for virtualization must both be on before the card can create anything from it.",
+      "level": "advanced"
+    },
+    {
+      "name": "SR-IOV device plugin",
+      "group": "SR-IOV components",
+      "answer": "Advertises the node's virtual functions to the kubelet as capacity.",
+      "note": "The kubelet schedules a pod only where the resource it requests shows as allocatable, the same mechanism any extended resource uses. Set requests and limits for the resource equal, because it cannot be shared or throttled like CPU.",
+      "level": "advanced"
+    },
+    {
+      "name": "SriovNetwork",
+      "group": "SR-IOV components",
+      "answer": "Turns a virtual function pool into a NAD that pods can use.",
+      "note": "The operator creates this NAD in the namespace the resource names, with a VLAN tag and an IPAM block attached. A pod then asks for it in the networks annotation the same way it asks for any other network.",
+      "level": "advanced"
+    },
+    {
+      "name": "SriovNetworkNodePolicy",
+      "group": "SR-IOV components",
+      "answer": "Creates virtual functions on matching nodes and publishes them as a resource.",
+      "note": "Its nicSelector names the port by vendor and device ID, numVfs sets how many VFs to create, and deviceType picks netdevice or vfio-pci. The config daemon cordons and drains each node before it changes VFs, so apply it in a maintenance window.",
+      "level": "advanced"
+    },
+    {
+      "name": "SR-IOV CNI",
+      "group": "SR-IOV components",
+      "answer": "Moves one assigned virtual function into the pod's network namespace.",
+      "note": "It runs after the device plugin has reserved the VF for that pod, as the last step of attaching it. With netdevice the VF appears in the pod as net1; with vfio-pci it appears under /dev/vfio for DPDK.",
+      "level": "advanced"
+    },
+    {
+      "name": "Pod stuck in ContainerCreating with a Multus error",
+      "group": "failure modes",
+      "answer": "A CNI call failed, and the text after ERRORED in the events names why.",
+      "note": "Common causes are a NAD missing from the pod's namespace, a reference plugin missing from /opt/cni/bin, or a parent interface missing on that node. Read kubectl describe pod first, because each cause has a different fix.",
+      "level": "advanced"
+    }
+  ]
+}

@@ -1,0 +1,190 @@
+{
+  "title": "Shell and Coreutils",
+  "one_line": "The shell is the program that runs the commands you type, and coreutils are its small standard text tools, which you chain together to answer questions about files and systems.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "You type",
+          "Shell expands",
+          "Program runs",
+          "Exit status"
+        ]
+      },
+      "bullets": [
+        "The shell reads each command you type, prepares it and runs it.",
+        "Bash is the usual shell on Linux; macOS logs you into zsh.",
+        "Coreutils are the small standard tools it runs, like sort and cut."
+      ]
+    },
+    {
+      "title": "The Stakes",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Small tools",
+          "Joined by pipes",
+          "One answer"
+        ]
+      },
+      "bullets": [
+        "Each tool does one small job on lines of text.",
+        "Chaining tools solves problems no single tool was written for.",
+        "For JSON, use jq; line tools cannot follow nested structure."
+      ]
+    },
+    {
+      "title": "Three Streams",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Input (stdin)",
+          "Output (stdout)",
+          "Errors (stderr)"
+        ]
+      },
+      "bullets": [
+        "Every program reads standard input and writes standard output.",
+        "Errors go to a separate stream, standard error, so they stay visible.",
+        "A > sends output into a file instead of to the screen."
+      ]
+    },
+    {
+      "title": "Pipes",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "cut a field",
+          "sort",
+          "uniq -c counts",
+          "sort -rn ranks"
+        ]
+      },
+      "bullets": [
+        "A pipe, the | symbol, feeds one tool's output into the next.",
+        "Example: cut -d: -f7 /etc/passwd | sort | uniq -c | sort -rn.",
+        "All stages run at once, and error messages skip the pipe."
+      ]
+    },
+    {
+      "title": "Success or Failure",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Command ends",
+          "Status in $?",
+          "0 means success"
+        ]
+      },
+      "bullets": [
+        "Every command finishes with a number called its exit status.",
+        "Zero means success; any other number means it failed.",
+        "&& runs the next command only when the first one succeeded."
+      ]
+    },
+    {
+      "title": "Quoting",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "No quotes",
+          "\"Double quotes\"",
+          "'Single quotes'"
+        ]
+      },
+      "bullets": [
+        "The shell splits unquoted text at spaces before the command sees it.",
+        "Double quotes keep a variable's value together as one argument.",
+        "Single quotes pass text exactly as typed, with nothing expanded."
+      ]
+    },
+    {
+      "title": "The Everyday Tools",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "find",
+          "grep",
+          "sed",
+          "awk",
+          "sort",
+          "tar"
+        ]
+      },
+      "bullets": [
+        "find lists files by name, age or size; grep searches inside them.",
+        "sed edits text line by line; awk works with columns.",
+        "tar packs a folder into one archive file and unpacks it."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Empty variable",
+          "Hidden failure",
+          "Permission denied"
+        ]
+      },
+      "bullets": [
+        "An empty variable can turn rm -rf \"$dir/\" into rm -rf /.",
+        "A pipeline reports only its last stage, hiding earlier failures.",
+        "sudo echo x > /etc/file says Permission denied: use sudo tee."
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "code": "echo $?",
+      "does": "Show the last exit status"
+    },
+    {
+      "code": "cmd > out.log 2>&1",
+      "does": "Save output and errors"
+    },
+    {
+      "code": "tail -F app.log",
+      "does": "Follow a growing log"
+    },
+    {
+      "code": "grep -rl '<pattern>' .",
+      "does": "Find files containing text"
+    },
+    {
+      "code": "find . -type f -mtime +7",
+      "does": "Files aged 8+ days"
+    },
+    {
+      "code": "awk '{print $1, $3}' <file>",
+      "does": "Print chosen columns"
+    },
+    {
+      "code": "sudo du -xh -d 1 <dir> | sort -h | tail",
+      "does": "Find what fills a disk"
+    },
+    {
+      "code": "echo '<text>' | sudo tee <file>",
+      "does": "Write a root owned file"
+    },
+    {
+      "code": "set -euo pipefail",
+      "does": "Stop a script on errors"
+    },
+    {
+      "code": "shellcheck deploy.sh",
+      "does": "Lint a script"
+    }
+  ],
+  "nuggets": [
+    "Quote every variable unless you want it split at spaces.",
+    "set -o pipefail makes any failed stage fail the pipeline.",
+    "Write rm -rf \"${dir:?}/\" so an empty variable stops the script.",
+    "Test a sed edit on screen before adding -i.",
+    "GNU and macOS tools share names but differ in flags.",
+    "Windows line endings break scripts with $'\\r': command not found."
+  ],
+  "remember": "Small tools joined by pipes answer big questions; quote your variables and check exit status."
+}

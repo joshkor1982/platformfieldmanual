@@ -1,0 +1,672 @@
+{
+  "order": [
+    {
+      "title": "Turn a Set of Reasons Into One Decision",
+      "steps": [
+        "Each deny rule tests one way the input can be wrong",
+        "Every deny rule whose body matches adds its message to the deny set",
+        "allow counts the deny set and is true only when the set is empty",
+        "The caller acts on allow and shows the deny messages when it is false"
+      ],
+      "why": "allow depends on the finished deny set, so the deny rules must contribute first. The caller acts on the one decision, and needs the reasons only after it knows the answer is no."
+    },
+    {
+      "title": "Prove a ConstraintTemplate Before It Reaches a Cluster",
+      "steps": [
+        "Put the template, a Constraint and a sample object in one directory",
+        "Run gator test against that directory",
+        "Read each violation and the exit status a deny Constraint sets",
+        "Apply the template to a real cluster only once the run is clean"
+      ],
+      "why": "gator test needs all three files before it can evaluate anything, because the Rego sits inside YAML that opa test cannot load. A clean offline run is the evidence that makes applying to a live cluster safe."
+    },
+    {
+      "title": "Follow a Decision Request Through the OPA Server",
+      "steps": [
+        "A service sends a POST whose JSON body holds the request under an input key",
+        "OPA maps the path /v1/data/authz/allow to package authz and rule allow",
+        "OPA evaluates each body of the allow rule against that input",
+        "When no body matches, the rule's default value of false applies",
+        "OPA returns the value under the result key of the response"
+      ],
+      "why": "OPA has to know which rule the path names before it can evaluate it, and the default applies only after every body has failed to match. Only then is there a value to put under result."
+    },
+    {
+      "title": "Roll Out a New Constraint Without an Outage",
+      "steps": [
+        "Apply the Constraint with enforcementAction set to dryrun",
+        "Wait for the audit controller to record violations on existing objects",
+        "Fix every object the Constraint's status reports",
+        "Change enforcementAction to deny once the violations clear"
+      ],
+      "why": "dryrun records violations without blocking anything, and audit needs a run to find the existing objects that break the rule. Switching to deny before those objects are fixed would reject their next update."
+    },
+    {
+      "title": "Recover a Cluster That a Failing Gatekeeper Webhook Blocks",
+      "steps": [
+        "Notice every kubectl apply failing with an error that names validation.gatekeeper.sh",
+        "Check the webhook pods in gatekeeper-system and find them down",
+        "Delete the validating webhook configuration so the cluster can recover",
+        "Fix the webhook pods and redeploy the configuration with helm upgrade",
+        "After the next audit, read each Constraint's violations for objects that got in"
+      ],
+      "why": "Deleting the webhook configuration turns off every Gatekeeper check, so do it only after the pods are confirmed as the cause. Audit can report what slipped in only after Gatekeeper runs again and completes a pass.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "The REST API Returns {} Instead of a Decision",
+      "stages": [
+        {
+          "evidence": "The server loaded this policy at startup:\npackage authz\nallow if { input.method == \"GET\" }\nA POST to /v1/data/authz/allow returns {} with no result key.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "List the loaded modules at /v1/policies",
+              true,
+              "{} has three usual causes: a path that names no rule, a body with no input wrapper, or a rule that is undefined for the input. One call to the module list shows whether package authz and its allow rule are loaded, which settles the path question."
+            ],
+            [
+              "Restart the OPA server and send it again",
+              false,
+              "A restart loads the same files and gives the same answer to the same request. The server is up and answering."
+            ],
+            [
+              "Check the network between client and server",
+              false,
+              "A network failure gives a connection error, not a well-formed {} response. The server answered; the answer was empty."
+            ],
+            [
+              "Call the health endpoint at /health",
+              false,
+              "/health returns {} when the server is healthy, which you already know because it answered. It says nothing about the rule."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ curl -s http://localhost:8181/v1/policies\n(lists policies/authz.rego with package authz)\nThe client sends the body {\"method\": \"GET\"}.",
+          "ask": "What explains the empty result?",
+          "options": [
+            [
+              "The request body is not wrapped in an input key",
+              true,
+              "The Data API reads only the body's input field as input, so input.method is missing. The rule body fails, allow has no default, and an undefined decision comes back as {}."
+            ],
+            [
+              "The URL path does not match the package",
+              false,
+              "The module list shows package authz with rule allow, which is exactly /v1/data/authz/allow. The path is right."
+            ],
+            [
+              "The policy does not allow the GET method",
+              false,
+              "The policy allows GET. OPA never sees the method, because it is not under input."
+            ],
+            [
+              "The policy failed to compile on the server",
+              false,
+              "A module that fails to compile is not loaded, and this one is in the list."
+            ]
+          ]
+        },
+        {
+          "evidence": "The caller treats anything other than {\"result\": true} as a\nrefusal.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Wrap the body in input and add a default",
+              true,
+              "Send {\"input\": {\"method\": \"GET\"}} and add default allow := false. Wrapping the body gives the rule its input, so a GET returns true, and the default makes every other request return false instead of {}, so the caller always gets an explicit answer."
+            ],
+            [
+              "Add default allow := false and nothing else",
+              false,
+              "The response becomes false instead of {}, but the body is still unwrapped, so every GET is now refused with a clean-looking answer. The real bug is hidden."
+            ],
+            [
+              "Send the request as PUT instead of POST",
+              false,
+              "PUT under /v1/policies pushes a policy module. It is not a way to ask the Data API for a decision."
+            ],
+            [
+              "Rebuild the policy into a bundle and redeploy",
+              false,
+              "The loaded policy is fine. Redeploying it changes nothing about how the request body is shaped."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Gatekeeper Admits an Object a Constraint Should Have Denied",
+      "stages": [
+        {
+          "evidence": "A Namespace without the required team label was created with\nno error and no warning. Yesterday the same Constraint\nrejected an unlabelled Namespace.",
+          "ask": "Where do you look first?",
+          "options": [
+            [
+              "Read the webhook logs for this request",
+              true,
+              "The Constraint worked yesterday, so its Rego and match block are likely fine. The logs show whether Gatekeeper was asked about this Namespace at all, which separates an unreachable webhook from a Constraint that saw the object and let it pass."
+            ],
+            [
+              "Rewrite the Rego in the ConstraintTemplate",
+              false,
+              "The same template rejected an unlabelled Namespace yesterday. Rewriting logic that worked risks a new bug and does not explain today."
+            ],
+            [
+              "Wait for audit to remove the Namespace",
+              false,
+              "Audit records violations in the Constraint's status. It never deletes or blocks an object that is already admitted."
+            ],
+            [
+              "Set the webhook failure policy to Fail",
+              false,
+              "That changes how the cluster behaves during an outage before you know an outage happened. Diagnose first."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl logs -n gatekeeper-system -l\ngatekeeper.sh/operation=webhook --tail=100\n(no line mentions this Namespace)",
+          "ask": "What does the missing log line suggest?",
+          "options": [
+            [
+              "The webhook timed out and the object got in",
+              true,
+              "A Constraint that evaluated the object would have rejected it. No trace of the request at all points at the call to the webhook failing or timing out, and the chart's default Ignore policy admits the object when that happens."
+            ],
+            [
+              "The Constraint was switched to warn mode",
+              false,
+              "warn admits the object but returns a warning that kubectl prints. No warning was printed."
+            ],
+            [
+              "The match block of the Constraint skips it",
+              false,
+              "The same Constraint rejected an unlabelled Namespace yesterday, so its match block selects Namespaces."
+            ],
+            [
+              "Audit caught the object and will undo it",
+              false,
+              "Audit reports violations in status. It does not reverse an admission that already happened."
+            ]
+          ]
+        },
+        {
+          "evidence": "validatingWebhookFailurePolicy is Ignore, and the webhook\npods restarted around the time the Namespace was created.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Fix why the webhook pods keep restarting",
+              true,
+              "Ignore keeps a webhook outage from blocking the whole cluster, but a crashing or slow webhook then admits what it should check. Fixing the pods, and raising the timeout if answers are slow, closes the gap; audit reports anything that got in meanwhile."
+            ],
+            [
+              "Change the failure policy from Ignore to Fail",
+              false,
+              "Fail blocks every matching request whenever Gatekeeper is unavailable. Flipping it while the pods still crash trades silent admits for a cluster nobody can change."
+            ],
+            [
+              "Delete the Constraint and create it again",
+              false,
+              "Recreating the same Constraint does nothing about pods that crash. The gap returns at the next restart."
+            ],
+            [
+              "Lower the chart's constraintViolationsLimit",
+              false,
+              "That setting caps how many violations a Constraint's status lists. It has no effect on whether the webhook answers in time."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Policy Test Fails for an Admin Who Should Be Allowed",
+      "stages": [
+        {
+          "evidence": "authz.rego allows a request only when its deny set is empty.\nopa test . -v prints\ndata.authz_test.test_delete_allowed_for_admin: FAIL\nThe other four tests pass, and the deny rules look correct.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Trace the test's input with --explain=full",
+              true,
+              "Copy the test's input to input.json and evaluate data.authz.allow with --explain=full. A full trace shows which expressions held and which deny message fired, so you see why allow came out false instead of guessing from the source."
+            ],
+            [
+              "Change the policy to default allow := true",
+              false,
+              "That allows every request no rule decides, which turns an authorization policy into an allow-all. It hides the bug instead of finding it."
+            ],
+            [
+              "Rewrite the deny rule for DELETE requests",
+              false,
+              "The non-admin DELETE test still passes, so the rule fires when it should. Rewriting it before you know why it also fired for the admin risks a new bug."
+            ],
+            [
+              "Upgrade the opa binary to the latest release",
+              false,
+              "One test out of five fails on a policy that parses and runs. Nothing points at the engine version."
+            ]
+          ]
+        },
+        {
+          "evidence": "The trace shows that not input.user.is_admin succeeded, and\nthe deny set gained \"only admins may delete\".",
+          "ask": "What does this tell you?",
+          "options": [
+            [
+              "No true is_admin was found in the input",
+              true,
+              "A missing key in Rego is undefined, not an error, and not applied to an undefined value is true. The deny rule fired because is_admin was not true at the path the rule reads."
+            ],
+            [
+              "OPA raised an error on a missing field",
+              false,
+              "Rego does not raise an error on a missing key; the expression is undefined. A runtime error would show as ERROR in the test output, not FAIL."
+            ],
+            [
+              "allow has no default, so it was undefined",
+              false,
+              "The policy has default allow := false, and the trace shows a deny message. allow was false because the deny set was not empty."
+            ],
+            [
+              "The DELETE deny rule's logic is inverted",
+              false,
+              "If the logic were inverted, the non-admin test would fail too. It passes, so the rule is correct for the input it expects."
+            ]
+          ]
+        },
+        {
+          "evidence": "The failing test's input is\n{\"method\": \"DELETE\", \"user\": {\"isAdmin\": true}, \"path\": [\"x\"]}",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Rename isAdmin to is_admin in the test input",
+              true,
+              "The policy reads user.is_admin, the field real callers send. Fixing the typo in the test makes its input match that contract, and the deny rule stops firing for an admin."
+            ],
+            [
+              "Make the policy read input.user.isAdmin",
+              false,
+              "That bends the policy to a typo in one test. Every real caller that sends is_admin would then be treated as a non-admin and refused."
+            ],
+            [
+              "Add a todo_ prefix so the test is skipped",
+              false,
+              "A skipped test makes opa test exit non-zero unless you pass --exit-zero-on-skipped, and the admin case goes untested."
+            ],
+            [
+              "Run opa test again with --v0-compatible",
+              false,
+              "The files parse and run; the problem is one field name in the input. The Rego version has nothing to do with it."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "A ConstraintTemplate Fails to Install",
+      "stages": [
+        {
+          "evidence": "kubectl apply on a new ConstraintTemplate succeeds, but the\nK8sRequiredLabels kind never appears, and a Constraint using\nit is rejected.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Read the status of the ConstraintTemplate",
+              true,
+              "The API server accepts the template object as YAML, but Gatekeeper compiles its Rego afterward. A compile failure is recorded in the template's own status."
+            ],
+            [
+              "Apply the same template file a second time",
+              false,
+              "Reapplying an unchanged file that failed to compile produces the same failure. Nothing about resubmitting it changes the Rego inside."
+            ],
+            [
+              "Delete the Constraint and create it again",
+              false,
+              "The Constraint needs the template's kind to exist first. Recreating it cannot fix a template that never compiled."
+            ],
+            [
+              "Delete the Gatekeeper pods so they reload",
+              false,
+              "New pods compile the same unchanged template and fail the same way. The error is in the file, not in the pods."
+            ]
+          ]
+        },
+        {
+          "evidence": "The status reports a Rego compile error that names the if\nkeyword. The template's rego field uses contains and if.",
+          "ask": "What does this error tell you?",
+          "options": [
+            [
+              "The rego field expects v0, and this is v1",
+              true,
+              "Gatekeeper parses the rego field as Rego v0, which has no if or contains keywords, so templates written before OPA 1.0 keep working. v1 syntax belongs in a code entry that declares version v1."
+            ],
+            [
+              "The openAPIV3Schema is missing a type",
+              false,
+              "A missing type is the other common cause of a failed install, but it is a schema problem. This error is a Rego compile error that names a keyword."
+            ],
+            [
+              "The template uses the wrong apiVersion",
+              false,
+              "The API server would refuse an object with a wrong apiVersion at apply time. This template was accepted and failed later, in compilation."
+            ],
+            [
+              "This Gatekeeper is too old for label rules",
+              false,
+              "The error names a Rego keyword, which is a parsing problem. It says nothing about a missing feature."
+            ]
+          ]
+        },
+        {
+          "evidence": "The rest of the platform's Rego is already written in v1\nsyntax.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Move it to a v1 code entry and drop rego",
+              true,
+              "Move the source into a code entry with version v1 and delete the rego field. A code entry with version v1 lets Gatekeeper compile if and contains, and the rego field must go, because when both exist Gatekeeper uses rego and ignores code."
+            ],
+            [
+              "Add a v1 code entry and keep rego as well",
+              false,
+              "When a template has both, Gatekeeper uses the rego field and ignores the code entry, so the v1 source never runs and the compile error stays."
+            ],
+            [
+              "Rewrite the rest of the platform's Rego in v0",
+              false,
+              "That reverses the whole platform to work around one template, when the template can declare v1 itself."
+            ],
+            [
+              "Pass --v0-compatible to kubectl apply",
+              false,
+              "--v0-compatible is an option of the opa command. kubectl has no such flag, and it would not change how Gatekeeper compiles the template."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Default That Allows Every Request",
+      "context": "A POST to /v1/data/authz/allow with {\"input\": {\"method\": \"POST\"}} returns {\"result\": true}, though the policy should allow only GET requests.",
+      "lines": [
+        "package authz",
+        "",
+        "default allow := true",
+        "",
+        "allow if {",
+        "\tinput.method == \"GET\"",
+        "}"
+      ],
+      "bad": 2,
+      "why": "A default gives the answer when no rule body matches, and a POST matches no body here. With true as the default, every request the allow rule does not name is allowed too, so an allow rule needs a default of false.",
+      "fix": "default allow := false"
+    },
+    {
+      "title": "An Audit Interval That Hides Every Fix for Hours",
+      "context": "You fixed every flagged Namespace an hour ago, but the Constraint's status.violations still lists them, and status.auditTimestamp is from before your fix.",
+      "lines": [
+        "# values.yaml",
+        "replicas: 3",
+        "auditInterval: 6000",
+        "constraintViolationsLimit: 20",
+        "logLevel: INFO",
+        "enableExternalData: false"
+      ],
+      "bad": 2,
+      "why": "auditInterval is how many seconds pass between audit runs, and status shows only the last run. At 6000 seconds a fix waits up to 100 minutes to show; the chart default of 60 shows it within a minute.",
+      "fix": "auditInterval: 60"
+    },
+    {
+      "title": "A Server That Listens Where Nothing Can Reach It",
+      "context": "OPA runs in Compose with port 8181 published on the host. curl http://localhost:8181/health from the host fails with \"Empty reply from server\", though docker compose ps shows the container running.",
+      "lines": [
+        "services:",
+        "  opa:",
+        "    image: openpolicyagent/opa:1.23.2-debug",
+        "    command: [\"run\", \"--server\", \"--addr=127.0.0.1:8181\", \"/policies\"]",
+        "    ports:",
+        "      - \"127.0.0.1:8181:8181\"",
+        "    volumes:",
+        "      - ./policies:/policies:ro",
+        "    healthcheck:",
+        "      test: [\"CMD\", \"wget\", \"--spider\", \"-q\", \"http://localhost:8181/health\"]",
+        "      interval: 10s",
+        "      timeout: 3s",
+        "      retries: 3"
+      ],
+      "bad": 3,
+      "why": "Inside a container, 127.0.0.1 is the container's own loopback. Traffic from the published port arrives on the container's network interface, where nothing listens, so OPA must bind 0.0.0.0 inside the container; the ports line already limits who can reach it on the host.",
+      "fix": "    command: [\"run\", \"--server\", \"--addr=0.0.0.0:8181\", \"/policies\"]"
+    },
+    {
+      "title": "A Type Check That Denies Every Correct Request",
+      "context": "Every request that sends a path is denied with \"path must be an array\", even when path is [\"x\"].",
+      "lines": [
+        "package authz",
+        "",
+        "default allow := false",
+        "",
+        "allow if {",
+        "\tcount(deny) == 0",
+        "}",
+        "",
+        "deny contains msg if {",
+        "\tinput.path",
+        "\tnot is_object(input.path)",
+        "\tmsg := \"path must be an array\"",
+        "}"
+      ],
+      "bad": 10,
+      "why": "is_object is false for an array, so not is_object(input.path) is true for every array and adds the message. The rule must test for the type it requires, an array, with is_array.",
+      "fix": "\tnot is_array(input.path)"
+    },
+    {
+      "title": "A Structural Schema That Rejects Every Real Constraint",
+      "context": "A Constraint of this kind sets parameters: labels: [\"team\"]. kubectl apply on that Constraint is rejected by the API server before Gatekeeper ever evaluates it.",
+      "lines": [
+        "apiVersion: templates.gatekeeper.sh/v1",
+        "kind: ConstraintTemplate",
+        "metadata:",
+        "  name: k8srequiredlabels",
+        "spec:",
+        "  crd:",
+        "    spec:",
+        "      names:",
+        "        kind: K8sRequiredLabels",
+        "      validation:",
+        "        openAPIV3Schema:",
+        "          type: object",
+        "          properties:",
+        "            labels:",
+        "              type: array",
+        "              items:",
+        "                type: integer"
+      ],
+      "bad": 16,
+      "why": "The structural schema declares a type at every level so the API server can reject a Constraint whose parameters do not match. Label names are strings, so declaring the array's items as integer rejects every real Constraint.",
+      "fix": "                type: string",
+      "level": "advanced"
+    },
+    {
+      "title": "A SyncSet That Syncs Nothing a Rule Reads",
+      "context": "A rule that compares a new Namespace's name against data.inventory never finds any other Namespace. The SyncSet applied without error.",
+      "lines": [
+        "apiVersion: syncset.gatekeeper.sh/v1alpha1",
+        "kind: SyncSet",
+        "metadata:",
+        "  name: syncset-namespaces",
+        "spec:",
+        "  gvks:",
+        "    - group: \"\"",
+        "      version: \"v1\"",
+        "      kind: \"Namespaces\""
+      ],
+      "bad": 8,
+      "why": "A SyncSet names Kubernetes kinds, and the kind is the singular Namespace. A kind that matches nothing syncs nothing, so data.inventory stays empty no matter how long you wait.",
+      "fix": "      kind: \"Namespace\"",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Check authz.rego for syntax and type errors without evaluating anything.",
+      "base": [
+        "opa",
+        "check",
+        "authz.rego"
+      ],
+      "flags": [],
+      "extras": [
+        "eval",
+        "fmt",
+        "test"
+      ],
+      "why": "opa check is fast enough to run on every save, since it only parses and type-checks, without evaluating any rule."
+    },
+    {
+      "prompt": "Run every test in the current directory and print each test's result.",
+      "base": [
+        "opa",
+        "test",
+        "."
+      ],
+      "flags": [
+        "-v"
+      ],
+      "extras": [
+        "--coverage",
+        "--fail",
+        "check"
+      ],
+      "why": "-v prints each test's result, PASS, FAIL, ERROR or SKIPPED, so you see which test broke instead of only the final count."
+    },
+    {
+      "prompt": "Build a bundle from the current directory, writing bundle.tar.gz.",
+      "base": [
+        "opa",
+        "build"
+      ],
+      "flags": [
+        "-b .",
+        "-o bundle.tar.gz"
+      ],
+      "extras": [
+        "run",
+        "check",
+        "eval"
+      ],
+      "why": "-b sets the directory to bundle and -o names the output file, producing the compressed archive OPA's bundle loader downloads and verifies."
+    },
+    {
+      "prompt": "Check the ConstraintTemplate, Constraint and sample object in the policies directory for violations, with no cluster.",
+      "base": [
+        "gator",
+        "test"
+      ],
+      "flags": [
+        "--filename=policies/"
+      ],
+      "extras": [
+        "eval",
+        "--coverage",
+        "--v0-compatible"
+      ],
+      "why": "opa test cannot load Rego that sits inside YAML, so gator reads the template, Constraint and samples from files. It exits with status 1 when a deny Constraint finds a violation, which makes it a CI gate."
+    },
+    {
+      "prompt": "Fail the command in CI when any file under the current directory needs formatting.",
+      "base": [
+        "opa",
+        "fmt",
+        "."
+      ],
+      "flags": [
+        "-l",
+        "--fail"
+      ],
+      "extras": [
+        "-w",
+        "check",
+        "test"
+      ],
+      "why": "--fail makes the command exit non-zero when a file needs formatting, which is what turns a formatting check into a CI gate."
+    },
+    {
+      "prompt": "Fail the test run when coverage drops below 80 percent.",
+      "base": [
+        "opa",
+        "test",
+        "."
+      ],
+      "flags": [
+        "--coverage",
+        "--threshold 80"
+      ],
+      "extras": [
+        "-v",
+        "--format=json",
+        "check"
+      ],
+      "why": "--threshold makes opa test exit non-zero whenever the coverage percentage falls below the number given, turning coverage into a CI gate the same way --fail does for formatting."
+    },
+    {
+      "prompt": "A request you expect to pass is refused. Evaluate data.authz.allow against that request, saved in input.json, with the policy loaded from authz.rego.",
+      "base": [
+        "opa",
+        "eval",
+        "data.authz.allow"
+      ],
+      "flags": [
+        "-d authz.rego",
+        "-i input.json"
+      ],
+      "extras": [
+        "check",
+        "test",
+        "data.authz.deny"
+      ],
+      "why": "-d loads the policy file and -i loads the input file. The final argument is the query, the value OPA computes; add -f pretty when you want the result printed in a readable form."
+    },
+    {
+      "prompt": "Run OPA as a server that only clients on this host can reach, loading the policy-dir directory.",
+      "base": [
+        "opa",
+        "run",
+        "policy-dir"
+      ],
+      "flags": [
+        "--server",
+        "--addr=127.0.0.1:8181"
+      ],
+      "extras": [
+        "--config-file=config.yaml",
+        "--addr=0.0.0.0:8181",
+        "check"
+      ],
+      "why": "--server starts the REST API instead of an interactive shell. The server has no authentication by default, so binding to 127.0.0.1 keeps every other machine from reading or replacing its policy."
+    },
+    {
+      "prompt": "A decision comes back as {}. List the policy modules the server at localhost:8181 has loaded.",
+      "base": [
+        "curl",
+        "http://localhost:8181/v1/policies"
+      ],
+      "flags": [
+        "-s"
+      ],
+      "extras": [
+        "-X DELETE",
+        "http://localhost:8181/health",
+        "http://localhost:8181/v1/data"
+      ],
+      "why": "A GET on /v1/policies lists every module loaded from disk at startup or pushed through the API since. If the package you query is not there, the path is the cause of the empty result.",
+      "level": "advanced"
+    }
+  ]
+}

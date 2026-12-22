@@ -1,0 +1,632 @@
+{
+  "order": [
+    {
+      "title": "Take a Backup and Confirm It Holds Data",
+      "steps": [
+        "Run velero backup-location get and confirm the bucket shows Available",
+        "Take the backup with velero backup create nightly",
+        "Run velero backup get until nightly shows Completed",
+        "Run velero backup describe nightly --details and look for volume data"
+      ],
+      "why": "A backup can only reach a bucket that Velero can reach, so check that first. Completed covers the app settings only, so the details are the last check: they show whether any volume data came along."
+    },
+    {
+      "title": "Find Why a Backup Ended PartiallyFailed",
+      "steps": [
+        "List backups with velero backup get and note the error count",
+        "Read velero backup describe with --details to see what is missing",
+        "Search velero backup logs for the lines marked error",
+        "Fix the cause and take a new backup"
+      ],
+      "why": "The list is the cheapest check and tells you which backup failed. The details name what is missing, the log says why, and Velero never retries a finished backup, so the fix ends with a new one."
+    },
+    {
+      "title": "Test a Restore Without Touching the Live App",
+      "steps": [
+        "Pick the newest backup that shows Completed",
+        "Restore it into a scratch namespace, not the live one",
+        "Check the restore with velero restore describe and --details",
+        "Open the restored app and confirm its data is there",
+        "Delete the scratch namespace"
+      ],
+      "why": "Restoring into a scratch namespace leaves the live app alone. A restore can say Completed with empty volumes, so you check the app's real data before you delete the evidence."
+    },
+    {
+      "title": "A Backup's Path to a Second Cluster",
+      "steps": [
+        "The source Velero server writes the backup tarball to the bucket",
+        "The target Velero server reads the bucket on its next sync, every minute by default",
+        "The target creates a matching Backup resource from what it found",
+        "A restore in the target reads that Backup resource and recreates the objects",
+        "The target node agent downloads volume data from the Kopia repository in the same bucket"
+      ],
+      "why": "Neither cluster talks to the other directly. The bucket is the only thing they share, so nothing moves to the target until its own sync notices the tarball.",
+      "level": "advanced"
+    },
+    {
+      "title": "A Disaster Recovery Drill, Start to Finish",
+      "steps": [
+        "Confirm the schedule has been producing Completed backups",
+        "Set the backup storage location to read-only",
+        "Restore the newest backup into a scratch namespace",
+        "Check the restore for errors and confirm the volumes hold data",
+        "Run the application's own health check against the restored data",
+        "Return the location to read-write and delete the scratch namespace"
+      ],
+      "why": "The location stays read-only until after the restore, so nothing in the bucket expires or changes mid-drill, and you confirm the data works before you clean up the evidence.",
+      "level": "advanced"
+    },
+    {
+      "title": "Cutting Over a Workload to a New Cluster",
+      "steps": [
+        "Stop writes on the source application",
+        "Take the final backup with volume data moved into the bucket",
+        "Confirm the final backup is Completed and lists its volume data",
+        "Wait for the target's sync to show the backup from the shared bucket",
+        "Restore the backup in the target and check it with real data",
+        "Switch traffic to the target and scale the source down"
+      ],
+      "why": "A backup is a point-in-time copy, so writes stop before the final backup or the target misses them. The target only learns of the backup through its own sync of the bucket, and traffic moves only after the restored data passes a real check.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Backup Location Stuck Unavailable",
+      "stages": [
+        {
+          "evidence": "$ velero backup-location get\nNAME      PROVIDER   BUCKET/PREFIX   PHASE         LAST VALIDATED\ndefault   aws        velero          Unavailable   3m ago",
+          "ask": "New backups are failing validation. Choose the first command to run.",
+          "options": [
+            [
+              "kubectl -n velero describe backupstoragelocation default",
+              true,
+              "The location's own message names the exact cause, a credential, bucket or network problem, instead of leaving you to guess."
+            ],
+            [
+              "velero backup create test-backup --include-namespaces apps",
+              false,
+              "A backup only hits the same validation failure. It tells you nothing new."
+            ],
+            [
+              "kubectl -n velero rollout restart deployment/velero",
+              false,
+              "A restart does not fix a wrong credential or an unreachable endpoint, and it fails any backup or restore in progress."
+            ],
+            [
+              "velero backup-location delete default --confirm",
+              false,
+              "Deleting the location strands the backups that pointed at it, and Velero can no longer sync or delete them. Recreate it under the same name only after you know the location itself is wrong."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl -n velero describe backupstoragelocation default\n...\nMessage: AccessDenied: Access Denied\n  status code: 403",
+          "ask": "The store rejected the request before it reached the bucket contents. What do you check next?",
+          "options": [
+            [
+              "Decode the cloud-credentials Secret",
+              true,
+              "AccessDenied points at the key Velero is using, not at the network path or the bucket name, so read the key stored in the Secret."
+            ],
+            [
+              "Test that s3Url resolves inside the cluster",
+              false,
+              "A DNS or connection problem shows as a timeout or a lookup failure, not AccessDenied."
+            ],
+            [
+              "Set insecureSkipTLSVerify in the location",
+              false,
+              "A certificate problem shows as a TLS or certificate error, not AccessDenied."
+            ],
+            [
+              "Create the bucket in case it is missing",
+              false,
+              "AccessDenied means the store saw the request and refused the key. A missing bucket gives its own distinct message."
+            ]
+          ]
+        },
+        {
+          "evidence": "cloud-credentials (decoded):\n[default]\naws_access_key_id = old-rotated-key\naws_secret_access_key = old-rotated-secret",
+          "ask": "What is the cause, and what do you do?",
+          "options": [
+            [
+              "The key was rotated out; put the new key in the Secret",
+              true,
+              "Fix the Secret, not the location object. The location validates again every minute by default, so it turns Available once the store accepts the new key."
+            ],
+            [
+              "The bucket was renamed; point the location at the new name",
+              false,
+              "A renamed bucket gives a bucket-not-found message. This message is about the credential, not the bucket."
+            ],
+            [
+              "The AWS plugin is missing; add it with velero plugin add",
+              false,
+              "A missing plugin fails with an unable to locate ObjectStore plugin message, not AccessDenied. The plugin reached the store, and the store refused it."
+            ],
+            [
+              "Path style is wrong for this endpoint; flip s3ForcePathStyle",
+              false,
+              "An addressing mismatch gives a routing or name-resolution error, not AccessDenied."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Volumes That Come Back Empty",
+      "stages": [
+        {
+          "evidence": "$ velero restore describe apps-restore-1\nPhase: Completed\nWarnings: 0\nErrors: 0\n\n$ kubectl get pvc -n apps\nNAME   STATUS   VOLUME\ndata   Bound    pvc-abc12\n\n$ kubectl exec -n apps deploy/app -- ls /var/lib/data\n(empty)",
+          "ask": "The restore reports success, but the volume has nothing in it. Choose the first command to run.",
+          "options": [
+            [
+              "velero backup describe apps-backup --details",
+              true,
+              "If the backup never captured volume data in the first place, no restore can bring any back. Start at the source of the data, not at the restore."
+            ],
+            [
+              "kubectl -n velero get podvolumerestores",
+              false,
+              "That tells you whether the restore side moved data, but only after you know the backup had data to move."
+            ],
+            [
+              "velero restore create --from-backup apps-backup",
+              false,
+              "If the backup never held data, restoring again gives the same empty volume."
+            ],
+            [
+              "kubectl -n apps logs deploy/app --previous",
+              false,
+              "The application can only read what Velero puts in the volume. The missing step comes before the application ever starts."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ velero backup describe apps-backup --details\n...\nPod Volume Backups: <none included>\nCSI Snapshots: <none included>\n\n$ velero backup logs apps-backup | grep \"skipped PVs\"\nmsg=\"Summary for skipped PVs\" name=pvc-abc12 reason=\"not opted in\"",
+          "ask": "The backup took no volume data at all, and the log names the skipped volume. What does that mean?",
+          "options": [
+            [
+              "The pod never opted this volume in",
+              true,
+              "Velero skips a pod's volumes by default unless the pod opts in, and reason=\"not opted in\" says exactly that. The PVC object still went into the backup, so the restore created an empty disk."
+            ],
+            [
+              "The node agent is not installed",
+              false,
+              "A missing node agent makes an opted-in volume fail with a pod volume backup error. Here Velero never tried, because nothing opted the volume in."
+            ],
+            [
+              "The PVC was created after the backup",
+              false,
+              "The restore recreated the PVC, so the object was in the backup. Velero skipped only the volume's data."
+            ],
+            [
+              "The disk cannot take snapshots",
+              false,
+              "Velero never attempted a snapshot of this volume. A snapshot limitation shows as a snapshot error, not as a skipped volume."
+            ]
+          ]
+        },
+        {
+          "evidence": "Pod spec for app:\nvolumes:\n- name: data\n  persistentVolumeClaim:\n    claimName: data-pvc",
+          "ask": "How do you get this volume's data into a backup?",
+          "options": [
+            [
+              "New backup with --default-volumes-to-fs-backup",
+              true,
+              "That flag copies the files of every pod volume into the bucket, with no pod opting in. Velero cannot change a finished backup, so only a new backup holds the data."
+            ],
+            [
+              "New backup with --snapshot-volumes=false",
+              false,
+              "That flag turns snapshots off. It does not opt any volume in, so Velero skips the data again."
+            ],
+            [
+              "Restore the same backup again, this time with --wait",
+              false,
+              "The backup holds no volume data, so a second restore gives the same empty disk. --wait only makes the command wait for the result."
+            ],
+            [
+              "Restore it again with --restore-volumes=false",
+              false,
+              "That flag skips restoring from snapshots. It does nothing for a volume the backup never captured."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Backup That Ends PartiallyFailed",
+      "stages": [
+        {
+          "evidence": "$ velero backup get\nNAME             STATUS           ERRORS   WARNINGS   CREATED\napps-backup      PartiallyFailed  2        0          3m ago",
+          "ask": "Choose the first command to run.",
+          "options": [
+            [
+              "velero backup describe apps-backup --details",
+              true,
+              "The details show which items or volumes failed, which tells you whether this is a hook, a volume operation or a permissions problem."
+            ],
+            [
+              "velero backup create apps-backup-2 --wait",
+              false,
+              "Velero does not retry a finished backup, and a new one with the same cause fails the same way."
+            ],
+            [
+              "kubectl -n velero delete backup apps-backup",
+              false,
+              "Deleting the backup throws away the evidence before you have read it."
+            ],
+            [
+              "velero restore create --from-backup apps-backup",
+              false,
+              "The tarball is restorable, but you still do not know what is missing from it."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ velero backup logs apps-backup | grep -i error\ntime=... level=error msg=\"pod volume backup failed\"\n  error=\"timed out after 240m0s\" pod=worker-0",
+          "ask": "What do you check next?",
+          "options": [
+            [
+              "Read this backup's PodVolumeBackups",
+              true,
+              "The error names a pod volume backup, and its PodVolumeBackup record names the exact volume and node where the timeout happened."
+            ],
+            [
+              "Check the pre hook's onError setting",
+              false,
+              "The error names a timed-out pod volume backup, not a hook failure."
+            ],
+            [
+              "Check the RBAC rules of Velero's account",
+              false,
+              "A permissions problem fails with a forbidden message from the API server, not a timeout."
+            ],
+            [
+              "Check the storage provider's snapshot quota",
+              false,
+              "This workload uses file system backup, which never touches provider snapshots."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl -n velero get podvolumebackups -l velero.io/backup-name=apps-backup\nNAME              PHASE    MESSAGE\napps-backup-x7k   Failed   timed out after 240m0s (310 GB of 850 GB)\n\n$ kubectl -n velero get ds node-agent \\\n    -o jsonpath='{.spec.template.spec.containers[0].resources}'\n{}",
+          "ask": "What is the cause, and what do you do?",
+          "options": [
+            [
+              "The node agent is undersized; raise the timeout and set its resources",
+              true,
+              "An 850 GB volume ran out of the default 240-minute operation timeout, and the empty resources block means the node agent has no CPU or memory set aside, so it competes with every workload on the node."
+            ],
+            [
+              "The node is out of disk space; free some and back up again",
+              false,
+              "The upload was still making progress when the timeout hit. A full disk shows as a write error, not a timeout."
+            ],
+            [
+              "The Kopia password is wrong; set the right one and back up again",
+              false,
+              "A wrong password fails at once with an authentication error, not partway through a long upload."
+            ],
+            [
+              "The node agent was OOMKilled; raise its memory limit and back up again",
+              false,
+              "An OOMKilled node agent shows that reason on the pod and fails the volume at once, and an empty resources block sets no limit to hit. This one ran for the full timeout."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Drill Restore That Lands on the Live Namespace",
+      "context": "The drill restore finishes Completed with dozens of already exists warnings, and the namespace apps-drill never appears.",
+      "lines": [
+        "apiVersion: velero.io/v1",
+        "kind: Restore",
+        "metadata:",
+        "  name: drill-20261212",
+        "  namespace: velero",
+        "spec:",
+        "  backupName: apps-daily-20261211010000",
+        "  includedNamespaces:",
+        "  - apps",
+        "  namespaceMapping:",
+        "    apps: apps"
+      ],
+      "bad": 10,
+      "why": "The mapping sends apps back to apps, so the restore targets the live namespace. Every object there already exists, so Velero skips it with a warning, and the drill proves nothing about the backup.",
+      "fix": "    apps: apps-drill"
+    },
+    {
+      "title": "A Target Cluster That Never Sees the Source Backups",
+      "context": "The source wrote apps-migrate under the prefix cluster-a in the bucket velero. The target location is Available, but velero backup get in the target stays empty after ten minutes.",
+      "lines": [
+        "apiVersion: velero.io/v1",
+        "kind: BackupStorageLocation",
+        "metadata:",
+        "  name: default",
+        "  namespace: velero",
+        "spec:",
+        "  provider: aws",
+        "  objectStorage:",
+        "    bucket: velero",
+        "    prefix: cluster-b",
+        "  config:",
+        "    region: minio",
+        "    s3ForcePathStyle: \"true\"",
+        "    s3Url: http://minio.example.test:9000",
+        "  accessMode: ReadOnly"
+      ],
+      "bad": 9,
+      "why": "Sync reads only the backups under the location's own bucket and prefix. The target looks under cluster-b, an empty path, so it is healthy and still finds nothing the source wrote.",
+      "fix": "    prefix: cluster-a"
+    },
+    {
+      "title": "A Freeze Hook That Never Unfreezes",
+      "context": "The backup finishes, but writes to the database volume hang afterward and the application stops answering.",
+      "lines": [
+        "apiVersion: velero.io/v1",
+        "kind: Backup",
+        "metadata:",
+        "  name: db-backup",
+        "spec:",
+        "  hooks:",
+        "    resources:",
+        "    - name: freeze-db",
+        "      pre:",
+        "      - exec:",
+        "          container: fsfreeze",
+        "          command: [\"/sbin/fsfreeze\", \"--freeze\", \"/var/lib/data\"]",
+        "      post:",
+        "      - exec:",
+        "          container: fsfreeze",
+        "          command: [\"/sbin/fsfreeze\", \"--freeze\", \"/var/lib/data\"]"
+      ],
+      "bad": 15,
+      "why": "The post hook must run the opposite command from the pre hook. Both run --freeze here, so the file system freezes before Velero reads the volume and nothing unfreezes it, which blocks every write to it.",
+      "fix": "          command: [\"/sbin/fsfreeze\", \"--unfreeze\", \"/var/lib/data\"]"
+    },
+    {
+      "title": "A Backup Storage Location With the Wrong Provider",
+      "context": "The location stays Unavailable. The bucket exists and the credentials are correct.",
+      "lines": [
+        "apiVersion: velero.io/v1",
+        "kind: BackupStorageLocation",
+        "metadata:",
+        "  name: default",
+        "  namespace: velero",
+        "spec:",
+        "  provider: minio",
+        "  objectStorage:",
+        "    bucket: velero",
+        "  credential:",
+        "    name: cloud-credentials",
+        "    key: cloud",
+        "  config:",
+        "    region: minio",
+        "    s3ForcePathStyle: \"true\"",
+        "    s3Url: http://minio.example.test:9000"
+      ],
+      "bad": 6,
+      "why": "MinIO and every other S3-compatible store speak the S3 API, so Velero reaches them through the same aws plugin. There is no minio provider for Velero to find, so the plugin lookup fails.",
+      "fix": "  provider: aws",
+      "level": "advanced"
+    },
+    {
+      "title": "A Node Agent Concurrency Setting That Never Matches",
+      "context": "The node agent restarts with the ConfigMap loaded, but node big-node-1 still processes only one volume at a time, the globalConfig default.",
+      "lines": [
+        "{",
+        "  \"loadConcurrency\": {",
+        "    \"globalConfig\": 2,",
+        "    \"perNodeConfig\": [",
+        "      {",
+        "        \"nodeSelector\": {",
+        "          \"matchLabels\": {",
+        "            \"kubernetes.io/host\": \"big-node-1\"",
+        "          }",
+        "        },",
+        "        \"number\": 4",
+        "      }",
+        "    ]",
+        "  }",
+        "}"
+      ],
+      "bad": 7,
+      "why": "The node agent matches nodes by their real label key, kubernetes.io/hostname. A near-miss key like kubernetes.io/host matches no node, so every node falls back to the globalConfig value.",
+      "fix": "            \"kubernetes.io/hostname\": \"big-node-1\"",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Check whether Velero can reach the bucket where its backups go.",
+      "base": [
+        "velero",
+        "backup-location",
+        "get"
+      ],
+      "flags": [],
+      "extras": [
+        "backup",
+        "describe",
+        "logs"
+      ],
+      "why": "backup-location get shows each location's phase. Available means Velero reached the bucket; Unavailable after the first minute points at the credentials, the URL or the certificate."
+    },
+    {
+      "prompt": "Take a backup named nightly now, with the default settings.",
+      "base": [
+        "velero",
+        "backup",
+        "create",
+        "nightly"
+      ],
+      "flags": [],
+      "extras": [
+        "restore",
+        "schedule",
+        "describe"
+      ],
+      "why": "backup create starts one backup at once. A schedule create would also take one now, but it then keeps taking more at set times."
+    },
+    {
+      "prompt": "Restore everything the backup nightly holds into this cluster.",
+      "base": [
+        "velero",
+        "restore",
+        "create"
+      ],
+      "flags": [
+        "--from-backup nightly"
+      ],
+      "extras": [
+        "backup",
+        "--from-schedule nightly",
+        "describe"
+      ],
+      "why": "A restore is a new job, so you create it, and --from-backup names the backup it reads. By default it skips any object that already exists."
+    },
+    {
+      "prompt": "List every item and volume the backup nightly captured.",
+      "base": [
+        "velero",
+        "backup",
+        "describe",
+        "nightly"
+      ],
+      "flags": [
+        "--details"
+      ],
+      "extras": [
+        "logs",
+        "restore",
+        "--wait"
+      ],
+      "why": "Without --details, describe shows only a summary. The details list each item and each volume, which is how you see whether volume data came along."
+    },
+    {
+      "prompt": "Back up only the namespace apps, as a backup named apps-backup.",
+      "base": [
+        "velero",
+        "backup",
+        "create",
+        "apps-backup"
+      ],
+      "flags": [
+        "--include-namespaces apps"
+      ],
+      "extras": [
+        "--exclude-namespaces apps",
+        "--selector app=web",
+        "restore"
+      ],
+      "why": "--include-namespaces limits the backup to the named namespace. --exclude-namespaces would do the opposite and back up everything except apps."
+    },
+    {
+      "prompt": "Restore the backup apps-backup into a new namespace called apps-restored, and leave the original namespace apps alone.",
+      "base": [
+        "velero",
+        "restore",
+        "create"
+      ],
+      "flags": [
+        "--from-backup apps-backup",
+        "--namespace-mappings apps:apps-restored"
+      ],
+      "extras": [
+        "--include-namespaces apps",
+        "backup",
+        "--existing-resource-policy update"
+      ],
+      "why": "--namespace-mappings takes old:new pairs, so Velero creates the objects from apps in apps-restored instead and leaves the original namespace untouched.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Back up the namespace apps and keep the backup for a week.",
+      "base": [
+        "velero",
+        "backup",
+        "create",
+        "apps-backup"
+      ],
+      "flags": [
+        "--include-namespaces apps",
+        "--ttl 168h0m0s"
+      ],
+      "extras": [
+        "--selector app=web",
+        "restore",
+        "--snapshot-volumes=false"
+      ],
+      "why": "--ttl sets the backup's time to live, the retention before garbage collection deletes it. The default is 720h, 30 days.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "In a replacement cluster, restore the newest Completed backup that the schedule apps-daily made, and wait for it to finish.",
+      "base": [
+        "velero",
+        "restore",
+        "create"
+      ],
+      "flags": [
+        "--from-schedule apps-daily",
+        "--wait"
+      ],
+      "extras": [
+        "--from-backup apps-daily",
+        "schedule",
+        "--allow-partially-failed"
+      ],
+      "why": "--from-schedule picks the schedule's most recent Completed backup for you, so you do not need its timestamped name. --wait blocks until the restore reaches a final phase.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Back up the namespace apps and include every pod volume through file system backup, without annotating each pod.",
+      "base": [
+        "velero",
+        "backup",
+        "create",
+        "apps-fs"
+      ],
+      "flags": [
+        "--include-namespaces apps",
+        "--default-volumes-to-fs-backup"
+      ],
+      "extras": [
+        "--snapshot-volumes=false",
+        "--restore-volumes=false",
+        "restore"
+      ],
+      "why": "File system backup is opt-in by default, so a pod without the annotation contributes no data. This flag reverses the default for one backup, so the node agent uploads every mounted volume unless a pod excludes it.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Create a schedule named apps-daily that backs up the namespace apps every night at 01:00 and keeps each backup for a week.",
+      "base": [
+        "velero",
+        "schedule",
+        "create",
+        "apps-daily"
+      ],
+      "flags": [
+        "--schedule=\"0 1 * * *\"",
+        "--include-namespaces apps",
+        "--ttl 168h0m0s"
+      ],
+      "extras": [
+        "backup",
+        "--paused",
+        "--skip-immediately"
+      ],
+      "why": "A Schedule is a cron expression plus a Backup template, so it takes the same --include-namespaces and --ttl flags that a plain backup create does.",
+      "level": "advanced"
+    }
+  ]
+}

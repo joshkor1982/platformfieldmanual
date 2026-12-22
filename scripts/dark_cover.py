@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Render the site edition of a cover in the brand lockup's language:
-the platform mark, a heavy title, the red rule, gray mono details.
+the platform mark with its stars, a heavy title, the red rule, gray mono details.
 theme="dark" draws it on navy with cream lettering; theme="light" draws the
 same cover on warm white with near-black lettering. Writes a 570x900 PNG at 2x."""
 import subprocess, sys, tempfile
@@ -17,6 +17,19 @@ PALETTES = {
     "light": dict(bg="#f5f1eb", ink="#0a1017", soft="#4d4a46", line="#d3cabe", red="#b8453f", mark="pfm-logo-ink.png"),
 }
 
+def star(x, y, r):
+    """The four-point star from the start page, centered at x, y."""
+    return (f'<path transform="translate({x} {y})" '
+            f'd="M0,-{r} Q0,0 {r},0 Q0,0 0,{r} Q0,0 -{r},0 Q0,0 0,-{r} Z"/>')
+
+# A small cluster for the top left corner: one large star and two small ones.
+STARS = star(11, 11, 10) + star(31, 6, 4.5) + star(43, 15, 3)
+# The stars that sit around the platform mark, the same arrangement the site
+# draws around its logo at the top of each page. Drawn on a 442 by 113 field:
+# the mark's own shape, widened by a sixth on each side to hold the stars.
+MARK_STARS = (star(24, 34, 15) + star(50, 4, 7) + star(8, 92, 6)
+              + star(418, 24, 13) + star(386, 2, 6) + star(434, 82, 6))
+
 def render(out, title, subtitle, dek, foot_right, edition, theme="dark"):
     P = PALETTES[theme]
     title, dek = html_escape(title), html_escape(dek)
@@ -29,9 +42,11 @@ def render(out, title, subtitle, dek, foot_right, edition, theme="dark"):
 * {{ margin:0; box-sizing:border-box; }}
 body {{ width:570px; height:900px; background:{P['bg']}; color:{P['ink']}; font-family:Saira,sans-serif; position:relative; overflow:hidden; }}
 .top {{ display:flex; justify-content:space-between; align-items:baseline; margin:40px 40px 0; padding:0 0 12px; border-bottom:2px solid {P['red']}; }}
-.top b {{ font-family:'IBM Plex Mono'; font-weight:500; font-size:11.5px; letter-spacing:.14em; color:{P['ink']}; }}
+.top .stars {{ width:60px; height:22px; fill:{P['red']}; align-self:center; }}
 .top span {{ font-family:'IBM Plex Mono'; font-weight:500; font-size:10px; letter-spacing:.14em; color:{P['soft']}; }}
-.mark {{ display:block; margin:135px auto 0; width:330px; }}
+.mark {{ position:relative; margin:135px auto 0; width:330px; }}
+.mark img {{ display:block; width:100%; }}
+.mark svg {{ position:absolute; left:-17%; top:0; width:134%; height:100%; overflow:visible; fill:{P['red']}; }}
 .block {{ position:absolute; left:40px; right:40px; bottom:152px; }}
 .title {{ font-family:Saira; font-weight:800; font-size:{big}px; line-height:1.06; color:{P['ink']}; letter-spacing:.01em; }}
 .rule {{ margin:18px 0 0; height:4px; width:150px; background:{P['red']}; }}
@@ -42,8 +57,8 @@ body {{ width:570px; height:900px; background:{P['bg']}; color:{P['ink']}; font-
 .foot b {{ display:block; font-size:14.5px; color:{P['ink']}; }}
 .foot small {{ font-family:'IBM Plex Mono'; font-size:9.5px; letter-spacing:.12em; color:{P['soft']}; }}
 </style></head><body>
-<div class="top"><b>&nbsp;</b><span>{edition}</span></div>
-<img class="mark" src="{mark}" alt="" />
+<div class="top"><svg class="stars" viewBox="0 0 60 22" aria-hidden="true">{STARS}</svg><span>{edition}</span></div>
+<div class="mark"><svg viewBox="0 0 442 113" aria-hidden="true">{MARK_STARS}</svg><img src="{mark}" alt="" /></div>
 <div class="block">
   <h1 class="title">{title}</h1>
   <div class="rule"></div>

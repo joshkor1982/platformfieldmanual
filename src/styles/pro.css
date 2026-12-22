@@ -496,6 +496,7 @@ body.pfm {
   font-weight: 600; text-decoration: none;
 }
 .pfm .skip-link:focus { left: 0; }
+:root[data-theme='dark'] .pfm .skip-link { background: #9b1c1c; color: #fff; }
 
 /* ---------- Small screens ---------- */
 @media (max-width: 640px) {
@@ -662,6 +663,72 @@ main .content-panel h1#_top + p.sl-flex svg > * { display: none; }
 :root:root .pfm :is(.az-jump a, .d-copy):hover { --off: 3px; }
 :root:root .pfm :is(.az-jump a, .d-copy):active { --off: 0px; translate: 2px 2px; }
 
+/* Keycaps: buttons and the letter keys are real keys, ivory with black lettering in
+   both themes, like a keyboard. A key has two parts: the body, which is the darker
+   skirt you see around and below the top, and the top itself, the lighter face the
+   lettering sits on. A press pushes the whole key down into its travel. Cards keep
+   the flat Orbit face above. */
+:root:root .pfm :is(.btn.btn, .az-jump a, .keycap) {
+  --r: 9px; --travel: 4px;
+  --cap-top: linear-gradient(180deg, #fffdf6, #f0e9d9); --cap-skirt: linear-gradient(180deg, #d9cfbb, #b3a78f);
+  --cap-edge: #5f5647; --cap-lip: rgb(255 255 255 / .95); --cap-ink: #111418;
+  color: var(--cap-ink); text-shadow: none;
+}
+:root:root[data-theme='dark'] .pfm :is(.btn.btn, .az-jump a, .keycap) { --cap-edge: #0b0e14; --cap-skirt: linear-gradient(180deg, #cfc4ae, #9f937b); }
+:root:root .pfm .az-jump a { --r: 8px; --travel: 3px; }
+:root:root .pfm .btn.btn-small { --travel: 3px; }
+/* The body of the key. */
+:root:root .pfm :is(.btn, .az-jump a)::before {
+  inset: 0 0 calc(-1 * var(--travel)) 0; border-radius: calc(var(--r) + 1px);
+  background: var(--cap-skirt); border: 1.5px solid var(--cap-edge);
+  transition: inset 90ms, box-shadow 90ms;
+}
+/* The top of the key, set in from the body on every side. */
+:root:root .pfm :is(.btn, .az-jump a)::after {
+  content: ''; position: absolute; pointer-events: none; z-index: -1;
+  inset: 3px 4px 3px 4px; border-radius: calc(var(--r) - 3px);
+  background: var(--cap-top);
+  box-shadow: inset 0 1px 0 var(--cap-lip), inset 0 -2px 3px rgb(0 0 0 / .10), 0 1px 1px rgb(0 0 0 / .28);
+}
+:root:root .pfm :is(.btn, .az-jump a):hover { translate: 0 -1px; --travel: 5px; color: var(--cap-ink); }
+:root:root .pfm :is(.btn, .az-jump a):hover::after { filter: brightness(1.04); }
+:root:root .pfm :is(.btn, .az-jump a):is(:active, .is-pressed) { translate: 0 3px; --travel: 1px; transition-duration: 60ms; }
+:root:root .pfm .btn:is(.gm-primary, .fc-primary) { background: none; }
+:root:root .pfm .btn:disabled { opacity: .45; cursor: default; translate: none; }
+
+/* Backlight: red light from under the key leaks out around its body. It is kept low,
+   and comes up under the pointer and while the key is down. */
+:root:root .pfm :is(.btn, .az-jump a, .keycap) { --glow: 232 62 48; --glow-a: .2; }
+:root:root[data-theme='dark'] .pfm :is(.btn, .az-jump a, .keycap) { --glow: 255 96 76; --glow-a: .3; }
+:root:root .pfm :is(.btn, .az-jump a)::before {
+  box-shadow: 0 2px 0 rgb(0 0 0 / .16), 0 6px 10px rgb(0 0 0 / .24), 0 0 0 1px rgb(var(--glow) / calc(var(--glow-a) * .8)), 0 0 9px 1px rgb(var(--glow) / var(--glow-a));
+}
+:root:root .pfm :is(.btn, .az-jump a):is(:hover, :focus-visible, .is-pressed)::before { --glow-a: .5; }
+:root:root .pfm :is(.btn, .az-jump a):is(:active, .is-pressed)::before {
+  box-shadow: 0 1px 0 rgb(0 0 0 / .2), 0 0 0 1px rgb(var(--glow) / .6), 0 0 11px 2px rgb(var(--glow) / .55);
+}
+:root:root .pfm .btn:disabled::before { --glow-a: 0; }
+
+/* A small key that names the keyboard key to press for a choice. It goes down with
+   the real key. */
+.pfm .keycap {
+  flex: none; display: inline-grid; place-items: center; box-sizing: border-box;
+  min-width: 1.75rem; height: 1.6rem; padding: 0 .35rem; margin-bottom: 4px; text-align: center;
+  font: 700 .8rem/1 'IBM Plex Mono', ui-monospace, monospace; color: var(--cap-ink);
+  border-radius: 6px; background: var(--cap-top);
+  border: solid var(--cap-edge); border-width: 1.5px;
+  box-shadow: inset 0 1px 0 var(--cap-lip), inset 0 0 0 2px color-mix(in srgb, var(--cap-edge) 18%, transparent), 0 4px 0 -0.5px var(--cap-edge), 0 6px 6px rgb(0 0 0 / .22), 0 3px 9px 1px rgb(var(--glow) / var(--glow-a));
+  transition: translate 60ms, box-shadow 60ms;
+}
+.pfm :is(.is-pressed, :active) > .keycap, .pfm .keycap.is-pressed { translate: 0 3px; box-shadow: inset 0 1px 0 var(--cap-lip), 0 1px 0 -0.5px var(--cap-edge); }
+@media (hover: none) { .pfm .keycap { display: none; } }
+
+/* Stars in the corner of a game card. */
+.pfm .tile-stars { position: absolute; top: 12px; right: 14px; width: 46px; height: 20px; fill: var(--accent); opacity: .85; pointer-events: none; transition: transform 300ms; transform-origin: 80% 50%; }
+.pfm .tile:hover .tile-stars { transform: rotate(8deg) scale(1.12); }
+.pfm .tile .tile-key { position: absolute; right: 14px; bottom: 14px; }
+.pfm .topnav nav a[aria-current='page'] { color: var(--accent); }
+
 /* Backlight: the icon on a key glows steadily, and brightens under the pointer. */
 .pfm :is(.tile, .pick) .tile-icon { color: var(--lit); }
 .pfm :is(.tile, .pick) .tile-icon svg { overflow: visible; filter: var(--lit-glow); transition: filter var(--speed); }
@@ -710,7 +777,7 @@ main .content-panel h1#_top + p.sl-flex svg > * { display: none; }
 .pfm-fig figcaption { margin-top: .55rem; font-size: .88rem; color: var(--fg-muted); text-align: center; }
 
 /* ---------- Changelog ---------- */
-.pfm .changelog { max-width: 760px; padding-top: var(--space-6); padding-bottom: var(--space-7); color: var(--fg-body); line-height: 1.7; }
+.pfm .changelog { max-width: 760px; padding-top: 0; padding-bottom: var(--space-7); color: var(--fg-body); line-height: 1.7; }
 .pfm .changelog h1 { font-family: var(--font-display); color: var(--fg-strong); font-size: 34px; margin: 0 0 var(--space-3); }
 .pfm .changelog h2 { font-family: var(--font-display); color: var(--fg-strong); font-size: 22px; margin: var(--space-6) 0 var(--space-2);
   padding-top: var(--space-4); border-top: 1px solid var(--line-soft); }
@@ -764,3 +831,48 @@ body :is(h1, h2, h3, h4, pre, code, kbd, samp) { letter-spacing: 0; }
 /* A heading kept for screen readers and search, where the picture says it to the eye. */
 .pfm .unseen { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
+
+/* Actions that belong to a header sit in their own row under it; the header's right end is stars. */
+.pfm .head-actions { display: flex; flex-wrap: wrap; gap: 14px; margin: -4px 0 26px; }
+
+/* The links under a cover (Read, PDF, EPUB, Manual) are the one set of red keys on the
+   site, with light lettering. Same two-part key and backlight as the ivory keys. */
+:root:root .pfm .vol-actions { gap: 7px; align-items: center; padding-bottom: 6px; flex-wrap: nowrap; }
+:root:root .pfm .vol-actions a {
+  --r: 7px; --travel: 3px; --glow: 232 62 48; --glow-a: .2;
+  --cap-top: linear-gradient(180deg, #c24a40, #a83a33); --cap-skirt: linear-gradient(180deg, #8a2e28, #6a1f1a);
+  --cap-edge: #4a1310; --cap-lip: rgb(255 255 255 / .35);
+  position: relative; isolation: isolate; display: inline-flex; align-items: center; justify-content: center;
+  height: 27px; padding: 0 9px; border: 0; border-radius: var(--r); background: none; white-space: nowrap;
+  font-size: 12px; font-weight: 700; line-height: 1; letter-spacing: .02em; text-decoration: none;
+  color: #fff8ee; text-shadow: 0 1px 0 rgb(0 0 0 / .3); transition: translate 90ms;
+}
+:root:root[data-theme='dark'] .pfm .vol-actions a { --glow: 255 96 76; --glow-a: .3; --cap-top: linear-gradient(180deg, #c44a3f, #a83a30); --cap-edge: #2c0907; }
+:root:root .pfm .vol-actions a::before {
+  content: ''; position: absolute; z-index: -1; pointer-events: none;
+  inset: 0 0 calc(-1 * var(--travel)) 0; border-radius: calc(var(--r) + 1px);
+  background: var(--cap-skirt); border: 1.5px solid var(--cap-edge);
+  box-shadow: 0 2px 0 rgb(0 0 0 / .16), 0 5px 8px rgb(0 0 0 / .22), 0 0 0 1px rgb(var(--glow) / calc(var(--glow-a) * .8)), 0 0 9px 1px rgb(var(--glow) / var(--glow-a));
+  transition: inset 90ms, box-shadow 90ms;
+}
+:root:root .pfm .vol-actions a::after {
+  content: ''; position: absolute; z-index: -1; pointer-events: none;
+  inset: 3px 4px 3px 4px; border-radius: calc(var(--r) - 3px); background: var(--cap-top);
+  box-shadow: inset 0 1px 0 var(--cap-lip), inset 0 -2px 3px rgb(0 0 0 / .12), 0 1px 1px rgb(0 0 0 / .28);
+}
+:root:root .pfm .vol-actions a:hover { translate: 0 -1px; --travel: 4px; --glow-a: .5; color: #fff; }
+:root:root .pfm .vol-actions a:active { translate: 0 2px; --travel: 1px; }
+
+/* ---------- Touch: every control is a full finger wide ---------- */
+@media (pointer: coarse) {
+  :root:root .pfm .btn.btn-small { min-height: 44px; }
+  :root:root .pfm .az-jump a { min-width: 44px; min-height: 44px; }
+  :root:root .pfm .vol-actions a { height: 36px; padding: 0 11px; }
+}
+
+/* ---------- Home: one sentence that says what the site is ---------- */
+.pfm .hero-what { max-width: 38rem; margin: var(--space-3) auto var(--space-5); color: var(--fg-body); font-size: 1rem; line-height: 1.55; text-align: center; }
+/* ---------- Phone: two covers to a row, so a shelf is half as long ---------- */
+@media (max-width: 560px) {
+  .pfm .shelf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-5) var(--space-3); }
+}

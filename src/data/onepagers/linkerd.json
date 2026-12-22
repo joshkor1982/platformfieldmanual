@@ -1,0 +1,99 @@
+{
+  "title": "Linkerd",
+  "one_line": "Linkerd is a service mesh: it puts a small proxy beside every pod, so traffic between services gets encryption, metrics and retries without code changes.",
+  "panels": [
+    {
+      "title": "The Problem Meshes Solve",
+      "diagram": { "kind": "flow", "nodes": ["Every service", "Needs TLS, metrics", "Proxy does it"] },
+      "bullets": [
+        "Every service needs encryption, retries and metrics for its network calls.",
+        "A mesh moves those jobs out of application code into a proxy.",
+        "Linkerd is a mesh built for fewer features and less configuration."
+      ]
+    },
+    {
+      "title": "Two Parts",
+      "diagram": { "kind": "set", "nodes": ["Control plane", "Proxy in each pod"] },
+      "bullets": [
+        "Each meshed pod gets an extra container: a small proxy written in Rust.",
+        "The control plane tells proxies where services are and what rules apply.",
+        "It also issues each proxy the certificate that proves its identity."
+      ]
+    },
+    {
+      "title": "Joining the Mesh",
+      "diagram": { "kind": "flow", "nodes": ["Annotate namespace", "Restart workload", "Proxy injected"] },
+      "bullets": [
+        "Annotate a namespace with linkerd.io/inject: enabled to mesh its pods.",
+        "Only new pods get the proxy, so restart running workloads.",
+        "A label instead of an annotation does nothing."
+      ]
+    },
+    {
+      "title": "Encryption by Default",
+      "diagram": { "kind": "flow", "nodes": ["App sends plain", "Proxy encrypts", "Peer proxy decrypts"] },
+      "bullets": [
+        "Mutual TLS means both ends prove identity with a certificate.",
+        "Two meshed pods encrypt their traffic with no configuration at all.",
+        "Workload certificates last 24 hours and renew themselves automatically."
+      ]
+    },
+    {
+      "title": "Golden Metrics",
+      "diagram": { "kind": "set", "nodes": ["Success rate", "Requests per second", "Latency"] },
+      "bullets": [
+        "Every proxy records each request's result and how long it took.",
+        "The viz extension turns that into per-service dashboards and live views.",
+        "Viz keeps only six hours of metrics; export them for longer."
+      ]
+    },
+    {
+      "title": "Control Who Calls",
+      "diagram": { "kind": "flow", "nodes": ["All allowed", "Create a Server", "Allow named callers"] },
+      "bullets": [
+        "By default any client, meshed or not, can reach a meshed pod.",
+        "A Server guards one port; unlisted callers then get HTTP 403.",
+        "An AuthorizationPolicy lists which workload identities may call that Server."
+      ]
+    },
+    {
+      "title": "Routes and Retries",
+      "diagram": { "kind": "set", "nodes": ["Traffic split", "Retries", "Timeouts"] },
+      "bullets": [
+        "An HTTPRoute can send ten percent of traffic to a canary.",
+        "Retry only requests that are safe to repeat, such as reads.",
+        "An old ServiceProfile overrides newer routes and annotations for its Service."
+      ]
+    },
+    {
+      "title": "Keep It Healthy",
+      "diagram": { "kind": "flow", "nodes": ["linkerd check", "Rotate issuer cert", "Restart workloads"] },
+      "bullets": [
+        "linkerd check warns 60 days before a mesh certificate expires.",
+        "An expired issuer certificate breaks meshed traffic within 24 hours.",
+        "Upgrading the control plane leaves old proxies until workloads restart."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "linkerd check --pre", "does": "Check before install" },
+    { "code": "linkerd check", "does": "Check the mesh" },
+    { "code": "linkerd check --proxy", "does": "Check every proxy" },
+    { "code": "linkerd version", "does": "CLI and server versions" },
+    { "code": "linkerd viz stat deploy -n <ns>", "does": "Golden metrics" },
+    { "code": "linkerd viz edges deployment -n <ns>", "does": "Which links use mTLS" },
+    { "code": "linkerd viz tap deploy/<name> -n <ns>", "does": "Watch live requests" },
+    { "code": "linkerd viz authz -n <ns> deploy/<name>", "does": "Allowed and denied calls" }
+  ],
+  "nuggets": [
+    "Pick Istio for custom proxy plugins or a mesh without sidecars.",
+    "Open source Linkerd has no stable releases; vendors supply those.",
+    "A Server with a route attached also blocks kubelet health probes.",
+    "Set a Server to audit while you find all its callers.",
+    "Proxies never retry a request body larger than 64 KiB.",
+    "Linkerd routing needs the Gateway API CRDs installed separately.",
+    "Run one mesh per cluster; Linkerd and Istio cannot share one.",
+    "Traffic on skipped ports bypasses the proxy and its encryption."
+  ],
+  "remember": "The proxy does the networking work, so the application code stays unchanged."
+}

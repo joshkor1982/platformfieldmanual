@@ -1,0 +1,691 @@
+{
+  "order": [
+    {
+      "title": "Back Up a Directory to a New Bucket",
+      "steps": [
+        "Check which identity the CLI signs as with aws sts get-caller-identity",
+        "Create the bucket with aws s3 mb",
+        "Preview the copy with aws s3 sync and --dryrun",
+        "Run the same sync without --dryrun",
+        "List the prefix with aws s3 ls to see the files arrived"
+      ],
+      "why": "Every later step runs as the identity the CLI signs with, so confirm it before you create anything, and the bucket must exist before files can go into it. The dry run shows what would change before anything does, and the listing proves the real run worked."
+    },
+    {
+      "title": "One Multipart Upload, Start to Finish",
+      "steps": [
+        "Initiate the upload and receive an upload ID",
+        "Upload the parts under that upload ID, in any order and in parallel",
+        "Retry any part that failed, on its own, without restarting the others",
+        "Complete the upload so the server assembles the parts into one object"
+      ],
+      "why": "Every part is attached to the upload ID that the initiate step returns. Parts are independent, so a failed one is retried alone, and the server builds the object only when the complete call says every part is there; an upload never completed keeps its parts and its cost."
+    },
+    {
+      "title": "One Key's Copies in a Versioned Bucket",
+      "steps": [
+        "A nightly job writes backups/db.tar, and that copy is the current version",
+        "The next night's job writes the same key, and the first copy becomes a noncurrent version",
+        "aws s3 ls still shows one object, while the server's usage report counts both copies",
+        "Sixty days after the first copy stopped being current, the lifecycle rule makes it due to expire",
+        "A background lifecycle run deletes the old copy, and usage drops over the following days"
+      ],
+      "why": "In a versioned bucket an overwrite keeps the old copy instead of replacing it, so hidden storage exists before anything can expire it. A noncurrent-version rule counts days from when a copy stopped being current, and lifecycle runs in the background, so usage falls after the deadline, not on it."
+    },
+    {
+      "title": "Recover a Deleted Object",
+      "steps": [
+        "A GET on reports/q3.pdf returns 404 in a bucket with versioning on",
+        "List every version and delete marker under that key",
+        "Find the delete marker that sits on top as the latest version",
+        "Delete that marker by its own version ID",
+        "The older version is current again, and the GET returns the file"
+      ],
+      "why": "A plain DELETE in a versioned bucket only stacks a delete marker on top, so the data is still there and the listing is how you find the marker. Removing the marker by its own version ID uncovers the older version; a delete without a version ID would add another marker instead."
+    },
+    {
+      "title": "Give a New User Access and Prove the Policy Works",
+      "steps": [
+        "Write the policy JSON, with the bucket ARN for s3:ListBucket and an object ARN for s3:GetObject",
+        "Create the named policy on the server with mc admin policy create",
+        "Attach the policy to the new user, who has no access until then",
+        "Register a second mc alias that signs with that user's own keys",
+        "Through that alias, try one operation the policy allows and one it does not"
+      ],
+      "why": "The server stores a policy only from a file, and only an attached policy grants the user anything. The test must sign with the user's own keys, because your admin alias succeeds whatever the policy says; only the user's keys show a 403 where you expect one.",
+      "level": "advanced"
+    },
+    {
+      "title": "Replace a Bucket's Lifecycle Rules Without Losing One",
+      "steps": [
+        "Export the bucket's current rules to a file with mc ilm rule export",
+        "Add the new rule to that file beside the rules already there",
+        "Apply the file with mc ilm rule import, which replaces the whole configuration",
+        "Run mc ilm rule list and confirm every rule ID is still present"
+      ],
+      "why": "An import replaces the bucket's whole lifecycle configuration instead of adding to it, so the existing rules must be in the file before you apply it. Exporting first is how they get into the file, and listing afterward proves none was dropped.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Storage Use Is Larger Than the Objects You Can See",
+      "stages": [
+        {
+          "evidence": "The server's usage report shows far more storage than\naws s3 ls --summarize reports, and deleting objects does\nnot reduce it.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Whether versioning is on and old versions remain",
+              true,
+              "aws s3 ls shows only current versions. With versioning on, every overwrite or delete leaves a noncurrent version that still takes space, which also explains why deleting does not help."
+            ],
+            [
+              "Whether the bucket copies to a second bucket",
+              false,
+              "Replication stores its copies in the other bucket, with that bucket's own usage. It does not inflate this bucket's total."
+            ],
+            [
+              "Whether the client points at the wrong endpoint",
+              false,
+              "A wrong endpoint would list a different store or fail outright, not report a mismatched total for the same bucket."
+            ],
+            [
+              "Whether objects moved to another storage class",
+              false,
+              "An object in another storage class, a cheaper tier for rarely read data, still appears in the same listing, so it cannot hide usage from aws s3 ls."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ aws s3api list-object-versions --bucket example-bucket\n(a long list of versions with IsLatest false, with sizes)",
+          "ask": "What does this confirm?",
+          "options": [
+            [
+              "Old versions hold the hidden storage",
+              true,
+              "Each entry is an older copy that a plain listing never shows because it is not the current version of its key, and the bucket keeps each one until something removes it."
+            ],
+            [
+              "Unfinished multipart uploads hold it",
+              false,
+              "This listing shows object versions only. Abandoned uploads are a second possible cause, found with aws s3api list-multipart-uploads, and this output does not speak to them."
+            ],
+            [
+              "The deletes failed on the server",
+              false,
+              "The deletes worked as designed. In a versioned bucket a delete adds a marker and keeps the prior copy as noncurrent."
+            ],
+            [
+              "The bucket's quota is set too low",
+              false,
+              "A quota refuses new writes once it is reached. It has nothing to do with why the usage is higher than the listing."
+            ]
+          ]
+        },
+        {
+          "evidence": "The bucket has no lifecycle rule.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Add a lifecycle rule for old versions",
+              true,
+              "A noncurrent-version expiration rule removes old versions a set number of days after they stop being current. Lifecycle runs in the background, so expect usage to drop over the following days, not the moment you apply it."
+            ],
+            [
+              "Turn versioning off on the whole bucket",
+              false,
+              "Versioning can only be suspended once enabled, never turned off, and suspending it removes none of the versions already stored."
+            ],
+            [
+              "Delete every old version by hand today",
+              false,
+              "That clears today's pile but not tomorrow's, because the next overwrite starts the growth again. A rule handles it for good."
+            ],
+            [
+              "Raise the bucket's quota to fit the growth",
+              false,
+              "A bigger quota postpones the day writes are refused. The old versions keep piling up underneath it."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "404 Not Found on a Key That Exists",
+      "stages": [
+        {
+          "evidence": "A GET on reports/q3.pdf in example-bucket returns 404.\nVersioning has been on since the bucket was created, and\na colleague says the file was there yesterday.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "List every version and delete marker on the key",
+              true,
+              "Both likely causes show in this one listing: a delete marker on top means the object was deleted but still exists, and an empty result means the key you typed matches nothing."
+            ],
+            [
+              "Upload the file again from a local copy you kept",
+              false,
+              "Re-uploading before you know the cause can bury a delete marker you could have removed, and if the stored key differs in case you now have two objects."
+            ],
+            [
+              "Read the bucket's lifecycle rules for a deletion",
+              false,
+              "A rule might explain a deletion, but the version listing shows what is under the key now, whatever removed it. Start with what exists."
+            ],
+            [
+              "Read the bucket policy for a rule that hides it",
+              false,
+              "A policy that refuses a request returns 403 AccessDenied, not 404. This server answered that the key has nothing to give, so look at what is stored under it."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ aws s3api list-object-versions --bucket example-bucket\n    --prefix reports/q3.pdf\n(no Versions and no DeleteMarkers in the result)",
+          "ask": "What does the empty result tell you?",
+          "options": [
+            [
+              "Nothing was ever stored under exactly that key",
+              true,
+              "In a bucket versioned from the start, a write leaves a version and a plain delete leaves a marker. Nothing at all means the key you typed is not the key that was stored."
+            ],
+            [
+              "A delete marker is hiding the object from you",
+              false,
+              "A delete marker is itself an entry in this listing, under DeleteMarkers with IsLatest true. The result shows none."
+            ],
+            [
+              "The job's credentials cannot read the object",
+              false,
+              "Missing permission returns 403. This listing call succeeded and found nothing, which is a different answer."
+            ],
+            [
+              "Someone suspended versioning on this bucket earlier",
+              false,
+              "Suspending versioning changes how new writes are stored. It does not erase the entries of keys written before."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ aws s3 ls s3://example-bucket/\n                           PRE Reports/\n$ aws s3 ls s3://example-bucket/Reports/\n2026-12-01 10:03:21   48213 q3.pdf",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Ask for Reports/q3.pdf, the key as stored",
+              true,
+              "S3 keys are case-sensitive with no fuzzy matching, so Reports/q3.pdf and reports/q3.pdf are two different keys. The object was never missing."
+            ],
+            [
+              "Copy Reports/q3.pdf to reports/q3.pdf as well",
+              false,
+              "That doubles the storage and leaves two objects to drift apart. Fix the caller so it asks for the stored key."
+            ],
+            [
+              "Restore an older version of reports/q3.pdf",
+              false,
+              "The listing showed no versions under reports/q3.pdf. The data sits under the other key and was never deleted."
+            ],
+            [
+              "Remove the delete marker on reports/q3.pdf",
+              false,
+              "The version listing showed no delete marker under that key, so there is nothing to remove."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Uploads and Downloads Return 403 While Listing Works",
+      "stages": [
+        {
+          "evidence": "A backup job can list backups/site1/ in example-bucket,\nbut every upload and download there returns 403\nAccessDenied. You believe its policy allows all three.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Run aws sts get-caller-identity as the job",
+              true,
+              "If the job signs as another profile or account, no edit to the intended user's policy ever applies. One command settles who is asking before you read any policy."
+            ],
+            [
+              "Rotate the job's access and secret keys",
+              false,
+              "A wrong secret key fails the signature check with SignatureDoesNotMatch. A 403 means the server knew who signed and decided that identity may not do this."
+            ],
+            [
+              "Turn off Block Public Access on the bucket",
+              false,
+              "Block Public Access only refuses policies that would make the bucket public. Turning it off opens a path to exposure and does nothing for a private user's denied write."
+            ],
+            [
+              "Retry the uploads with a longer timeout",
+              false,
+              "403 is a definite answer from the server, not a slow one. The same request gets the same answer however long you wait."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ aws sts get-caller-identity\n\"Arn\": \"arn:aws:iam::111122223333:user/backup-writer\"\nThis is the user the job is meant to run as.",
+          "ask": "The identity is right. What next?",
+          "options": [
+            [
+              "Read its user policy and the bucket policy",
+              true,
+              "With identity settled, the cause is in a policy: a statement with the wrong resource form, or an explicit Deny in the bucket policy that the user's own policy never shows."
+            ],
+            [
+              "Grant it s3:* on every resource as a test",
+              false,
+              "A blanket grant hides which statement was wrong, leaves the job far more access than it needs, and still loses to an explicit Deny."
+            ],
+            [
+              "Recreate the bucket and copy the data back",
+              false,
+              "Recreating the bucket does not touch the policy that decides access, and it loses the objects already stored."
+            ],
+            [
+              "Compare the client's clock with a UTC clock",
+              false,
+              "A skewed clock fails with RequestTimeTooSkewed, a different error. A 403 AccessDenied comes from the authorization decision."
+            ]
+          ]
+        },
+        {
+          "evidence": "backup-writer's policy has two statements:\n  s3:ListBucket on arn:aws:s3:::example-bucket\n  s3:GetObject, s3:PutObject on arn:aws:s3:::example-bucket",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Point object actions at example-bucket/backups/site1/*",
+              true,
+              "GetObject and PutObject act on objects, so their resource must name an object path: arn:aws:s3:::example-bucket/backups/site1/*. The bare bucket ARN matches no object, which is why listing works and every read and write is denied."
+            ],
+            [
+              "Point ListBucket at example-bucket/backups/site1/*",
+              false,
+              "That breaks the statement that works. ListBucket is a bucket-level action and needs the bucket ARN, arn:aws:s3:::example-bucket, with no trailing path."
+            ],
+            [
+              "Set the resource of both statements to a bare *",
+              false,
+              "A wildcard clears the error by granting every bucket the account holds, far beyond the one prefix the job needs."
+            ],
+            [
+              "Move both statements, unchanged, into a bucket policy",
+              false,
+              "The resource form is wrong in either place, so a bucket policy with the same ARN denies the same requests."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "Uploads Fail Against a Self-Hosted Store After a Client Upgrade",
+      "stages": [
+        {
+          "evidence": "Uploads that worked for months now fail against the\nself-hosted store, right after an AWS CLI upgrade. The same\nclient still uploads fine to AWS.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "What the upload error message says",
+              true,
+              "A client upgrade that breaks only the self-hosted store points at something the newer client sends that the older server does not understand. The error wording, a signature, header or InvalidRequest error, names it."
+            ],
+            [
+              "Whether the server's disks are full",
+              false,
+              "A full disk would not start at the moment of a client upgrade, and it would not spare a client that still works against AWS."
+            ],
+            [
+              "Whether someone changed the bucket policy",
+              false,
+              "The client changed, not the policy. A policy change would not line up with a CLI upgrade, and it would return 403."
+            ],
+            [
+              "Whether the network to the store is down",
+              false,
+              "A down network path fails every request, listings included, and does not care which client version sent it."
+            ]
+          ]
+        },
+        {
+          "evidence": "The error names a checksum header the server does not\nrecognize.",
+          "ask": "What does this confirm?",
+          "options": [
+            [
+              "The new CLI adds a checksum header by default",
+              true,
+              "Current AWS CLI and SDK releases calculate a checksum for every upload. An older or smaller S3-compatible server that never learned those headers rejects the request."
+            ],
+            [
+              "The file was over the single PUT size limit",
+              false,
+              "A size failure names the size, not a checksum header, and the same file uploaded fine before the upgrade."
+            ],
+            [
+              "The access key was rotated the wrong way",
+              false,
+              "A wrong key fails listings and downloads too, with SignatureDoesNotMatch. It does not single out a checksum header on uploads."
+            ],
+            [
+              "The bucket was created in the wrong region",
+              false,
+              "A region mismatch shows up as InvalidLocationConstraint or a signature error, not as an unknown checksum header."
+            ]
+          ]
+        },
+        {
+          "evidence": "No release of the self-hosted server handles these\nheaders yet.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Send checksums only when an operation needs one",
+              true,
+              "Set request_checksum_calculation and response_checksum_validation to when_required. The client then sends checksums only when an operation requires them, so the server stops seeing headers it does not know; verify transfers another way until the server catches up."
+            ],
+            [
+              "Pin every machine to the old CLI version for good",
+              false,
+              "That freezes the fleet on an old client to avoid one setting, and it hides the cause instead of naming it."
+            ],
+            [
+              "Upgrade the server to its newest release",
+              false,
+              "That is the right fix once a release handles the headers. The evidence says none does yet, so it cannot help today."
+            ],
+            [
+              "Switch from aws s3 cp to aws s3api put-object",
+              false,
+              "Both commands go through the same client and send the same default checksum headers, so the server sees the same request."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Backup Script Whose Listing Goes to the Wrong Store",
+      "context": "The script backs up to a self-hosted store. The upload line works, but the listing line fails because AWS does not recognize the lab's access key.",
+      "lines": [
+        "#!/bin/sh",
+        "set -eu",
+        "ENDPOINT=https://s3.example.test",
+        "tar -czf db.tar.gz ./db",
+        "aws s3 cp db.tar.gz s3://backups/site1/ --endpoint-url \"$ENDPOINT\"",
+        "aws s3 ls s3://backups/site1/"
+      ],
+      "bad": 5,
+      "why": "Without --endpoint-url the AWS CLI sends the request to Amazon S3, which has never heard of the lab's keys. Every aws command against another store needs the endpoint, not only the first one.",
+      "fix": "aws s3 ls s3://backups/site1/ --endpoint-url \"$ENDPOINT\""
+    },
+    {
+      "title": "A Share Link That Lasts Too Long",
+      "context": "The script should hand a customer a link to q3.pdf that stops working after one hour. Three days later the customer used the same link again, and it still worked.",
+      "lines": [
+        "#!/bin/sh",
+        "set -eu",
+        "KEY=reports/q3.pdf",
+        "aws s3 cp q3.pdf \"s3://example-bucket/$KEY\"",
+        "URL=$(aws s3 presign \"s3://example-bucket/$KEY\" --expires-in 604800)",
+        "printf '%s\\n' \"$URL\""
+      ],
+      "bad": 4,
+      "why": "--expires-in counts seconds, and 604800 seconds is seven days, the longest a presigned URL can last. Anyone holding the link can use it until then, so one hour is 3600.",
+      "fix": "URL=$(aws s3 presign \"s3://example-bucket/$KEY\" --expires-in 3600)"
+    },
+    {
+      "title": "A Profile That Cannot Create Buckets on the Lab Server",
+      "context": "The lab server answers only to region us-east-1. aws s3 ls through this profile works, but every aws s3 mb fails with InvalidLocationConstraint.",
+      "lines": [
+        "[profile rustfs-lab]",
+        "region = us-west-2",
+        "output = json",
+        "endpoint_url = http://localhost:9000",
+        "s3 =",
+        "    addressing_style = path"
+      ],
+      "bad": 1,
+      "why": "Bucket creation sends a LocationConstraint built from the profile's region, which listing calls never send. The lab server answers only to us-east-1, so it rejects us-west-2.",
+      "fix": "region = us-east-1"
+    },
+    {
+      "title": "A Bucket Policy the Server Refuses to Save",
+      "context": "put-bucket-policy fails with AccessDenied, even when the account's admin runs it. The policy should let one role read reports/ in example-bucket. Block Public Access, which refuses any policy that opens a bucket to everyone, is on.",
+      "lines": [
+        "{",
+        "  \"Version\": \"2012-10-17\",",
+        "  \"Statement\": [",
+        "    {",
+        "      \"Sid\": \"ReportsReader\",",
+        "      \"Effect\": \"Allow\",",
+        "      \"Principal\": \"*\",",
+        "      \"Action\": \"s3:GetObject\",",
+        "      \"Resource\": \"arn:aws:s3:::example-bucket/reports/*\"",
+        "    }",
+        "  ]",
+        "}"
+      ],
+      "bad": 6,
+      "why": "Principal \"*\" grants every caller on the internet, which makes the bucket public, so Block Public Access refuses the whole policy. Naming the one role keeps the bucket private and the policy saves.",
+      "fix": "      \"Principal\": {\"AWS\": \"arn:aws:iam::111122223333:role/reader\"},"
+    },
+    {
+      "title": "A Profile That Looks Up a Host Name That Does Not Exist",
+      "context": "Every request through this profile fails with a DNS error for example-bucket.s3.example.test. The self-hosted server has no wildcard DNS record.",
+      "lines": [
+        "[profile lab]",
+        "region = us-east-1",
+        "output = json",
+        "endpoint_url = https://s3.example.test",
+        "s3 =",
+        "    addressing_style = virtual"
+      ],
+      "bad": 5,
+      "why": "Virtual-hosted style puts the bucket name in the host name, so the client looks up example-bucket.s3.example.test. Without a wildcard record that name does not exist; path style keeps the bucket in the URL path instead.",
+      "fix": "    addressing_style = path",
+      "level": "advanced"
+    },
+    {
+      "title": "An Audit Bucket Its Own Root Account Can Still Empty",
+      "context": "A security audit finds that the server's root account deleted audit records before their 365-day retention period ended.",
+      "lines": [
+        "# Build the audit bucket: lock, retention, lifecycle, quota",
+        "mc mb --with-lock lab/audit-bucket",
+        "mc retention set --default governance 365d lab/audit-bucket",
+        "mc ilm rule add --expire-days 400 --noncurrent-expire-days 30 lab/audit-bucket",
+        "mc quota set lab/audit-bucket --size 500GiB",
+        "mc retention info --default lab/audit-bucket"
+      ],
+      "bad": 2,
+      "why": "In governance mode an identity with the bypass permission can still remove a locked version. Only compliance mode blocks deletion for everyone, root included, until retention ends, which is what audit records need.",
+      "fix": "mc retention set --default compliance 365d lab/audit-bucket",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Before you debug a 403, show which account and user the AWS CLI is signing requests as.",
+      "base": [
+        "aws",
+        "sts",
+        "get-caller-identity"
+      ],
+      "flags": [],
+      "extras": [
+        "iam",
+        "get-session-token",
+        "get-access-key-info"
+      ],
+      "why": "get-caller-identity answers who is asking, from the credentials the CLI found. A wrong profile and a missing permission both return 403, and this one command tells them apart."
+    },
+    {
+      "prompt": "With the aws s3 commands, create a new bucket named example-bucket.",
+      "base": [
+        "aws",
+        "s3",
+        "mb",
+        "s3://example-bucket"
+      ],
+      "flags": [],
+      "extras": [
+        "rb",
+        "ls",
+        "presign"
+      ],
+      "why": "mb is short for make bucket, and rb removes one. The name must be free across the whole provider, so a common name can fail with BucketAlreadyExists."
+    },
+    {
+      "prompt": "With the aws s3 commands, list the objects under the backups/site1/ prefix in example-bucket.",
+      "base": [
+        "aws",
+        "s3",
+        "ls",
+        "s3://example-bucket/backups/site1/"
+      ],
+      "flags": [],
+      "extras": [
+        "cp",
+        "mb",
+        "s3://example-bucket/site1/"
+      ],
+      "why": "ls lists the keys that start with the prefix you give, because there are no real folders. Keys are case-sensitive and exact, so site1/ alone is a different prefix from backups/site1/."
+    },
+    {
+      "prompt": "Upload the local file backup.tar.zst to the backups/site1/ prefix in example-bucket, keeping your local copy.",
+      "base": [
+        "aws",
+        "s3",
+        "cp",
+        "backup.tar.zst",
+        "s3://example-bucket/backups/site1/"
+      ],
+      "flags": [],
+      "extras": [
+        "mv",
+        "sync",
+        "s3://example-bucket/site1/"
+      ],
+      "why": "cp takes the source first and the destination second, and the trailing slash keeps the file's own name under the prefix. mv would delete your local copy, and above 8 MB the CLI switches to a multipart upload on its own."
+    },
+    {
+      "prompt": "Show how much space example-bucket on the mc alias lab uses, counting the old versions a plain listing hides.",
+      "base": [
+        "mc",
+        "du",
+        "lab/example-bucket"
+      ],
+      "flags": [
+        "--versions"
+      ],
+      "extras": [
+        "ls",
+        "stat",
+        "--recursive"
+      ],
+      "why": "du adds up space the way the Unix tool does, and --versions counts noncurrent versions too. Without it, the total matches a plain listing and misses the copies that make the bill larger."
+    },
+    {
+      "prompt": "Give someone without credentials a download link for reports/q3.pdf in example-bucket that stops working after one hour.",
+      "base": [
+        "aws",
+        "s3",
+        "presign",
+        "s3://example-bucket/reports/q3.pdf"
+      ],
+      "flags": [
+        "--expires-in 3600"
+      ],
+      "extras": [
+        "--expires-in 604800",
+        "--expires-in 60",
+        "cp"
+      ],
+      "why": "--expires-in counts seconds, so one hour is 3600; 604800 is seven days, the maximum. Anyone who holds the link can use it as often as they like until it expires, so keep the expiry as short as the job allows."
+    },
+    {
+      "prompt": "Turn on versioning for example-bucket so overwrites and deletes can be undone.",
+      "base": [
+        "aws",
+        "s3api",
+        "put-bucket-versioning"
+      ],
+      "flags": [
+        "--bucket example-bucket",
+        "--versioning-configuration Status=Enabled",
+        "--endpoint-url https://s3.example.test"
+      ],
+      "extras": [
+        "get-bucket-versioning",
+        "put-bucket-lifecycle-configuration",
+        "--versioning-configuration Status=Suspended"
+      ],
+      "why": "Once enabled, versioning can be suspended but never turned off, and the bucket keeps every old copy until a lifecycle rule expires it, so plan that rule at the same time.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Create example-bucket on a RustFS lab server that answers to us-east-1. Your profile's region is eu-west-1, and the last try failed with InvalidLocationConstraint.",
+      "base": [
+        "aws",
+        "s3",
+        "mb",
+        "s3://example-bucket"
+      ],
+      "flags": [
+        "--region us-east-1",
+        "--endpoint-url https://s3.example.test"
+      ],
+      "extras": [
+        "--region eu-west-1",
+        "s3api get-bucket-location",
+        "rb"
+      ],
+      "why": "Bucket creation sends a LocationConstraint built from the client's region, and the server refuses one that is not its own. --region overrides the profile for this one call.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Preview mirroring ./reports into the reports/ prefix, deleting remote objects that no longer exist locally, without changing anything yet.",
+      "base": [
+        "aws",
+        "s3",
+        "sync",
+        "./reports",
+        "s3://example-bucket/reports/"
+      ],
+      "flags": [
+        "--delete",
+        "--dryrun",
+        "--endpoint-url https://s3.example.test"
+      ],
+      "extras": [
+        "cp",
+        "--exact-timestamps",
+        "rm --recursive"
+      ],
+      "why": "--delete removes remote objects missing locally, and --dryrun prints the uploads and deletions without making them. Review that list before you run the same command for real.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Write job-42.json to locks/job-42 only if that key does not exist yet, so a second writer cannot overwrite the first.",
+      "base": [
+        "aws",
+        "s3api",
+        "put-object"
+      ],
+      "flags": [
+        "--bucket example-bucket",
+        "--key locks/job-42",
+        "--body job-42.json",
+        "--if-none-match \"*\"",
+        "--endpoint-url https://s3.example.test"
+      ],
+      "extras": [
+        "--if-match",
+        "s3 cp",
+        "put-bucket-policy"
+      ],
+      "why": "Without a condition the last write wins. If-None-Match refuses the write when the key exists, so the second writer gets 412 Precondition Failed instead of silently replacing the first.",
+      "level": "advanced"
+    }
+  ]
+}

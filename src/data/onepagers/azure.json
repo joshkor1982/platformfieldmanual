@@ -1,0 +1,115 @@
+{
+  "title": "Azure",
+  "one_line": "Azure is Microsoft's public cloud: you rent computing, storage, databases and networking, pay for what you use, and manage it all through one API.",
+  "panels": [
+    {
+      "title": "Azure Defined",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Portal or az", "Resource Manager", "Checks", "Resource built"]
+      },
+      "bullets": [
+        "You pay for what you use and never touch the hardware.",
+        "Every change goes through one API, Resource Manager, which checks access first.",
+        "Example: VM web01 lives in resource group rg-lab, region westeurope."
+      ]
+    },
+    {
+      "title": "The Building Blocks",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["VMs: servers", "Storage accounts", "Azure SQL", "VNets: networks", "Functions: code"]
+      },
+      "bullets": [
+        "Virtual machines are rented servers you size by CPU and memory.",
+        "A storage account holds files and data under a globally unique name.",
+        "A VNet is your private network in one region."
+      ]
+    },
+    {
+      "title": "The Resource Hierarchy",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Tenant", "Management groups", "Subscriptions", "Resource groups"]
+      },
+      "bullets": [
+        "A tenant is your organization's directory of people and apps.",
+        "A subscription collects the bill and limits for one environment or team.",
+        "A resource group bundles things you deploy and delete together."
+      ]
+    },
+    {
+      "title": "Roles Grant Access",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Role", "Given to identity", "At a scope", "Flows downward"]
+      },
+      "bullets": [
+        "Azure RBAC gives a person or app a role, such as Reader.",
+        "A role given on a subscription applies to everything inside it.",
+        "Roles only add access; nothing in a role can deny it."
+      ]
+    },
+    {
+      "title": "Policy and Locks Refuse",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["Azure Policy", "CanNotDelete lock", "ReadOnly lock"]
+      },
+      "bullets": [
+        "Azure Policy blocks a setting, like an unapproved region, whatever the role.",
+        "A lock applies to everyone, even owners, until someone removes it.",
+        "A lock on a storage account does not protect the files inside."
+      ]
+    },
+    {
+      "title": "Regions and Zones",
+      "diagram": {
+        "kind": "stack",
+        "container": "Region",
+        "nodes": ["Zone 1", "Zone 2", "Zone 3"],
+        "note": "Not every region has zones; check per region and service."
+      },
+      "bullets": [
+        "A region is a geographic area, such as westeurope.",
+        "Zones are separate data centers in a region with independent power.",
+        "A region pair helps recovery planning but never fails over automatically."
+      ]
+    },
+    {
+      "title": "Bills That Surprise",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["Stopped VMs", "Data leaving Azure", "NAT gateways", "Log ingestion", "Orphaned disks"]
+      },
+      "bullets": [
+        "A VM stopped from inside, or with az vm stop, still bills.",
+        "Deleting a VM can leave its disks behind, still billing.",
+        "Set a budget alert so overspending is noticed early."
+      ]
+    },
+    {
+      "title": "Common First Errors",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["AuthorizationFailed", "Not registered", "No internet"]
+      },
+      "bullets": [
+        "AuthorizationFailed: check az account show; new roles take up to 10 minutes.",
+        "MissingSubscriptionRegistration: register the resource provider, then rerun.",
+        "New VM cannot reach the internet: new subnets are private; add NAT."
+      ]
+    }
+  ],
+  "nuggets": [
+    "A resource group is not a billing or network boundary.",
+    "Tags never inherit from a group or subscription.",
+    "ScopeLocked means a lock on the resource or a scope above.",
+    "Run az account show first; a wrong subscription causes many errors.",
+    "az vm deallocate stops compute billing; az vm stop does not.",
+    "Traffic between zones in one region is free on Azure.",
+    "Never put a secret in a tag; tags are plain text.",
+    "Spot VMs are cheap but evictable; never put a database there."
+  ],
+  "remember": "A role grants the action; a policy or lock can still refuse it."
+}

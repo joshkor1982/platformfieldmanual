@@ -1,0 +1,197 @@
+{
+  "title": "Crossplane",
+  "cards": [
+    {
+      "name": "Provider",
+      "group": "Core concepts",
+      "answer": "A plugin that teaches Crossplane to manage one outside system, such as AWS",
+      "note": "It adds new object kinds and runs its own controller pod that calls that system. Install only the providers for the systems you manage, and wait for each one to show HEALTHY as True."
+    },
+    {
+      "name": "Managed resource",
+      "group": "Core concepts",
+      "answer": "One Kubernetes object matched to one real cloud thing, such as a bucket",
+      "note": "Creating the object creates the real resource in the cloud, and deleting the object deletes the real one and its data. Most platforms hide this layer behind their own simpler API."
+    },
+    {
+      "name": "Composition",
+      "group": "Core concepts",
+      "answer": "The template that turns one kind's few fields into real cloud objects",
+      "note": "A Composition is tied to one kind and runs a short chain of steps in order. Each step can add to or change what the step before it produced."
+    },
+    {
+      "name": "Composite resource",
+      "group": "Core concepts",
+      "answer": "An object of the platform team's own new kind, such as an XDatabase",
+      "note": "An app team creates one with only a few fields, such as a size and a region, and a Composition turns it into managed resources. Its short name is XR, and it lives in the team's namespace."
+    },
+    {
+      "name": "CompositeResourceDefinition",
+      "group": "Core concepts",
+      "answer": "Declares a new kind with its fields and where its objects live; short name XRD",
+      "note": "Run kubectl get xrd to list them. The new kind accepts objects as soon as it exists, but it creates nothing in the cloud until a matching Composition exists."
+    },
+    {
+      "name": "ProviderConfig",
+      "group": "Core concepts",
+      "answer": "Points at the Secret that holds the cloud credentials for API calls",
+      "note": "A ClusterProviderConfig does the same job for every namespace, and a managed resource that names none uses the ClusterProviderConfig called default. Wrong credentials here show up as SYNCED False on the managed resource."
+    },
+    {
+      "name": "Function",
+      "group": "Core concepts",
+      "answer": "A small plugin package that runs one step inside a Composition",
+      "note": "You install each one pinned to its own release, and it must show healthy before a step that calls it can run. Check them with kubectl get providers,functions when a request creates nothing."
+    },
+    {
+      "name": "Package revision",
+      "group": "Core concepts",
+      "answer": "The record of one installed provider version, holding its detailed install error",
+      "note": "The HEALTHY column on a provider only says yes or no. When a provider stays unhealthy, describe its package revision to read why, such as a wrong package name or a missing dependency."
+    },
+    {
+      "name": "Synced condition",
+      "group": "Status and lifecycle concepts",
+      "answer": "True when Crossplane's last check against the cloud worked",
+      "note": "When it is False, the condition's message carries the error, often the cloud API's own words. The usual causes are wrong credentials or a missing permission."
+    },
+    {
+      "name": "Ready condition",
+      "group": "Status and lifecycle concepts",
+      "answer": "True when the real cloud object exists and is available",
+      "note": "A resource can sync correctly yet take many minutes to turn Ready, because some resources such as databases are slow to create. If it stays False for long, someone may have deleted the real resource outside Crossplane."
+    },
+    {
+      "name": "Drift correction",
+      "group": "Status and lifecycle concepts",
+      "answer": "Changing a hand-edited cloud object back to match what you declared",
+      "note": "A provider checks its real resource again on a regular interval and reverses any change someone made by hand outside Crossplane. This is the main thing that sets Crossplane apart from a tool that changes resources only when someone runs it."
+    },
+    {
+      "name": "Finalizer",
+      "group": "Status and lifecycle concepts",
+      "answer": "A marker that holds an object back from removal until cleanup finishes",
+      "note": "Crossplane puts one on every managed resource, so a delete waits until the provider confirms the real resource is gone. Missing permissions or a bucket that still holds objects can leave an object stuck deleting."
+    },
+    {
+      "name": "Adopt an existing cloud resource",
+      "group": "Status and lifecycle concepts",
+      "answer": "Set managementPolicies to Observe and external-name to the real name",
+      "note": "Crossplane then reads the resource and reports its state but never changes or deletes it. Once the reported state looks right, widen the policy to full control."
+    },
+    {
+      "name": "helm install crossplane",
+      "group": "Commands",
+      "answer": "Puts the core controller pods into a cluster from the official chart",
+      "note": "Crossplane runs inside an existing Kubernetes cluster as two Deployments, the core pod and an RBAC manager. It cannot create the cluster it runs in, so many teams build that cluster with Terraform first."
+    },
+    {
+      "name": "kubectl get providers,functions",
+      "group": "Commands",
+      "answer": "Lists installed plugins with their INSTALLED and HEALTHY columns",
+      "note": "Run it first when nothing works, because no managed resource or template step can run while the package behind it is unhealthy. A HEALTHY False points you at that package's revision."
+    },
+    {
+      "name": "kubectl get xrd",
+      "group": "Commands",
+      "answer": "Lists the custom APIs your platform team defined",
+      "note": "Each row is one new kind, such as XDatabase, with an ESTABLISHED column. The kind is usable once ESTABLISHED shows True."
+    },
+    {
+      "name": "crossplane resource trace",
+      "group": "Commands",
+      "answer": "Shows a request and every object it made below it, each with its status",
+      "note": "Each entry in the printed tree carries its own status, so you quickly find the one object that is failing. It is usually a faster first step than reading several separate objects by hand."
+    },
+    {
+      "name": "crossplane composition render",
+      "group": "Commands",
+      "answer": "Previews a template's output on your own machine, with no cluster",
+      "note": "The output lists the resources the template would create and shows any step's error before anything is applied. It does not check cloud permissions, so a clean preview does not promise a working deployment."
+    },
+    {
+      "name": "Management policies",
+      "group": "Status and lifecycle concepts",
+      "answer": "Limits exactly which actions Crossplane may take on one cloud object",
+      "note": "The full default lets Crossplane create, update, delete and observe freely, while a shorter list can permit only some of those actions. Set an empty list to pause one resource without touching any other.",
+      "level": "advanced"
+    },
+    {
+      "name": "crossplane version --client",
+      "group": "Commands",
+      "answer": "Prints only the installed command line tool's version, with no cluster contact",
+      "note": "The project releases the command line tool from its own repository, so its version never has to match what runs inside the cluster. Without the flag, the command tries to reach a cluster and can fail when none is configured.",
+      "level": "advanced"
+    },
+    {
+      "name": "crossplane xr generate",
+      "group": "Commands",
+      "answer": "Reads an old proxy object's file and prints a matching namespaced XR manifest",
+      "note": "It helps move a team's existing users off an older claim and onto the newer composite kind that can live directly in a namespace. It is an alpha command, so it runs only with features.enableAlpha set to true.",
+      "level": "advanced"
+    },
+    {
+      "name": "crossplane beta upgrade check",
+      "group": "Commands",
+      "answer": "Reports which resources use features that the next major release removes",
+      "note": "Run it from the last release of the older major version against a live cluster to list every resource that depends on something about to disappear. Fix everything it reports first, so a major upgrade does not break existing resources.",
+      "level": "advanced"
+    },
+    {
+      "name": "Function pipeline",
+      "group": "Composition pipeline concepts",
+      "answer": "The ordered chain of plugins a composition always runs now",
+      "note": "Every step receives whatever desired state the step before it already produced, and can then add to it or change it further. Current releases removed an older inline templating mode that skipped this chain.",
+      "level": "advanced"
+    },
+    {
+      "name": "function-patch-and-transform",
+      "group": "Composition pipeline concepts",
+      "answer": "Copies fields from a composite resource onto resource templates",
+      "note": "function-patch-and-transform brings an older templating style forward as one ordinary pipeline step instead of a built in special case. By default it silently skips a missing source field, so a required value needs its own setting.",
+      "level": "advanced"
+    },
+    {
+      "name": "An XR that creates nothing",
+      "group": "Composition pipeline concepts",
+      "answer": "No Composition's compositeTypeRef matches its kind and apiVersion",
+      "note": "Crossplane picks a Composition by an exact match on kind and apiVersion, so a Composition pinned to v1beta1 never serves an XRD that serves v1alpha1. A trace shows the XR with nothing below it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Claims",
+      "group": "Composition pipeline concepts",
+      "answer": "A namespaced proxy object used only by an older cluster wide API",
+      "note": "A team once created a claim instead of the cluster wide composite kind directly, so ordinary per namespace permissions could still apply to it. New custom APIs skip this proxy now that the custom kind can live in a namespace.",
+      "level": "advanced"
+    },
+    {
+      "name": "DeploymentRuntimeConfig",
+      "group": "Objects you apply",
+      "answer": "Customizes a provider's own Deployment, such as its service account",
+      "note": "A provider gets permissions beyond its default empty identity when you bind a fixed account name to a role through this object. A lab example might bind broad access, but in production bind only what that one provider needs.",
+      "level": "advanced"
+    },
+    {
+      "name": "ImageConfig",
+      "group": "Objects you apply",
+      "answer": "Rewrites a package's registry prefix to a local mirror address",
+      "note": "At a disconnected site every piece arrives as a packaged image, so an ImageConfig redirects the public prefix to an address inside the network. A second ImageConfig can instead add a login secret for a mirror that needs authentication.",
+      "level": "advanced"
+    },
+    {
+      "name": "ManagedResourceActivationPolicy",
+      "group": "Objects you apply",
+      "answer": "Decides which kinds a provider installed become usable objects",
+      "note": "A provider installs a separate definition for every kind it offers, and this policy chooses which of those definitions turn into real objects you can apply. The default chart setting activates every one of them unless you change it.",
+      "level": "advanced"
+    },
+    {
+      "name": "packagePullPolicy Always",
+      "group": "Objects you apply",
+      "answer": "Checks the registry every minute for a newer copy of the package",
+      "note": "With a tag that someone can move, this setting can change the running provider without warning. Pin an exact version or digest instead, and leave the default IfNotPresent in place.",
+      "level": "advanced"
+    }
+  ]
+}

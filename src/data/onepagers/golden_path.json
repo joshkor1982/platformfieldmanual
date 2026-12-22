@@ -1,0 +1,102 @@
+{
+  "title": "Golden Path to Production",
+  "one_line": "A golden path is one ready-made, supported route that every team uses to take a code change safely from a commit to production.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": { "kind": "flow", "nodes": ["Team's change", "Shared template", "Production"] },
+      "bullets": [
+        "A platform team builds one delivery route; every application team reuses it.",
+        "A team joins by adding one caller file of about 30 lines.",
+        "A security rule change lands once in the template, not fifty times."
+      ]
+    },
+    {
+      "title": "Images and Digests",
+      "diagram": { "kind": "set", "container": "Naming an Image", "nodes": ["Tag: hello:1.4", "Digest: sha256:9f2c"] },
+      "bullets": [
+        "An image packages the app and everything it needs to run.",
+        "A tag, such as hello:1.4, is a name the owner can move.",
+        "A digest, such as sha256:9f2c..., fingerprints exact bytes and never changes."
+      ]
+    },
+    {
+      "title": "Three Repositories",
+      "diagram": { "kind": "set", "container": "Who Owns What", "nodes": ["Template: platform", "hello: app team", "hello-deploy: envs"] },
+      "bullets": [
+        "The platform team owns the template workflow, versioned by tag.",
+        "The app repository holds source, tests, Dockerfile and the caller file.",
+        "A separate environment repository lets a different group control production."
+      ]
+    },
+    {
+      "title": "Deploy Through Git",
+      "diagram": { "kind": "flow", "nodes": ["Write digest to Git", "Cluster pulls Git", "Cluster deploys"] },
+      "bullets": [
+        "The pipeline writes the new digest into a file in Git.",
+        "A controller inside the cluster pulls that change and applies it.",
+        "The pipeline never holds keys that can change the cluster."
+      ]
+    },
+    {
+      "title": "Promote, Never Rebuild",
+      "diagram": { "kind": "flow", "nodes": ["Dev", "Staging", "Production"] },
+      "bullets": [
+        "Rebuilding for a later stage creates bytes nobody tested.",
+        "Each promotion is a Git commit, so history shows who approved what."
+      ]
+    },
+    {
+      "title": "Verify and Roll Back",
+      "diagram": { "kind": "flow", "nodes": ["Deploy", "Smoke test", "Revert commit"] },
+      "bullets": [
+        "A smoke test after each deploy proves the service answers.",
+        "Rolling back means reverting the promotion commit in Git.",
+        "A revert restores files, not a database change already applied."
+      ]
+    },
+    {
+      "title": "Run as a Product",
+      "diagram": { "kind": "flow", "nodes": ["Change template", "Test it", "Tag a version", "Teams upgrade"] },
+      "bullets": [
+        "Versioned templates let each team upgrade on its own schedule.",
+        "One untested template change can break every team at once.",
+        "Try a release candidate with a few volunteer teams first."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["Prod differs", "Scan blocks release", "Every team fails"] },
+      "bullets": [
+        "Prod bug staging never showed: compare the image digest each environment runs.",
+        "Scan blocks on an unfixable flaw: add a dated, owned exception.",
+        "Many teams fail at once: callers track @main; pin a version tag."
+      ]
+    }
+  ],
+  "core": {
+    "title": "The Ten Stages",
+    "items": [
+      "Open a pull request so a person reviews the change.",
+      "Build the image once and record its digest.",
+      "Run the tests against that built image.",
+      "Scan for known security holes and list every package inside.",
+      "Sign the image so anyone can check who built it.",
+      "Publish it to the registry, the shared image store, by digest.",
+      "Write the digest into Git so the dev cluster deploys it.",
+      "After approval, copy the same digest to staging, then production.",
+      "Check production health with rollout status and smoke tests.",
+      "If checks fail, revert the promotion commit to roll back."
+    ],
+    "note": "No stage rebuilds the image; the same digest travels the whole way."
+  },
+  "nuggets": [
+    "Offer the path as the easiest route; mandates breed workarounds.",
+    "Start thin: a shared template before any portal or catalog.",
+    "The controller undoes hand edits at its next sync.",
+    "Two tools writing one environment file undo each other.",
+    "Roll out a new gate as announce, warn, then block.",
+    "A flaky test is a path defect; reruns hide real failures."
+  ],
+  "remember": "Build once, then promote the same digest through Git to production."
+}

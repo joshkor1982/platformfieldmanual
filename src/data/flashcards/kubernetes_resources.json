@@ -1,0 +1,249 @@
+{
+  "title": "Kubernetes Resource Types",
+  "cards": [
+    {
+      "name": "Pod",
+      "group": "workload resources",
+      "answer": "One or more containers that share a network address and storage, scheduled together.",
+      "note": "A Pod is the smallest unit the cluster runs, and nothing watches a Pod created directly without a controller. Use a Deployment or similar controller for anything that must keep running after a node failure."
+    },
+    {
+      "name": "Deployment",
+      "group": "workload resources",
+      "answer": "Keeps a fixed number of identical pods running and replaces them gradually on change.",
+      "note": "A Deployment manages its pods through a ReplicaSet it creates for each version of the pod template. Choosing a Deployment over a single Pod matters once you need more than one copy or automatic replacement of a failed pod."
+    },
+    {
+      "name": "Service",
+      "group": "service and network resources",
+      "answer": "Gives a changing set of pods one stable virtual address and name.",
+      "note": "Pods come and go as a workload rolls out, but a Service's virtual address never changes, so nothing else needs to track individual pod addresses. A selector that does not match any pod's real labels is the most common reason a Service reaches nothing."
+    },
+    {
+      "name": "Namespace",
+      "group": "policy, scaling and extension resources",
+      "answer": "A separate area of one cluster, usually one per team or app, that groups objects.",
+      "note": "Deleting a Namespace removes every namespaced object inside it at once, with no separate confirmation step along the way. A Namespace's own labels are what a NetworkPolicy or an admission control rule selects by, so name them deliberately."
+    },
+    {
+      "name": "ConfigMap",
+      "group": "configuration and storage resources",
+      "answer": "Stores non-sensitive settings as key-value pairs or small files for pods to use.",
+      "note": "A ConfigMap mounted as a file updates automatically within about a minute of a change, while one read as an environment variable does not update until the pod restarts. Setting immutable: true stops accidental edits and reduces load on the control plane at scale."
+    },
+    {
+      "name": "Secret",
+      "group": "configuration and storage resources",
+      "answer": "Stores credentials, tokens or certificates and hands them to pods the same way as settings.",
+      "note": "A Secret's stored form is only encoded, not encrypted, so its real protection depends on who can read the Secret and whether the cluster encrypts its own storage. A pulled image credential added to a Secret only affects pods created afterward, never ones already running."
+    },
+    {
+      "name": "Job",
+      "group": "workload resources",
+      "answer": "Runs one or more pods to completion once and tracks how many succeeded.",
+      "note": "You must set a Job's pods to stop on their own rather than restart forever, unlike a Deployment's long running default. The ttlSecondsAfterFinished field deletes a finished Job and its pods automatically, so they do not pile up."
+    },
+    {
+      "name": "CronJob",
+      "group": "workload resources",
+      "answer": "Creates a short-lived completion task on a recurring schedule, the way a system timer would.",
+      "note": "A CronJob does no work itself and only creates a Job on the schedule you set. The CronJob controller drops a run missed during an outage past startingDeadlineSeconds rather than queuing it for later."
+    },
+    {
+      "name": "StatefulSet",
+      "group": "workload resources",
+      "answer": "Runs pods that each keep a stable name, network identity and storage across restarts.",
+      "note": "Choose a StatefulSet over a Deployment when replicas are not interchangeable, such as a database where each copy holds its own data. A StatefulSet creates and removes its pods in a fixed order by default, one at a time."
+    },
+    {
+      "name": "DaemonSet",
+      "group": "workload resources",
+      "answer": "Runs exactly one pod on every node, or every matching node, automatically.",
+      "note": "A DaemonSet has no fixed replica count; its controller adds or removes pods as nodes join, leave or stop matching. A node whose taint lacks a matching toleration gets no pod, as with any other workload."
+    },
+    {
+      "name": "Ingress",
+      "group": "service and network resources",
+      "answer": "Routes HTTP and HTTPS traffic from outside the cluster by host name and path.",
+      "note": "An Ingress names which ingress controller handles it, and an Ingress whose named controller is not watching does nothing with no error shown. Gateway and HTTPRoute split that same job between an infrastructure team and an app team instead."
+    },
+    {
+      "name": "PersistentVolumeClaim",
+      "group": "configuration and storage resources",
+      "answer": "Requests storage by size and access pattern rather than naming a disk directly.",
+      "note": "A pod mounts a PersistentVolumeClaim rather than the underlying PersistentVolume directly, which is what lets the same pod definition work on different kinds of storage. A claim's access pattern and storage class cannot change once it is bound to a PersistentVolume."
+    },
+    {
+      "name": "StorageClass",
+      "group": "configuration and storage resources",
+      "answer": "Tells the cluster how to provision storage on demand, including which driver to call.",
+      "note": "Setting volumeBindingMode to WaitForFirstConsumer delays choosing a node and a volume until a pod using the claim is scheduled, which matters for storage tied to one zone. Mark only one StorageClass in the whole cluster as the default."
+    },
+    {
+      "name": "PersistentVolume",
+      "group": "configuration and storage resources",
+      "answer": "Represents one piece of storage that already exists, ready for a request to bind to.",
+      "note": "A StorageClass provisioner usually creates each PersistentVolume automatically rather than an operator writing one by hand. Its reclaim policy decides whether the real storage is deleted or kept once the bound PersistentVolumeClaim goes away."
+    },
+    {
+      "name": "ServiceAccount",
+      "group": "identity and access resources",
+      "answer": "Gives a pod an identity it uses to authenticate to the control plane.",
+      "note": "Every pod has a ServiceAccount whether or not an operator names one, falling back to the namespace's default ServiceAccount with usually no granted permissions. A ServiceAccount by itself grants nothing until a RoleBinding or ClusterRoleBinding names it as a subject."
+    },
+    {
+      "name": "Role",
+      "group": "identity and access resources",
+      "answer": "Lists a set of permissions, scoped to act only inside one namespace.",
+      "note": "A Role by itself grants nothing to anyone; a RoleBinding must connect it to an actual user, group or ServiceAccount. RBAC permissions are additive only, since Kubernetes has no rule type that denies rather than grants."
+    },
+    {
+      "name": "RoleBinding",
+      "group": "identity and access resources",
+      "answer": "Grants a listed set of permissions to a subject inside one namespace.",
+      "note": "A RoleBinding can point at either a namespaced Role or a cluster scoped ClusterRole, the usual way to reuse one set of rules across many namespaces. Its roleRef cannot change after creation, so a different grant needs a new RoleBinding instead of an edit."
+    },
+    {
+      "name": "ClusterRole",
+      "group": "identity and access resources",
+      "answer": "Lists a set of permissions that can name resources with no namespace of their own.",
+      "note": "A namespaced Role can never reach a cluster scoped resource like a node or a whole namespace, which is exactly the gap a ClusterRole fills. Kubernetes ships several default ClusterRoles, such as view, edit and admin, meant to be bound rather than copied into a new one."
+    },
+    {
+      "name": "ResourceQuota",
+      "group": "policy, scaling and extension resources",
+      "answer": "Caps the total compute or object count a namespace may use across every matching object.",
+      "note": "Once a ResourceQuota covers a compute resource, every container created afterward in that namespace must set a matching request, or the API server rejects it. A LimitRange can fill in that missing request automatically so manifests that omit it still pass."
+    },
+    {
+      "name": "HorizontalPodAutoscaler",
+      "group": "policy, scaling and extension resources",
+      "answer": "Raises or lowers a workload's replica count as load changes, based on an observed metric.",
+      "note": "A HorizontalPodAutoscaler only edits a Deployment or similar object's replica count and never runs any pod itself. A resource based metric needs every container in the target to set a matching request, or kubectl get hpa shows an unknown value instead of a real percentage."
+    },
+    {
+      "name": "PodDisruptionBudget",
+      "group": "policy, scaling and extension resources",
+      "answer": "Limits how many matching pods may be voluntarily taken down at the same time.",
+      "note": "A PodDisruptionBudget only limits a deliberate eviction such as kubectl drain, and does nothing against a node crashing or a pod killed for memory. A budget the current replica count cannot satisfy blocks every voluntary eviction until you fix the mismatch."
+    },
+    {
+      "name": "NetworkPolicy",
+      "group": "service and network resources",
+      "answer": "Controls which pods may send or receive traffic from which other pods, by label.",
+      "note": "A NetworkPolicy does nothing by itself; a rule only takes effect once the cluster's CNI plugin enforces it. Once any NetworkPolicy selects a pod for a direction, only traffic matching some rule reaches that pod, and everything else is denied."
+    },
+    {
+      "name": "EndpointSlice",
+      "group": "service and network resources",
+      "answer": "Lists the pod addresses a Service currently sends traffic to, and whether each is ready.",
+      "note": "A controller creates and updates each EndpointSlice automatically from a Service's selector, so an operator reads EndpointSlices to debug rather than writing them by hand. Their separate ready, serving and terminating fields tell a failed pod apart from one that is merely draining."
+    },
+    {
+      "name": "LimitRange",
+      "group": "policy, scaling and extension resources",
+      "answer": "Fills in default resource requests for containers that set none, and bounds the extremes.",
+      "note": "A LimitRange only applies to objects created after it exists and never changes a pod that is already running. It is the usual partner to a ResourceQuota, so manifests that never mention resources still satisfy the quota."
+    },
+    {
+      "name": "CustomResourceDefinition",
+      "group": "policy, scaling and extension resources",
+      "answer": "Adds a brand new kind to the control plane, with its own schema, beyond what ships built in.",
+      "note": "Creating a CustomResourceDefinition only adds the schema; nothing acts on an object of that kind until a separate controller watches and reconciles it. Exactly one of its listed versions is the stored version, and the API server converts every other version to and from it."
+    },
+    {
+      "name": "Deployment or Job for a schema migration",
+      "group": "choosing between neighbors",
+      "answer": "A Job, because the work runs once to completion and then stops.",
+      "note": "A Deployment restarts a container that exits, so a finished migration would run again and again. A Job counts successful completions and retries only up to its backoffLimit."
+    },
+    {
+      "name": "Deployment or StatefulSet for a database",
+      "group": "choosing between neighbors",
+      "answer": "A StatefulSet, because each replica keeps its own stable name and its own volume.",
+      "note": "Database replicas are not interchangeable, since each holds its own data. A Deployment treats every pod as a copy and would hand a replacement pod none of the old pod's identity."
+    },
+    {
+      "name": "ConfigMap or Secret for a database password",
+      "group": "choosing between neighbors",
+      "answer": "A Secret, so read access can be restricted and storage encryption can apply.",
+      "note": "A Secret is only encoded, so its protection comes from RBAC and encryption at rest, not from the object itself. Putting the password in a ConfigMap gives it to everyone who may read configuration."
+    },
+    {
+      "name": "Role or ClusterRole to let a team read nodes",
+      "group": "choosing between neighbors",
+      "answer": "A ClusterRole with a ClusterRoleBinding, because nodes belong to no namespace.",
+      "note": "A Role lives in one namespace and can never grant a cluster scoped resource, however its rules are written. The binding fails silently, so kubectl auth can-i is the way to prove it."
+    },
+    {
+      "name": "a Pod created with no controller",
+      "group": "what happens if",
+      "answer": "Nothing replaces it when its node fails or someone deletes it.",
+      "note": "Only a controller such as a Deployment watches pods and recreates missing ones. A bare Pod is fine for debugging, but anything that must keep running needs an owner.",
+      "level": "advanced"
+    },
+    {
+      "name": "ClusterRoleBinding",
+      "group": "identity and access resources",
+      "answer": "Grants a cluster scoped set of permissions across every namespace at once.",
+      "note": "A ClusterRoleBinding is the single place one object can hand out access across the whole cluster in one step, so its subjects deserve careful review. Unlike a RoleBinding, nothing in a ClusterRoleBinding limits the reach to one namespace.",
+      "level": "advanced"
+    },
+    {
+      "name": "Gateway and HTTPRoute",
+      "group": "service and network resources",
+      "answer": "Split routing into a listener owned by one team and the paths owned by another.",
+      "note": "A Gateway object describes the listener and its settings, while an HTTPRoute object names which paths and hosts go to which backend. Each can carry its own separate permissions, which is the main reason to choose this pair over a single Ingress object.",
+      "level": "advanced"
+    },
+    {
+      "name": "VolumeSnapshot",
+      "group": "configuration and storage resources",
+      "answer": "Takes a point-in-time copy of a storage request's data through the storage driver itself.",
+      "note": "Restoring from a VolumeSnapshot means creating a brand new PersistentVolumeClaim that points at the snapshot, rather than restoring the original claim in place. Whether a given storage driver supports snapshots depends on that driver.",
+      "level": "advanced"
+    },
+    {
+      "name": "an environment variable read from a ConfigMap",
+      "group": "what happens if",
+      "answer": "It keeps the old value until the pod restarts, unlike a mounted file.",
+      "note": "The kubelet refreshes a mounted ConfigMap file within about a minute, but environment variables are fixed when the container starts. Roll the workload after a change when the app reads the setting from the environment.",
+      "level": "advanced"
+    },
+    {
+      "name": "Ingress or Gateway when two teams own routing",
+      "group": "choosing between neighbors",
+      "answer": "Gateway and HTTPRoute, so each team holds permissions on its own object.",
+      "note": "The platform team owns the Gateway listener and its certificates, and each app team owns the HTTPRoutes for its paths. A single Ingress puts both concerns in one object with one set of permissions.",
+      "level": "advanced"
+    },
+    {
+      "name": "ResourceQuota or LimitRange so bare manifests still deploy",
+      "group": "choosing between neighbors",
+      "answer": "A LimitRange, which fills in default requests that the quota then counts.",
+      "note": "A quota on compute rejects any container that sets no matching request. The LimitRange supplies that request at creation, so teams that omit resources still pass the quota.",
+      "level": "advanced"
+    },
+    {
+      "name": "the CNI plugin does not enforce NetworkPolicy",
+      "group": "what happens if",
+      "answer": "The API server accepts and stores policies, but nothing blocks any traffic.",
+      "note": "The API server only stores a NetworkPolicy, and the network plugin is what turns it into packet rules. Test a deny rule with a real connection before trusting that isolation exists.",
+      "level": "advanced"
+    },
+    {
+      "name": "a container asks for more than a LimitRange max",
+      "group": "what happens if",
+      "answer": "The API server rejects it outright instead of clamping it to the maximum.",
+      "note": "A LimitRange max is a hard bound checked at admission, not a ceiling the cluster quietly applies. The pod never exists, so the fix is in the manifest or the LimitRange.",
+      "level": "advanced"
+    },
+    {
+      "name": "a Job's template keeps the Pod default restartPolicy",
+      "group": "what happens if",
+      "answer": "The API server refuses the whole object at once, so nothing is ever scheduled.",
+      "note": "The Pod default is Always, which contradicts a Job's purpose of finishing. Set Never to get a fresh pod per retry, or OnFailure to restart the container in place.",
+      "level": "advanced"
+    }
+  ]
+}

@@ -1,0 +1,604 @@
+{
+  "order": [
+    {
+      "title": "Installing Cilium on a Lab Cluster",
+      "steps": [
+        "Create a lab cluster with no network plugin, so its nodes show NotReady",
+        "Install Cilium with cilium install --version 1.20.5",
+        "Wait for every part to report ready with cilium status --wait",
+        "Check that kubectl get nodes now shows every node Ready",
+        "Run cilium connectivity test to prove pods can reach each other"
+      ],
+      "why": "Nodes stay NotReady until a network plugin is installed, and they turn Ready only once its agents are running. The end-to-end test comes last because it needs a healthy install to tell you anything."
+    },
+    {
+      "title": "Getting Hubble Flows on a Workstation",
+      "steps": [
+        "Run cilium hubble enable to deploy Hubble Relay on a CLI install",
+        "Run cilium hubble port-forward in a separate terminal",
+        "Run hubble status and confirm Relay reports every node connected",
+        "Run hubble observe with the namespace and verdict filters"
+      ],
+      "why": "The hubble CLI reads Relay at 127.0.0.1:4245, which exists only after Relay is deployed and forwarded, and hubble status comes before observe because an empty result means nothing until you know Relay reaches every node."
+    },
+    {
+      "title": "Proving a Deny Policy Blocks the Right Traffic",
+      "steps": [
+        "From the client, request the server by name and confirm the normal response",
+        "Apply the NetworkPolicy with an empty ingress list and confirm the request now times out",
+        "Apply the allow for app: client on TCP 8080 and confirm the request succeeds again",
+        "Relabel the client to app=untrusted and confirm the request fails",
+        "Restore the label app=client and confirm the request succeeds once more"
+      ],
+      "why": "Each step needs the one before it as its comparison: without a working baseline a timeout could be a broken app, and without the relabel test you cannot tell the allow matched the label rather than something else letting traffic through."
+    },
+    {
+      "title": "Replacing an L4 Allow With an L7 Rule",
+      "steps": [
+        "Confirm the client reaches the server on TCP 8080 under the existing NetworkPolicy allow",
+        "Apply the CiliumNetworkPolicy that allows only GET on the path /",
+        "Delete the old NetworkPolicy that allows any request on TCP 8080",
+        "Repeat GET / and confirm it still succeeds",
+        "Send POST / and confirm the proxy rejects it with 403 Forbidden"
+      ],
+      "why": "The L7 rule goes in before the L4 allow comes out so the client is never left with no allow, and the overlapping L4 allow must be gone before the POST test, because while it exists any request on the port passes.",
+      "level": "advanced"
+    },
+    {
+      "title": "Turning On BGP and Checking the Advertised Route",
+      "steps": [
+        "Set bgpControlPlane.enabled to true in values.yaml",
+        "Apply the change with helm upgrade",
+        "Restart the cilium DaemonSet so the agents load the setting",
+        "Apply the CiliumBGPClusterConfig, CiliumBGPPeerConfig and CiliumBGPAdvertisement",
+        "Run cilium bgp peers and confirm each session shows established",
+        "Run cilium bgp routes advertised ipv4 unicast and confirm the Service address appears"
+      ],
+      "why": "The agents act on the BGP resources only after they restart with the control plane on, and a route can be advertised only over a session that is already established, so checking routes before peers hides which link failed.",
+      "level": "advanced"
+    },
+    {
+      "title": "Running the Pre-Flight Check Before an Upgrade",
+      "steps": [
+        "Save the current Helm values, image digests and a passing connectivity test",
+        "Set upgradeCompatibility in values.yaml to the first minor version the cluster ran",
+        "Install the pre-flight release for the new version",
+        "Confirm the pre-flight DaemonSet shows the same READY count as the cilium DaemonSet",
+        "Remove the pre-flight release",
+        "Run helm upgrade with the values file, then cilium status --wait and the tests"
+      ],
+      "why": "The saved state is the rollback evidence, so it comes first; the pre-flight pulls the new images onto every node and validates existing policies, so it must finish and be removed before the upgrade replaces the running agents.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Everything Breaks After the First Egress Policy",
+      "stages": [
+        {
+          "evidence": "$ kubectl exec -n shop client -- curl --fail --max-time 5 http://api:8080/\ncurl: (6) Could not resolve host: api\n\n(The same request worked an hour ago. Since then the team applied its first egress NetworkPolicy to the client pod.)",
+          "ask": "What do you do first?",
+          "options": [
+            [
+              "Look for drops on port 53 with hubble observe",
+              true,
+              "hubble observe --namespace shop --port 53 --verdict DROPPED confirms directly whether name lookups are being blocked, before you touch the policy."
+            ],
+            [
+              "Delete every NetworkPolicy in namespace shop",
+              false,
+              "Removing every policy would confirm a policy is involved, but it also removes the policy you meant to keep and tells you nothing about which rule is missing."
+            ],
+            [
+              "Check that the CoreDNS pods are all Running",
+              false,
+              "Resolution broke right after a policy change on the client, which points at a new block on the client's path to DNS, not at CoreDNS itself."
+            ],
+            [
+              "Retry curl with --resolve so it skips DNS",
+              false,
+              "The error already says name resolution failed; skipping DNS would show the Service still answers, but not why the lookup is now failing."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ hubble observe --namespace shop --port 53 --verdict DROPPED\nshop/client -> kube-system/coredns-xxx DROPPED Policy denied UDP/53",
+          "ask": "Hubble confirms DNS is being dropped by policy. What is the cause?",
+          "options": [
+            [
+              "The new policy blocks all egress not allowed",
+              true,
+              "Any NetworkPolicy with an egress section puts the selected pod into default deny for that direction, and DNS is ordinary egress traffic unless something allows it."
+            ],
+            [
+              "CoreDNS has its own policy against the client",
+              false,
+              "The verdict is Policy denied on the client's own egress path to CoreDNS, which points at the client's policy, not a rule CoreDNS enforces against callers."
+            ],
+            [
+              "The client's label no longer matches an allow",
+              false,
+              "Nobody relabeled the client, and the drop started the moment the egress policy was applied; the timing points at the new policy, not at a label."
+            ],
+            [
+              "The CoreDNS pods are crashing and restarting",
+              false,
+              "A crashed resolver gives no answer, but Hubble would not record a Policy denied verdict on the client's own egress for it."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get networkpolicy -n shop client-egress -o yaml\n...\n  policyTypes: [Egress]\n  egress:\n    - to:\n        - podSelector: {matchLabels: {app: api}}\n      ports:\n        - {protocol: TCP, port: 8080}",
+          "ask": "The policy allows only TCP 8080 to the api pods. What is the fix?",
+          "options": [
+            [
+              "Allow UDP and TCP 53 to the kube-dns pods",
+              true,
+              "Default deny only blocks what nothing allows, so adding one explicit DNS allow restores resolution while keeping every other egress restriction the policy intended."
+            ],
+            [
+              "Remove the egress section from the policy",
+              false,
+              "Removing the whole egress section undoes the restriction the policy exists to enforce, not only the DNS side effect."
+            ],
+            [
+              "Set policyEnforcementMode to never",
+              false,
+              "Turning off enforcement cluster-wide removes every policy's protection, far beyond the one missing DNS allow."
+            ],
+            [
+              "Have the client call the Service by IP",
+              false,
+              "Bypassing DNS avoids the symptom for this one request but leaves every other name lookup from this pod still blocked."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Same-Node Traffic Works, Cross-Node Fails",
+      "stages": [
+        {
+          "evidence": "$ kubectl exec -n shop client -- curl --fail --max-time 5 http://api:8080/\n(Succeeds when client and api run on the same node. Times out when the scheduler puts them on different nodes. The cluster runs Cilium in VXLAN tunnel mode.)",
+          "ask": "What do you do first?",
+          "options": [
+            [
+              "Check node-to-node health with cilium-health",
+              true,
+              "kubectl -n kube-system exec <cilium-pod> -c cilium-agent -- cilium-health status shows node-to-node health as the agents measure it, the direct check for a tunnel, routing or packet-size problem between the two nodes."
+            ],
+            [
+              "Add a NetworkPolicy that allows the client",
+              false,
+              "The request succeeds on the same node under the same policies, so a missing allow would fail there too; the pattern points at the path between nodes, not at policy."
+            ],
+            [
+              "Delete the agent pod on the client's node",
+              false,
+              "A new agent pod might hide the symptom for a while, but it does not tell you whether the cause is the tunnel port, routing or packet size."
+            ],
+            [
+              "Check the Service's EndpointSlice for pods",
+              false,
+              "The Service already works from the same node, so its backend and selector are already proven correct; the failure is specific to crossing nodes."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl -n kube-system exec <cilium-pod> -c cilium-agent -- cilium-health status\nnode-2: unreachable (icmp)\n...",
+          "ask": "Node-to-node health shows node-2 unreachable. What do you check next?",
+          "options": [
+            [
+              "Whether the firewall passes UDP 8472",
+              true,
+              "In tunnel mode, pod traffic between nodes travels inside that one UDP port (UDP 6081 for Geneve), so a block there leaves two healthy nodes unreachable to each other."
+            ],
+            [
+              "Whether the pods carry the right labels",
+              false,
+              "Labels decide which identity a policy matches, not whether one node's eBPF programs can forward a packet to another node at all."
+            ],
+            [
+              "Whether Hubble Relay can reach node-2",
+              false,
+              "Hubble Relay's own connectivity affects whether you can observe flows, not whether the nodes can forward pod traffic between each other."
+            ],
+            [
+              "Whether large packets fail between nodes",
+              false,
+              "A packet-size fault lets small packets through and stalls only large transfers; here even the small health probes fail, so the path is blocked outright."
+            ]
+          ]
+        },
+        {
+          "evidence": "(The firewall rule list between the two racks allows TCP 4240 and TCP 4244 but drops UDP 8472.)",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Open UDP 8472 between the nodes",
+              true,
+              "Once the tunnel port itself is open, the eBPF programs on each node can forward encapsulated pod packets to the other node the same way they already do within one rack."
+            ],
+            [
+              "Move the cluster to native routing",
+              false,
+              "Native routing needs the network between nodes to route the pod ranges, which is a larger change than the fault calls for; the one blocked port is the cause."
+            ],
+            [
+              "Raise the request's timeout to 30s",
+              false,
+              "A longer timeout does not open a blocked port; the request keeps failing for as long as the firewall drops the tunnel traffic."
+            ],
+            [
+              "Add pod routes on each node by hand",
+              false,
+              "In tunnel mode pod packets travel inside VXLAN between node addresses, so nodes need no route for the pod ranges; the blocked tunnel port is what stops them."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "LoadBalancer Service Stays Pending",
+      "stages": [
+        {
+          "evidence": "$ kubectl get service -n shop api\nNAME  TYPE          EXTERNAL-IP   PORT\napi   LoadBalancer  <pending>     80:31820/TCP",
+          "ask": "What do you do first?",
+          "options": [
+            [
+              "List the load balancer IP pools",
+              true,
+              "kubectl get ippools checks whether a CiliumLoadBalancerIPPool exists, and whether it has free addresses, which is the direct check for why no address was ever assigned."
+            ],
+            [
+              "List the BGP peers with cilium",
+              false,
+              "cilium bgp peers checks routing sessions, but BGP only advertises an address the Service already has; a pending external IP means no address was assigned yet, which is a pool question, not a BGP one."
+            ],
+            [
+              "List the nodes and their status",
+              false,
+              "The nodes are not in question: the Service was created and has a node port. The empty EXTERNAL-IP means no address was assigned, which is an address pool question."
+            ],
+            [
+              "List the Service's endpoints",
+              false,
+              "Endpoints show which pods back the Service, which matters once traffic arrives. They do not decide whether the Service is given an external address."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get ippools\nNo resources found",
+          "ask": "No pool exists at all. What is the cause, and what is the fix?",
+          "options": [
+            [
+              "Create a CiliumLoadBalancerIPPool",
+              true,
+              "Load Balancer IPAM is always installed but assigns nothing until a pool exists, so every LoadBalancer Service stays pending until you create one with a free address block."
+            ],
+            [
+              "Fix the Service's pod selector",
+              false,
+              "A selector problem would show as the Service having no backend endpoints, not as the external IP field itself staying unassigned."
+            ],
+            [
+              "Get the switch to accept BGP",
+              false,
+              "An address has to be assigned before BGP has anything to advertise; a rejected session would not prevent IPAM from assigning the address in the first place."
+            ],
+            [
+              "Add the bgp: lb label to the Service",
+              false,
+              "That label only controls which Services the CiliumBGPAdvertisement selects for advertisement, which happens after an address already exists."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get service -n shop api\nEXTERNAL-IP: 198.51.100.5\n\n(Address assigned, but nothing outside the cluster can reach it.)",
+          "ask": "The Service now has an address but is still unreachable from outside. What do you check?",
+          "options": [
+            [
+              "Whether BGP advertises this Service",
+              true,
+              "An assigned address is only useful once a router outside the cluster knows a path to it, which depends on an established BGP session advertising that exact Service."
+            ],
+            [
+              "Whether the pool has free addresses",
+              false,
+              "The Service already has an address, so the pool already had one free; this does not explain why the route beyond the cluster is missing."
+            ],
+            [
+              "Whether a NetworkPolicy allows it",
+              false,
+              "The symptom is that nothing outside the cluster can route to the address at all, which is a routing question, not a policy question about traffic already inside the cluster."
+            ],
+            [
+              "Whether the Service port is right",
+              false,
+              "A port mismatch would show as a reachable address refusing the connection, not as the address being unreachable at the routing level."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "An Ingress Allow Written for the Wrong Port",
+      "context": "The server pod listens on TCP 8080. After you apply this allow policy, the request from the client to http://server:8080/ still times out.",
+      "lines": [
+        "apiVersion: networking.k8s.io/v1",
+        "kind: NetworkPolicy",
+        "metadata:",
+        "  name: server-ingress",
+        "spec:",
+        "  podSelector:",
+        "    matchLabels:",
+        "      app: server",
+        "  policyTypes: [Ingress]",
+        "  ingress:",
+        "    - from:",
+        "        - podSelector:",
+        "            matchLabels:",
+        "              app: client",
+        "      ports:",
+        "        - protocol: TCP",
+        "          port: 8081"
+      ],
+      "bad": 16,
+      "why": "A NetworkPolicy allows only the ports it lists, and the pod is in default deny for ingress once selected. The rule opens 8081, so the client's traffic to 8080 matches no allow, and Cilium drops it.",
+      "fix": "          port: 8080"
+    },
+    {
+      "title": "A Deny Policy That Selects No Pods",
+      "context": "kubectl get pods -n shop --show-labels shows the server pods labeled app=server. This policy is meant to block all incoming traffic to them, but the client still reaches the server.",
+      "lines": [
+        "apiVersion: networking.k8s.io/v1",
+        "kind: NetworkPolicy",
+        "metadata:",
+        "  name: server-deny-ingress",
+        "  namespace: shop",
+        "spec:",
+        "  podSelector:",
+        "    matchLabels:",
+        "      app: web",
+        "  policyTypes: [Ingress]",
+        "  ingress: []"
+      ],
+      "bad": 8,
+      "why": "A policy applies only to the pods its selector picks, and no pod in shop carries app=web. A policy whose selector matches nothing changes nothing, so the server pods stay open.",
+      "fix": "      app: server"
+    },
+    {
+      "title": "An L7 Rule Written for the Wrong Path",
+      "context": "The client must be able to GET / on the server at port 8080. With this as the only policy, curl http://server:8080/ from the client gets 403 Forbidden from the proxy.",
+      "lines": [
+        "apiVersion: cilium.io/v2",
+        "kind: CiliumNetworkPolicy",
+        "metadata:",
+        "  name: server-l7",
+        "spec:",
+        "  endpointSelector:",
+        "    matchLabels: {app: server}",
+        "  ingress:",
+        "    - fromEndpoints:",
+        "        - matchLabels: {app: client}",
+        "      toPorts:",
+        "        - ports:",
+        "            - port: \"8080\"",
+        "          rules:",
+        "            http:",
+        "              - method: GET",
+        "                path: \"/index\""
+      ],
+      "bad": 16,
+      "why": "An L7 rule allows only the exact method and path it lists, and the Envoy proxy answers anything else with 403. The rule allows /index, so a request for / matches nothing.",
+      "fix": "                path: \"/\""
+    },
+    {
+      "title": "BGP Peers That Never Appear",
+      "context": "After helm upgrade with this file, a restart of the agents and applying the BGP resources, cilium bgp peers reports no sessions at all.",
+      "lines": [
+        "# values.yaml",
+        "kubeProxyReplacement: \"false\"",
+        "hubble:",
+        "  relay:",
+        "    enabled: true",
+        "bgpControlPlane:",
+        "  enabled: false"
+      ],
+      "bad": 6,
+      "why": "The BGP control plane is off by default, and while it is off the agents ignore CiliumBGPClusterConfig and the other BGP resources, so no session is ever started.",
+      "fix": "  enabled: true",
+      "level": "advanced"
+    },
+    {
+      "title": "An IP Pool Too Small to Reuse",
+      "context": "The first LoadBalancer Service gets an address from this pool. Every Service created after it shows <pending> in EXTERNAL-IP.",
+      "lines": [
+        "apiVersion: cilium.io/v2",
+        "kind: CiliumLoadBalancerIPPool",
+        "metadata:",
+        "  name: lb-pool",
+        "spec:",
+        "  blocks:",
+        "    - cidr: \"198.51.100.0/32\""
+      ],
+      "bad": 6,
+      "why": "A /32 block holds one address. Load Balancer IPAM gives it to the first Service, and every later Service finds the pool has no free addresses left.",
+      "fix": "    - cidr: \"198.51.100.0/27\"",
+      "level": "advanced"
+    },
+    {
+      "title": "Cilium Removing Istio's CNI Configuration",
+      "context": "Istio ambient mode runs beside Cilium. After the agents restart, Istio's CNI configuration is gone from /etc/cni/net.d/ and ambient pods are no longer redirected.",
+      "lines": [
+        "# values.yaml",
+        "kubeProxyReplacement: \"false\"",
+        "hubble:",
+        "  relay:",
+        "    enabled: true",
+        "cni:",
+        "  exclusive: true"
+      ],
+      "bad": 6,
+      "why": "With cni.exclusive at its default of true, Cilium removes every other CNI configuration on the node, including the one Istio's plugin needs to redirect pod traffic.",
+      "fix": "  exclusive: false",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "You installed Cilium a moment ago. Wait until every part of it reports ready before you run any test.",
+      "base": [
+        "cilium",
+        "status"
+      ],
+      "flags": [
+        "--wait"
+      ],
+      "extras": [
+        "sysdump",
+        "observe",
+        "--follow"
+      ],
+      "why": "--wait blocks until every component, not only the agent DaemonSet, reports ready, which avoids testing against a half-started install."
+    },
+    {
+      "prompt": "On a lab cluster, run Cilium's own end-to-end check that pods can reach each other.",
+      "base": [
+        "cilium",
+        "connectivity",
+        "test"
+      ],
+      "flags": [],
+      "extras": [
+        "sysdump",
+        "status",
+        "--follow"
+      ],
+      "why": "connectivity test creates its own namespace with client and server pods and generates real traffic, so run it only on a lab cluster."
+    },
+    {
+      "prompt": "Enable Hubble Relay on a cluster installed with the cilium CLI.",
+      "base": [
+        "cilium",
+        "hubble",
+        "enable"
+      ],
+      "flags": [],
+      "extras": [
+        "port-forward",
+        "status",
+        "disable"
+      ],
+      "why": "Hubble itself runs by default, but Relay, which gathers flows from every node for the hubble CLI, is something you turn on separately."
+    },
+    {
+      "prompt": "Hubble Relay is enabled. Make it reachable from your workstation so the hubble command can read flows.",
+      "base": [
+        "cilium",
+        "hubble",
+        "port-forward"
+      ],
+      "flags": [],
+      "extras": [
+        "enable",
+        "status",
+        "observe"
+      ],
+      "why": "port-forward stays in the foreground and serves Relay at 127.0.0.1:4245 on the workstation, the address the hubble CLI reads by default."
+    },
+    {
+      "prompt": "You are about to retry a failing request. Watch the flows of the pod client in namespace shop live as they happen.",
+      "base": [
+        "hubble",
+        "observe"
+      ],
+      "flags": [
+        "--pod shop/client",
+        "--follow"
+      ],
+      "extras": [
+        "--since 3m",
+        "--verdict FORWARDED",
+        "--type l7"
+      ],
+      "why": "--pod narrows the output to one pod's flows, written as namespace/pod, and --follow keeps printing new flows until you stop it. Each line shows the source, destination, port and verdict."
+    },
+    {
+      "prompt": "Show dropped flows in namespace pfm-net from the last three minutes.",
+      "base": [
+        "hubble",
+        "observe"
+      ],
+      "flags": [
+        "--namespace pfm-net",
+        "--verdict DROPPED",
+        "--since 3m"
+      ],
+      "extras": [
+        "--verdict FORWARDED",
+        "--type l7",
+        "--port 53"
+      ],
+      "why": "Filtering to DROPPED verdicts in one namespace over a short window surfaces the specific denied flows without the noise of every forwarded request."
+    },
+    {
+      "prompt": "A request now gets 403 Forbidden after an L7 policy. Show the HTTP flows in namespace pfm-net with their method, path and verdict.",
+      "base": [
+        "hubble",
+        "observe"
+      ],
+      "flags": [
+        "--namespace pfm-net",
+        "--type l7"
+      ],
+      "extras": [
+        "--verdict FORWARDED",
+        "--port 53",
+        "--since 3m"
+      ],
+      "why": "Applications return 403 for their own reasons too; an L7 flow marked denied for that request is what proves the Cilium rule rejected it.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Mark the Service api in namespace shop for BGP, where the CiliumBGPAdvertisement selects Services labeled bgp: lb.",
+      "base": [
+        "kubectl",
+        "label",
+        "service",
+        "api",
+        "bgp=lb"
+      ],
+      "flags": [
+        "-n shop"
+      ],
+      "extras": [
+        "advertise=bgp",
+        "annotate",
+        "--overwrite"
+      ],
+      "why": "The advertisement selects Services by the label bgp: lb; advertise: bgp is the label on the advertisement itself, which the peer config selects.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Send three pings of exactly 1472 bytes to another node, refusing fragmentation.",
+      "tiles": [
+        "ping",
+        "-M do",
+        "-s 1472",
+        "-c 3",
+        "<other-node-ip>"
+      ],
+      "extras": [
+        "-s 1500",
+        "-c 1",
+        "-W 5"
+      ],
+      "why": "-M do refuses to let the kernel fragment the ping, so the largest size that still passes, plus 28 bytes of headers, is the real path MTU between the two nodes.",
+      "level": "advanced"
+    }
+  ]
+}

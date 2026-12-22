@@ -1,0 +1,71 @@
+---
+import GamesLogo from '../../components/GamesLogo.astro';
+import HeadStars from '../../components/HeadStars.astro';
+// Flash cards: choose a deck.
+import '../../styles/fonts.css';
+import '../../styles/pro.css';
+import PageHead from '../../components/PageHead.astro';
+import SiteNav from '../../components/SiteNav.astro';
+import SiteFooter from '../../components/SiteFooter.astro';
+import CategoryIcon from '../../components/CategoryIcon.astro';
+import { DECKS, SECTIONS } from '../../lib/flashcards.mjs';
+
+---
+<!doctype html>
+<html lang="en" class="pfm" data-theme="light">
+  <head>
+    <PageHead title="Flash Cards | Platform Field Manual" description="A flash card game for every field manual: see a term, pick what it does, and keep score." />
+  </head>
+  <body class="pfm">
+    <SiteNav />
+    <main id="main">
+      <div class="page">
+        <GamesLogo word="FLASH CARDS" />
+        <section class="band" aria-labelledby="fcHeading" style="padding-top: 8px">
+          <div class="band-head">
+            <h1 id="fcHeading">Flash Cards</h1>
+            <span class="rule" aria-hidden="true"></span>
+            <HeadStars />
+          </div>
+          <div class="head-actions">
+            <a class="btn btn-small" href="/games/">Games by Topic</a>
+          </div>
+          <p class="fc-lead">The games at the top stand alone; below them is a deck for every field manual. Each card shows a name. Pick what it does from four answers, and the card flips to show the right one. Play as many rounds as you like; each deck remembers your best score on this computer.</p>
+          {SECTIONS.map((section) => (
+            <>
+              <h2 class="fc-section">{section}</h2>
+              <div class="tiles">
+                {DECKS.filter((d) => d.section === section).map((d) => (
+                  <a class="tile" href={`/flashcards/${d.key}/`}>
+                    {d.logo
+                      ? <span class="tile-icon fc-logo" aria-hidden="true" style={`--logo: url(/cncf-logos/${d.logo}.svg)`}></span>
+                      : <CategoryIcon name={d.icon} />}
+                    <h3>{d.title}</h3>
+                    <p>{d.blurb ? `${d.blurb} ` : ''}{d.cards.length} cards.</p>
+                    <p class="fc-best" data-best={d.key}></p>
+                  </a>
+                ))}
+              </div>
+            </>
+          ))}
+        </section>
+      </div>
+    </main>
+    <SiteFooter />
+    <style is:global>
+      .fc-lead { max-width: 46rem; color: var(--fg-body); margin: 0 0 1.5rem; }
+      .fc-section { font-size: 1.15rem; margin: 2rem 0 .9rem; color: var(--fg-strong); }
+      /* Project logos are one-color marks, so they are drawn as a mask in the accent color and match the line icons in both themes. */
+      .pfm .tile-icon.fc-logo { background: var(--accent); -webkit-mask: var(--logo) center / contain no-repeat; mask: var(--logo) center / contain no-repeat; }
+      .fc-best { color: var(--brand-gold); font-weight: 600; min-height: 1.2em; }
+    </style>
+    <script is:inline>
+      document.querySelectorAll('[data-best]').forEach(function (el) {
+        try {
+          var best = JSON.parse(localStorage.getItem('pfm-flashcards-' + el.dataset.best) || 'null');
+          if (best) el.textContent = 'Best: ' + best.score + ' of ' + best.total;
+        } catch (e) { /* no stored score */ }
+      });
+    </script>
+  </body>
+</html>

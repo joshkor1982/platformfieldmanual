@@ -1,0 +1,25 @@
+---
+// A line icon for a practice game, keyed by the game's `kind` in
+// src/data/games.mjs. Same markup and stroke as CategoryIcon, so pro.css
+// colors and lights it the same way as the shelf icons.
+const { name } = Astro.props;
+const ICONS = {
+  // Find the Fault: lines of a file under a magnifier that has found the error.
+  fault:
+    '<path d="M3 5h11M3 9.5h5M3 14h3.5M3 18.5h5"/><circle cx="14.5" cy="13.5" r="5"/><path d="m18.2 17.2 3.3 3.3"/><path d="m13 12 3 3M16 12l-3 3"/>',
+  // Incident Triage: a monitor with a pulse line.
+  triage:
+    '<rect x="2.5" y="3.5" width="19" height="14" rx="2"/><path d="M5.5 10.5h3l1.6-3.2 3 6.6 1.7-3.4h3.7"/><path d="M8.5 21h7M12 17.5V21"/>',
+  // Command Builder: a terminal window with a prompt.
+  builder:
+    '<rect x="2.5" y="4" width="19" height="16" rx="2"/><path d="m6.5 9.5 3.2 2.8-3.2 2.8"/><path d="M12.5 15.5h5"/>',
+  // Which Tool Owns This: a toolbox.
+  sort:
+    '<rect x="2.5" y="8" width="19" height="12" rx="2"/><path d="M8.5 8V6.2A1.7 1.7 0 0 1 10.2 4.500h3.6a1.7 1.7 0 0 1 1.7 1.7V8"/><path d="M2.5 13h19M12 11.300v3.400"/>',
+  // Put It in Order: a list with an arrow that points both ways.
+  order:
+    '<path d="M11 6h10.500M11 12h10.500M11 18h10.500"/><path d="M5 4v16"/><path d="M2.500 6.500 5 4l2.500 2.500M2.500 17.500 5 20l2.500-2.500"/>',
+};
+const body = ICONS[name] ?? ICONS.builder;
+---
+<span class="tile-icon" aria-hidden="true"><svg viewBox="0 0 24 24" set:html={body} /></span>

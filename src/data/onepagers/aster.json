@@ -1,0 +1,126 @@
+{
+  "title": "Aster",
+  "one_line": "Aster lets applications keep saving data while disconnected, then exchanges only the missing pieces whenever two machines can reach each other again.",
+  "panels": [
+    {
+      "title": "The Problem Aster Solves",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Link drops", "App still writes", "Nodes meet", "Gaps filled"]
+      },
+      "bullets": [
+        "Vehicles and remote laptops lose their network for hours at a time.",
+        "Most data systems need a reachable server and stop without one.",
+        "Aster keeps working offline and catches up when machines reconnect."
+      ]
+    },
+    {
+      "title": "Write Locally First",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["App publishes", "Node saves to disk", "Success returned"]
+      },
+      "bullets": [
+        "A node is the Aster program running beside each application.",
+        "A write succeeds once the local node saves it to disk.",
+        "Success never means another machine has received it yet."
+      ]
+    },
+    {
+      "title": "The Node Handshake",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Prove identity", "Compare holdings", "Send only gaps"]
+      },
+      "bullets": [
+        "Two nodes that reach each other first prove who they are.",
+        "They work out what each lacks without listing everything they hold.",
+        "Only missing items move, and a broken contact resumes next time."
+      ]
+    },
+    {
+      "title": "Four Kinds of Data",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["State", "Event", "Record", "Blob"]
+      },
+      "bullets": [
+        "State keeps one current value, such as a device's position.",
+        "Event is an append-only log, such as messages or observations.",
+        "Record keeps conflicting edits until your application picks one."
+      ]
+    },
+    {
+      "title": "Causality, Not Clocks",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Writer saw v1", "Writes v2", "v2 replaces v1"]
+      },
+      "bullets": [
+        "Each update records which earlier update the writer had seen.",
+        "Clock times never decide which of two updates wins.",
+        "A machine with a wrong clock cannot overwrite newer data."
+      ]
+    },
+    {
+      "title": "Node Identity",
+      "diagram": {
+        "kind": "stack",
+        "container": "Each node",
+        "nodes": ["Carrier identity", "Mission identity", "App token"],
+        "note": "No data is shared until the mission identity checks out."
+      },
+      "bullets": [
+        "The carrier identity proves only which network endpoint answered.",
+        "The mission identity proves membership in the same group of nodes.",
+        "The app token only lets a local program talk to its node."
+      ]
+    },
+    {
+      "title": "Relays Cannot Read",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Item encrypted", "Relay forwards", "Receiver decrypts"]
+      },
+      "bullets": [
+        "Aster encrypts and signs each item when created, not per link.",
+        "A relay with only a route grant passes on bytes it cannot read.",
+        "A content grant is the permission that lets a node decrypt a topic."
+      ]
+    },
+    {
+      "title": "Signs of Trouble",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["Receiver query empty", "Failed contacts rise", "Identity mismatch"]
+      },
+      "bullets": [
+        "Empty query on the receiver: it has no subscription for that topic.",
+        "Failed contacts rising: peer down, wrong --peer address, or UDP blocked.",
+        "Mission identity mismatch: the --peer line holds an old mission ID."
+      ]
+    }
+  ],
+  "core": {
+    "title": "When Aster Fits",
+    "items": [
+      "Disconnection is normal on your network, not an occasional outage.",
+      "Data must hop across several machines that come and go.",
+      "Relays must forward data without being able to read it.",
+      "Updates must settle correctly without trusting any machine's clock.",
+      "You can accept an evaluation-stage project with provisioning work still open.",
+      "If clients can usually reach one server, a broker is simpler."
+    ]
+  },
+  "nuggets": [
+    "Lab topic mesh.messages in scope demo/playground; publish replies Committed locally.",
+    "A query on the receiver proves delivery; contact counters do not.",
+    "Blob items are large files sent in chunks that resume.",
+    "Revocation only works on nodes that have already received it.",
+    "Encryption hides content, not timing, size or that Aster runs.",
+    "A captured device still reads what it already had keys for.",
+    "Subscriptions can deliver an item twice; process repeats safely.",
+    "A node that loses its whole store needs a new identity."
+  ],
+  "remember": "A local write succeeds alone; delivery happens later, whenever nodes meet."
+}

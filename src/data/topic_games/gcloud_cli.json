@@ -1,0 +1,683 @@
+{
+  "order": [
+    {
+      "title": "One Command From Typing to Output",
+      "steps": [
+        "You type gcloud compute instances list",
+        "gcloud picks the project and account from flags, variables or the configuration",
+        "gcloud sends an HTTPS request to the Compute Engine web API",
+        "The API checks the call is allowed and returns the list of VMs",
+        "gcloud prints the result in the format you asked for"
+      ],
+      "why": "gcloud cannot call the API before it knows which project and account to use, and it can only print what the API sent back."
+    },
+    {
+      "title": "Resolve Which Project a Command Uses",
+      "steps": [
+        "Check for a command-line flag such as --project",
+        "If no flag is set, check for a CLOUDSDK_CORE_PROJECT environment variable",
+        "If neither is set, use the active configuration's core/project value",
+        "If the configuration has no value, fall back to a property set for the whole installation"
+      ],
+      "why": "The first source with a value wins, so a variable only matters when no flag was passed, and the configuration only matters when neither a flag nor a variable supplied one."
+    },
+    {
+      "title": "Stop Every Running Dev VM From a Script",
+      "steps": [
+        "Print one VM in full with --limit=1 --format=json to learn the field names",
+        "Write a --filter on those fields, such as labels.env=dev AND status=RUNNING",
+        "Run the list with that filter and read which VMs it selects",
+        "Feed the value() output into a loop that stops each VM with --quiet"
+      ],
+      "why": "A filter can only name fields you have seen, and gcloud has no global dry run, so the filtered list is your preview. Only after the preview shows the right VMs does the loop act on them, one command at a time."
+    },
+    {
+      "title": "Resolve Which Credential a Command Uses",
+      "steps": [
+        "Check for CLOUDSDK_AUTH_ACCESS_TOKEN, a raw access token",
+        "If absent, check for an access token file",
+        "If absent, check for a credential file override",
+        "If absent, use the active account from gcloud auth login",
+        "After choosing a credential, check for an impersonation setting"
+      ],
+      "why": "gcloud picks one principal per command by taking the first source that has a value, and it only looks at impersonation once that first choice is already made.",
+      "level": "advanced"
+    },
+    {
+      "title": "Filter, Sort and Format One List Call",
+      "steps": [
+        "--flatten turns a nested list inside each record into separate records",
+        "--sort-by orders the resulting records",
+        "--filter selects which of the sorted records to keep",
+        "--limit stops the output after that many records"
+      ],
+      "why": "These flags apply in this fixed order regardless of where you write them on the command line, so a filter written to match a flattened field only works if flattening already happened.",
+      "level": "advanced"
+    },
+    {
+      "title": "Run a CI Job That Trades a Platform Token for a Google Credential",
+      "steps": [
+        "Check out the repository first",
+        "Exchange the platform's OIDC token for a short-lived Google credential with the auth action",
+        "Install a pinned gcloud version with the setup action",
+        "Run gcloud commands, which read the credential configuration file the auth action wrote"
+      ],
+      "why": "actions/checkout cleans the workspace, so it must run before the auth action writes its credential file there. gcloud can only read that file once the exchange has written it and the setup action has put a pinned gcloud on the path.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "The Required Property Is Not Set",
+      "stages": [
+        {
+          "evidence": "A command fails at once with: The required\nproperty [project] is not currently set.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Run gcloud config list to read the settings",
+              true,
+              "gcloud config list shows directly whether the active configuration has a project value at all, before you guess at why it is missing."
+            ],
+            [
+              "Run gcloud auth list to see the account",
+              false,
+              "The message names a missing property, not a missing account; the signed-in account says nothing about which project the configuration holds."
+            ],
+            [
+              "Run gcloud auth login to sign in again",
+              false,
+              "A missing project property is not a credential problem; signing in does not set a project."
+            ],
+            [
+              "Run gcloud projects list to find the ID",
+              false,
+              "That tells you what to set, not why the value is missing, so the same script fails again on the next fresh configuration."
+            ]
+          ]
+        },
+        {
+          "evidence": "config list shows [core] with no project key at\nall, under a configuration named ci.",
+          "ask": "Name the cause.",
+          "options": [
+            [
+              "The ci configuration never had a project set",
+              true,
+              "A fresh configuration starts with nothing in it, which matches a configuration section that has no project key at all."
+            ],
+            [
+              "The script misspelled the --project flag",
+              false,
+              "config list shows the configuration itself has no project key; a flag typo would not change what the configuration holds."
+            ],
+            [
+              "CLOUDSDK_CORE_PROJECT is set to an empty string",
+              false,
+              "Nothing here points at an exported variable; the gap is in the configuration's own stored properties."
+            ],
+            [
+              "The project was deleted in the console",
+              false,
+              "A deleted project would still show as a value in the configuration; it would fail with a different message, not currently set."
+            ]
+          ]
+        },
+        {
+          "evidence": "Fix needed.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Set core/project on ci, or pass --project",
+              true,
+              "Either closes the gap directly: gcloud config set project stores a value on the ci configuration once, and a --project flag names it on every run."
+            ],
+            [
+              "Activate the default configuration instead",
+              false,
+              "Activating default, even if it has a project, changes every terminal on the machine and leaves the ci configuration empty, so the script still depends on whatever someone left active."
+            ],
+            [
+              "Export CLOUDSDK_AUTH_ACCESS_TOKEN first",
+              false,
+              "That sets a credential, not a project property."
+            ],
+            [
+              "Run gcloud init at the start of the script",
+              false,
+              "init is for a first interactive setup; a script needs a property set directly, not a guided wizard."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "gcloud Works but Terraform or Your Code Fails",
+      "stages": [
+        {
+          "evidence": "gcloud commands succeed. Terraform reports: Your\ndefault credentials were not found.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Run gcloud auth application-default print-access-token",
+              true,
+              "This tests the exact credential Terraform reads, separate from whatever gcloud itself is signed in as."
+            ],
+            [
+              "Run gcloud auth login again with the same account",
+              false,
+              "login writes the gcloud credential, which already works; Terraform reads a different file that login never touches."
+            ],
+            [
+              "Look up the account's IAM roles in the console",
+              false,
+              "The symptom is a missing credential file on this machine, not a permissions problem in the project."
+            ],
+            [
+              "Run gcloud auth list to confirm who is signed in",
+              false,
+              "auth list shows the gcloud credential, which already works, and says nothing about the separate ADC file Terraform reads."
+            ]
+          ]
+        },
+        {
+          "evidence": "print-access-token fails with the same error.\nGOOGLE_APPLICATION_CREDENTIALS is unset.",
+          "ask": "Name the cause.",
+          "options": [
+            [
+              "ADC was never created on this machine",
+              true,
+              "The ADC test itself fails, and GOOGLE_APPLICATION_CREDENTIALS, which could point libraries elsewhere, is unset, so the local ADC file is the gap. gcloud auth login does not write it."
+            ],
+            [
+              "The credentials variable names a missing file",
+              false,
+              "GOOGLE_APPLICATION_CREDENTIALS is unset here, so there is no file path for libraries to fail to find."
+            ],
+            [
+              "The ADC file has the wrong quota project",
+              false,
+              "A quota project mismatch produces a warning about quota, not Your default credentials were not found."
+            ],
+            [
+              "The gcloud sign-in itself has expired",
+              false,
+              "gcloud commands already succeed, so that credential is fine; ADC is the separate, missing one."
+            ]
+          ]
+        },
+        {
+          "evidence": "Fix needed.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Run gcloud auth application-default login",
+              true,
+              "This creates or renews the exact file Terraform and client libraries read."
+            ],
+            [
+              "Set GOOGLE_APPLICATION_CREDENTIALS to a new path",
+              false,
+              "Pointing the variable at a missing file gives libraries nothing to read, and once set, libraries read it ahead of the local ADC file."
+            ],
+            [
+              "Run gcloud config set account <email>",
+              false,
+              "That changes which account gcloud itself uses; it does not create or renew the separate ADC file Terraform reads."
+            ],
+            [
+              "Download a new service account key file",
+              false,
+              "A downloadable key is a long-lived credential for a different situation; the gap here is a missing short-lived ADC file, which signing in again creates."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Command Changed the Wrong Project",
+      "stages": [
+        {
+          "evidence": "No error appeared. The work landed in the wrong\nproject.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Run gcloud config list and check CLOUDSDK_ variables",
+              true,
+              "gcloud config list shows what the configuration says, and env | grep -o '^CLOUDSDK_[A-Z_]*' shows what might be overriding it in this exact shell."
+            ],
+            [
+              "List the configurations to see which is active",
+              false,
+              "gcloud config configurations list shows the configurations but not the CLOUDSDK_ variables in this shell, and a variable beats any configuration."
+            ],
+            [
+              "Delete the resources that went to the wrong project",
+              false,
+              "Cleaning up before you know the cause risks making the same mistake again on the next command."
+            ],
+            [
+              "Run gcloud auth list to see which account ran",
+              false,
+              "The account decides permission, not the target project, so this cannot show why the work landed in the wrong one."
+            ]
+          ]
+        },
+        {
+          "evidence": "config list shows the expected dev project. The\nshell has CLOUDSDK_CORE_PROJECT exported to the prod\nproject from an earlier session.",
+          "ask": "Name the cause.",
+          "options": [
+            [
+              "A leftover CLOUDSDK_CORE_PROJECT beat the config",
+              true,
+              "A variable beats the configuration in the resolution order, which matches both pieces of evidence at once."
+            ],
+            [
+              "Another terminal activated the prod config",
+              false,
+              "That would show up as the active configuration itself being prod in config list, not as a correct dev configuration overridden by a variable."
+            ],
+            [
+              "A flags file in the script named the prod project",
+              false,
+              "Nothing here points at a flags file; the variable is already confirmed exported in this exact shell."
+            ],
+            [
+              "The command ran with the wrong --zone flag",
+              false,
+              "A zone flag does not change which project a command runs against."
+            ]
+          ]
+        },
+        {
+          "evidence": "Fix needed.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Unset the variable, then pass --project",
+              true,
+              "Unsetting the variable removes the override, and passing --project stops the next script from depending on whatever is left active. Then clean up what landed in the wrong project."
+            ],
+            [
+              "Switch the active configuration to dev",
+              false,
+              "The configuration is already dev; the override comes from the exported variable, which switching configurations does not clear."
+            ],
+            [
+              "Create a new configuration named dev2",
+              false,
+              "A new configuration does not unset the environment variable that overrode the one that already existed."
+            ],
+            [
+              "Add --project to a gcloud alias in your profile",
+              false,
+              "An alias does not reach a command run through a script, a different shell, or a tool that skips that alias."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Impersonation Is Denied",
+      "stages": [
+        {
+          "evidence": "A command fails with: Permission\n'iam.serviceAccounts.getAccessToken' denied on\nresource (or it may not exist).",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Read the service account's IAM policy",
+              true,
+              "gcloud iam service-accounts get-iam-policy on that account shows who holds which roles on it, which tells you which of the likely causes applies instead of guessing."
+            ],
+            [
+              "Grant yourself Owner on the project",
+              false,
+              "A broad role grant sidesteps finding out which specific role is missing, and grants far more than this needs."
+            ],
+            [
+              "Delete and recreate the service account",
+              false,
+              "Recreating it does not tell you which cause applies, and breaks anything already using it."
+            ],
+            [
+              "Use a service account key for this call",
+              false,
+              "That reaches for a long-lived key to work around a permission check instead of finding out why impersonation is denied."
+            ]
+          ]
+        },
+        {
+          "evidence": "get-iam-policy lists two bindings on the account.\nNeither names your account under\nroles/iam.serviceAccountTokenCreator; one names it\nunder roles/iam.serviceAccountUser.",
+          "ask": "Name the cause.",
+          "options": [
+            [
+              "You lack Token Creator on this account",
+              true,
+              "The listing matches this exactly: Service Account User is present, but roles/iam.serviceAccountTokenCreator, the role impersonation needs, is not."
+            ],
+            [
+              "The service account email is misspelled",
+              false,
+              "The policy listing resolved your account correctly on this exact service account, so the email in the impersonation flag was not the problem."
+            ],
+            [
+              "The Service Account Credentials API is off",
+              false,
+              "The policy query itself succeeded, which needs the IAM API, not the Service Account Credentials API; nothing here points at that API being off."
+            ],
+            [
+              "Your own gcloud sign-in has expired",
+              false,
+              "The get-iam-policy call ran successfully as you, so your sign-in is not the problem."
+            ]
+          ]
+        },
+        {
+          "evidence": "Fix needed.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Have an admin grant Token Creator on the account",
+              true,
+              "Granting roles/iam.serviceAccountTokenCreator on that one service account adds exactly the role the evidence shows is missing, and no more."
+            ],
+            [
+              "Grant yourself roles/iam.serviceAccountUser",
+              false,
+              "You already hold that role, and it is not the one impersonation needs."
+            ],
+            [
+              "Enable the Service Account Credentials API",
+              false,
+              "Nothing confirmed that API is off; the evidence already points at a missing role, not a disabled API."
+            ],
+            [
+              "Have an admin grant Token Creator on the project",
+              false,
+              "That works, but it lets you impersonate every service account in the project instead of the one you need."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Stop Loop Fed the Wrong Output Format",
+      "context": "Every stop call in the loop fails on a VM name such as [ or {, though the same list with its default table output shows the right dev VMs.",
+      "lines": [
+        "#!/bin/bash",
+        "set -euo pipefail",
+        "gcloud compute instances list \\",
+        "  --project=example-project \\",
+        "  --filter=\"labels.env=dev AND status=RUNNING\" \\",
+        "  --format=json |",
+        "while read -r name zone; do",
+        "  gcloud compute instances stop \"$name\" --zone=\"$zone\" \\",
+        "    --project=example-project --quiet",
+        "done"
+      ],
+      "bad": 5,
+      "why": "--format=json prints whole records with brackets and quotes, so the loop reads pieces of JSON as VM names. value() prints bare fields, one record per line, which is what a shell loop needs; zone.basename() gives the short zone name.",
+      "fix": "  --format=\"value(name, zone.basename())\" |"
+    },
+    {
+      "title": "A Nightly Cleanup Job That Hangs Until It Times Out",
+      "context": "The nightly job never finishes. Its log stops at a delete step whose last line asks Do you want to continue (Y/n)?",
+      "lines": [
+        "#!/bin/bash",
+        "# nightly-cleanup.sh: delete images labelled temp",
+        "set -euo pipefail",
+        "export CLOUDSDK_CORE_DISABLE_PROMPTS=0",
+        "export CLOUDSDK_CORE_PROJECT=example-project",
+        "for image in $(gcloud compute images list --no-standard-images \\",
+        "    --filter=\"labels.temp=true\" --format=\"value(name)\"); do",
+        "  gcloud compute images delete \"$image\"",
+        "done"
+      ],
+      "bad": 3,
+      "why": "Deletes ask for confirmation, and a job has no one to answer, so it waits until the runner kills it. Setting the variable to 1 makes every command take the default answer, as --quiet does, for the whole job.",
+      "fix": "export CLOUDSDK_CORE_DISABLE_PROMPTS=1"
+    },
+    {
+      "title": "A Create-If-Missing Script That Does the Opposite",
+      "context": "On a fresh project the script finishes without an error, yet no secret appears. Once the secret exists, every run fails because the secret already exists.",
+      "lines": [
+        "#!/bin/bash",
+        "set -euo pipefail",
+        "gcloud secrets describe app-db-password \\",
+        "  --project=example-project >/dev/null 2>&1 &&",
+        "  gcloud secrets create app-db-password \\",
+        "  --replication-policy=automatic \\",
+        "  --project=example-project"
+      ],
+      "bad": 3,
+      "why": "&& only runs the create command when describe succeeds, meaning the secret already exists; that is backward from what a rerun-safe script needs. || runs create only when describe fails, which is when the secret is missing.",
+      "fix": "  --project=example-project >/dev/null 2>&1 ||"
+    },
+    {
+      "title": "A Workflow That Can Never Get a Federated Token",
+      "context": "google-github-actions/auth@v3 fails during the run with a message about no ID token being available, even though the workload identity pool and provider are both set up correctly.",
+      "lines": [
+        "jobs:",
+        "  deploy:",
+        "    runs-on: ubuntu-latest",
+        "    permissions:",
+        "      contents: read",
+        "      id-token: read",
+        "    steps:",
+        "      - uses: actions/checkout@v7",
+        "      - uses: google-github-actions/auth@v3",
+        "        with:",
+        "          project_id: example-project",
+        "          workload_identity_provider: projects/123/.../providers/github"
+      ],
+      "bad": 5,
+      "why": "Requesting the federated token needs the id-token permission set to write, not read. With only read, the job has no permission to mint the OIDC token the auth action needs to exchange, and the exchange fails before it starts.",
+      "fix": "      id-token: write",
+      "level": "advanced"
+    },
+    {
+      "title": "A Proxy Variable With the Wrong Scheme",
+      "context": "Behind a company proxy, every gcloud command fails with an error about the https_proxy setting, even though curl -x http://proxy.example.com:3128 reaches the same sites.",
+      "lines": [
+        "# ci-proxy.env",
+        "http_proxy=http://proxy.example.com:3128",
+        "https_proxy=https://proxy.example.com:3128",
+        "no_proxy=169.254.169.254,metadata.google.internal",
+        "CLOUDSDK_CORE_DISABLE_PROMPTS=1",
+        "CLOUDSDK_CORE_PROJECT=example-project",
+        "GOOGLE_APPLICATION_CREDENTIALS=/run/ci/adc.json"
+      ],
+      "bad": 2,
+      "why": "gcloud talks to the proxy itself over plain HTTP, even when the traffic inside is HTTPS, so https_proxy must start with http://, not https://. gcloud supports only HTTP proxies.",
+      "fix": "https_proxy=http://proxy.example.com:3128",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "List every account signed in to the CLI, with a mark on the active one.",
+      "base": [
+        "gcloud",
+        "auth",
+        "list"
+      ],
+      "flags": [],
+      "extras": [
+        "login",
+        "revoke",
+        "describe"
+      ],
+      "why": "gcloud auth list shows each stored account and marks the active one. It does not show a token set through a CLOUDSDK_ variable, so a stray token runs commands as an account this list never mentions."
+    },
+    {
+      "prompt": "Make example-project the project in the active configuration, so later commands use it.",
+      "base": [
+        "gcloud",
+        "config",
+        "set",
+        "project",
+        "example-project"
+      ],
+      "flags": [],
+      "extras": [
+        "get",
+        "unset",
+        "list"
+      ],
+      "why": "config set stores the property in the active configuration. A --project flag or a CLOUDSDK_CORE_PROJECT variable still beats it, which is why gcloud config list is worth a look before anything destructive."
+    },
+    {
+      "prompt": "Print the full manual page for the command that creates a Compute Engine VM, without creating anything.",
+      "base": [
+        "gcloud",
+        "compute",
+        "instances",
+        "create"
+      ],
+      "flags": [
+        "--help"
+      ],
+      "extras": [
+        "list",
+        "delete",
+        "--quiet"
+      ],
+      "why": "--help on any command prints its full manual page and runs nothing. The help comes from the installed code, so it works offline."
+    },
+    {
+      "prompt": "Test whether Application Default Credentials exist and are valid, without changing any credential.",
+      "base": [
+        "gcloud",
+        "auth",
+        "application-default",
+        "print-access-token"
+      ],
+      "flags": [],
+      "extras": [
+        "login",
+        "list",
+        "revoke"
+      ],
+      "why": "This is the ADC check. gcloud auth list and gcloud auth login deal with the separate gcloud sign-in, and application-default login would write a new ADC file instead of testing the one you have."
+    },
+    {
+      "prompt": "List buckets as the deployer service account for this one command, while staying signed in as yourself.",
+      "base": [
+        "gcloud",
+        "storage",
+        "buckets",
+        "list"
+      ],
+      "flags": [
+        "--impersonate-service-account=deployer@example-project.iam.gserviceaccount.com"
+      ],
+      "extras": [
+        "--account=deployer@example-project.iam.gserviceaccount.com",
+        "--cred-file=deployer-key.json"
+      ],
+      "why": "Impersonation asks for a short-lived token for the service account, so you download no key and nothing persists after the command. --account only switches between accounts you already signed in as."
+    },
+    {
+      "prompt": "Create a prod configuration without switching every open terminal to it.",
+      "base": [
+        "gcloud",
+        "config",
+        "configurations",
+        "create",
+        "prod"
+      ],
+      "flags": [
+        "--no-activate"
+      ],
+      "extras": [
+        "activate",
+        "--quiet",
+        "set"
+      ],
+      "why": "A new configuration becomes active as soon as you create it, so without --no-activate your next command in any terminal runs against an empty prod configuration.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Return as soon as the server accepts a long-running request, instead of waiting for it to finish.",
+      "base": [
+        "gcloud",
+        "services",
+        "enable",
+        "container.googleapis.com"
+      ],
+      "flags": [
+        "--async"
+      ],
+      "extras": [
+        "operations wait",
+        "--quiet",
+        "config set",
+        "components update"
+      ],
+      "why": "--async prints the operation's name and returns immediately, so you can start several operations and wait on them together instead of one at a time.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Show the names of the five most recently created VMs.",
+      "base": [
+        "gcloud",
+        "compute",
+        "instances",
+        "list"
+      ],
+      "flags": [
+        "--sort-by=~creationTimestamp",
+        "--limit=5",
+        "--format=\"value(name, creationTimestamp)\""
+      ],
+      "extras": [
+        "--sort-by=creationTimestamp",
+        "--page-size=5",
+        "--filter=\"status=RUNNING\""
+      ],
+      "why": "The ~ sorts descending, and sorting runs before --limit, so the five you keep are the newest. --page-size only sets records per API request; it does not stop the output.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Open SSH to example-vm, which has no external address, through IAP.",
+      "base": [
+        "gcloud",
+        "compute",
+        "ssh",
+        "example-vm"
+      ],
+      "flags": [
+        "--zone=europe-west4-a",
+        "--tunnel-through-iap"
+      ],
+      "extras": [
+        "--no-address",
+        "scp",
+        "--async"
+      ],
+      "why": "With no external address the VM is unreachable from your machine, so IAP carries the connection from Google's range. A firewall rule must allow that range on port 22, or the tunnel times out.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Print every member that holds roles/owner on example-project.",
+      "tiles": [
+        "gcloud",
+        "projects",
+        "get-iam-policy",
+        "example-project",
+        "--flatten=\"bindings[].members\"",
+        "--filter=\"bindings.role=roles/owner\"",
+        "--format=\"value(bindings.members)\""
+      ],
+      "extras": [
+        "--sort-by=bindings.role",
+        "--format=json",
+        "describe"
+      ],
+      "why": "A policy holds a list of bindings, each with a list of members. --flatten turns that nested list into one record per member, which is what lets the filter match a role and the format print one member per line.",
+      "level": "advanced"
+    }
+  ]
+}

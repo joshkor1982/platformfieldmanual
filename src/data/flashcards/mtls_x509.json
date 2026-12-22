@@ -1,0 +1,225 @@
+{
+  "title": "mTLS and X.509",
+  "cards": [
+    {
+      "name": "mutual TLS",
+      "group": "core concepts",
+      "answer": "A connection where both server and client prove who they are with certificates.",
+      "note": "Plain TLS lets only the client check the server, while the mutual form also makes the client present a certificate. Services, devices and admin APIs use it to know exactly who is calling."
+    },
+    {
+      "name": "certificate",
+      "group": "core concepts",
+      "answer": "A signed ID holding a name, a purpose, validity dates and the issuer's signature.",
+      "note": "A certificate authority signs each one it issues, so anyone who trusts that authority can trust what it says. The name lives in the Subject Alternative Name and the purpose in Extended Key Usage."
+    },
+    {
+      "name": "certificate authority",
+      "group": "core concepts",
+      "answer": "The trusted signer, or CA, that vouches for each identity it issues.",
+      "note": "A verifier trusts a certificate only when its chain of signatures leads back to a CA it already holds. Keep the root CA's key offline and use it rarely."
+    },
+    {
+      "name": "Leaf certificate",
+      "group": "CA hierarchy",
+      "answer": "What a server or client presents as its own identity in a handshake; it signs nothing.",
+      "note": "A verifier checks the leaf's chain, identity and purpose before it trusts the connection. The leaf carries CA:FALSE in Basic Constraints, so it can never sign other certificates."
+    },
+    {
+      "name": "Root CA",
+      "group": "CA hierarchy",
+      "answer": "Signs only intermediate certificates and stays offline most of the time.",
+      "note": "Its key sits in a hardware security module or stays offline, used only a few times a year to sign a new intermediate. Verifiers trust this certificate directly, so losing its key compromises the entire hierarchy."
+    },
+    {
+      "name": "Intermediate CA",
+      "group": "CA hierarchy",
+      "answer": "Signs leaf certificates and runs inside an active issuance service.",
+      "note": "Each intermediate carries a scope, a lifetime shorter than the root's, and a recovery plan for a leaked key. Revoking a compromised one means distributing current CRL or OCSP data and confirming every verifier rejects it, not only issuing a replacement."
+    },
+    {
+      "name": "Subject Alternative Name",
+      "group": "core concepts",
+      "answer": "Carries the certificate's identity through DNS, IP or URI entries.",
+      "note": "A verifier reads the SAN instead of the Subject's Common Name when checking who the peer is. Workload identity systems such as SPIRE place a SPIFFE URI here, and ordinary HTTPS clients check only the DNS entry."
+    },
+    {
+      "name": "Extended Key Usage",
+      "group": "core concepts",
+      "answer": "States whether the certificate may act as a server or client identity.",
+      "note": "Extended Key Usage marks a certificate as serverAuth, clientAuth or both, separate from Key Usage, which limits what the key may cryptographically do. Issuing server and client purposes separately stops a stolen client key from impersonating a server."
+    },
+    {
+      "name": "a private CA",
+      "group": "core concepts",
+      "answer": "Your own signer, since public authorities are dropping support for client identities.",
+      "note": "A private CA lets you decide exactly which services and devices get an identity. It also means you run the root yourself, so plan where you keep its key and how you replace it."
+    },
+    {
+      "name": "Trust anchor",
+      "group": "CA hierarchy",
+      "answer": "The certificate a verifier accepts without needing further proof.",
+      "note": "Only the root normally holds this role, while an intermediate supplied during the handshake is chain material, not a new point of trust. Confusing the two lets a verifier accept a certificate the operator never meant to trust directly."
+    },
+    {
+      "name": "the three separate checks",
+      "group": "design rules",
+      "answer": "Chain validation, identity validation and authorization, each answered by different code.",
+      "note": "TLS proves the chain and possession of the key, a SAN policy must check identity, and the application must authorize the operation. Treating any certificate from your CA as permission to do anything is a common and costly mistake."
+    },
+    {
+      "name": "one key per service",
+      "group": "design rules",
+      "answer": "Each workload gets its own private credential and purpose, so a leak names its owner.",
+      "note": "If services share a key, nobody can tell which service owns it, what to revoke, or how far an incident spreads. Separate server and client purposes also stop a stolen client key from impersonating a server."
+    },
+    {
+      "name": "chain file versus CA file",
+      "group": "design rules",
+      "answer": "One holds what you present; the other holds what you trust.",
+      "note": "Each side sends its leaf and intermediates but never the root, because every verifier already holds the root as trust material. Keeping the roles apart in file names stops an intermediate from turning into an unintended trust anchor."
+    },
+    {
+      "name": "negative tests at a proxy",
+      "group": "design rules",
+      "answer": "Connecting with no certificate and with an unrelated CA's certificate, expecting both rejected.",
+      "note": "A test with only the trusted certificate passes even when the proxy checks nothing. Only the clients that must fail prove the proxy enforces verification rather than merely configuring it."
+    },
+    {
+      "name": "certificate has expired",
+      "group": "failure modes",
+      "answer": "The validity window closed before the handshake started.",
+      "note": "OpenSSL reports this as error 10, usually because the renewal daemon, cert-manager or SPIRE stopped renewing, the service never reloaded a renewed file, or one host's clock is wrong. Running openssl x509 -noout -startdate -enddate on the certificate shows which of the three caused it."
+    },
+    {
+      "name": "403 after a successful handshake",
+      "group": "failure modes",
+      "answer": "Authorization refused an identity that TLS already accepted, so fix policy, not trust.",
+      "note": "Read the identity the server accepted from its log or identity header, and compare it with the policy for that resource. Widening the trusted CA list to make the request pass grants trust nobody intended."
+    },
+    {
+      "name": "certificate required",
+      "group": "failure modes",
+      "answer": "The alert a server sends when it asked the client for an ID and got none.",
+      "note": "TLS 1.3 reports this as alert 116, while TLS 1.2 often shows a generic handshake failure instead. The cause is usually a missing client certificate, a wrong path, or a client CA absent from the list the server sent."
+    },
+    {
+      "name": "unsuitable certificate purpose",
+      "group": "failure modes",
+      "answer": "A server-only leaf used as a client identity, or the other way around.",
+      "note": "OpenSSL reports this as error 26 when the Extended Key Usage does not match the role the certificate plays in the handshake. Reissue the certificate with the correct clientAuth or serverAuth purpose to resolve it."
+    },
+    {
+      "name": "unknown ca",
+      "group": "failure modes",
+      "answer": "The server rejects a client chain that does not lead to a trusted root.",
+      "note": "The client usually sent only its leaf while the server's trust list, such as nginx's ssl_client_certificate or HAProxy's ca-file, holds only the root. Send the full chain, or add the intermediate to that file, to clear the alert 48 unknown ca error."
+    },
+    {
+      "name": "Short-lived leaves",
+      "group": "revocation and rotation",
+      "answer": "Certificates issued for hours or days so theft loses value fast.",
+      "note": "When the issuer refuses to renew a revoked identity, its certificate stops passing fresh validity checks within hours or days. Open connections and resumed sessions can outlive the certificate that started them, so this alone does not close every window."
+    },
+    {
+      "name": "CA bundle",
+      "group": "revocation and rotation",
+      "answer": "One file holding both the old and new root during rotation.",
+      "note": "Every verifier loads this file so it accepts handshakes signed by either root while leaves and clients move over. Removing the old root too early, before every peer has switched, breaks any client that has not yet moved."
+    },
+    {
+      "name": "Certificate revocation list",
+      "group": "revocation and rotation",
+      "answer": "A signed file of cancelled serial numbers that a verifier loads and refreshes.",
+      "note": "nginx reads one through ssl_crl and HAProxy through crl-file on the bind line, and you must refresh the file before it expires. A stale file can make verification fail even though every certificate involved is still valid."
+    },
+    {
+      "name": "OCSP",
+      "group": "revocation and rotation",
+      "answer": "A live protocol where the verifier asks a responder about one certificate.",
+      "note": "Public certificate authorities are ending this service, and most TLS libraries only query it when the application asks for it by name. Relying on it without confirming the library calls it leaves revocation unchecked."
+    },
+    {
+      "name": "SPIRE",
+      "group": "revocation and rotation",
+      "answer": "Issues short-lived workload certificates automatically and renews them before they expire.",
+      "note": "SPIRE identifies each workload from facts it can observe, such as its Kubernetes namespace and service account. It suits many services better than issuing certificates by hand one at a time."
+    },
+    {
+      "name": "SPIFFE ID",
+      "group": "core concepts",
+      "answer": "A URI that names a workload inside a defined trust domain.",
+      "note": "It takes the form spiffe://trust-domain/path and sits in a certificate's URI Subject Alternative Name. An ordinary HTTPS client does not check the SPIFFE URI, so matching it requires explicit SAN policy in the proxy or application."
+    },
+    {
+      "name": "Key Usage",
+      "group": "x509 fields",
+      "answer": "Limits the cryptographic operations, such as signing, that the certificate allows.",
+      "note": "A leaf typically carries digitalSignature while a CA carries keyCertSign and cRLSign for issuing and revoking. Key Usage is distinct from Extended Key Usage, which states the certificate's purpose rather than its cryptographic function.",
+      "level": "advanced"
+    },
+    {
+      "name": "Basic Constraints",
+      "group": "x509 fields",
+      "answer": "Marks whether a certificate may sign other certificates and how many levels below it can.",
+      "note": "CA:TRUE with a pathlen value sets how many CA levels can sit beneath this certificate, while CA:FALSE marks a leaf. A root limited to pathlen:1 and an intermediate limited to pathlen:0 together stop an intermediate from creating further CAs.",
+      "level": "advanced"
+    },
+    {
+      "name": "Name Constraints",
+      "group": "x509 fields",
+      "answer": "Restricts the domains a certificate authority may issue certificates for.",
+      "note": "A CA with Name Constraints can only sign for names inside its permitted list, such as a domain suffix or a URI host. The restriction stops a stolen intermediate key from creating valid identities for an unrelated domain.",
+      "level": "advanced"
+    },
+    {
+      "name": "Authority and Subject Key Identifiers",
+      "group": "x509 fields",
+      "answer": "Hashes that link a certificate to the exact issuer that signed it.",
+      "note": "The Authority Key Identifier on a certificate and the Subject Key Identifier on its issuer form a hash chain that a strict verifier follows to find the right issuer. Since Python 3.13, the default context enforces this check and rejects a certificate missing it, while curl still accepts it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Signing with openssl x509 -req",
+      "group": "CA hierarchy",
+      "answer": "A bare command that issues one leaf but keeps no record, approval step or revocation data.",
+      "note": "It suits a lab where one person issues a few short-lived certificates and then throws them away. For anything shared, use an operational CA such as step-ca, because concurrent signing and no audit trail leave you unable to say what was issued.",
+      "level": "advanced"
+    },
+    {
+      "name": "step-ca",
+      "group": "issuance and identity",
+      "answer": "An online certificate authority that adds policy, audit and renewal.",
+      "note": "It authenticates each request through a configured provisioner and applies a certificate template, issuing leaves with a default lifetime of 24 hours. Unlike a bare OpenSSL signing command, it keeps a record of what it issued.",
+      "level": "advanced"
+    },
+    {
+      "name": "Provisioner",
+      "group": "issuance and identity",
+      "answer": "A configured way for step-ca to prove who is making a request.",
+      "note": "Examples include one-time tokens, OIDC single sign-on, ACME and cloud instance identity, and the operator picks one when requesting a certificate. Automating issuance without a provisioner that checks ownership of the name automates impersonation instead.",
+      "level": "advanced"
+    },
+    {
+      "name": "Certificate resource",
+      "group": "issuance and identity",
+      "answer": "A Kubernetes object that asks cert-manager for an identity and stores it in a Secret.",
+      "note": "Setting uris to a SPIFFE URI and usages to include client auth makes cert-manager request a client identity rather than a server one. Leaving out usages silently issues a certificate without the purpose the workload needs.",
+      "level": "advanced"
+    },
+    {
+      "name": "SVID",
+      "group": "issuance and identity",
+      "answer": "A short-lived X.509 certificate that SPIRE issues to a workload.",
+      "note": "SPIRE delivers it, along with the trust bundle of CA certificates, over a local socket called the Workload API, and rotates both before expiry. An application needs to follow Workload API updates instead of copying this credential into a static file.",
+      "level": "advanced"
+    },
+    {
+      "name": "permitted subtree violation",
+      "group": "failure modes",
+      "answer": "A certificate names something outside the issuing authority's allowed names.",
+      "note": "OpenSSL reports this as error 47 when a Name Constraints extension on the intermediate excludes the certificate's Subject Alternative Name. Issue that name from a CA whose constraints cover it.",
+      "level": "advanced"
+    }
+  ]
+}

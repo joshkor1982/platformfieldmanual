@@ -1,0 +1,545 @@
+{
+  "order": [
+    {
+      "title": "Prove a Backup Can Be Restored",
+      "steps": [
+        "Take a full backup with pgBackRest",
+        "Restore that backup onto a scratch server",
+        "Start PostgreSQL on the scratch server",
+        "Query the restored tables and confirm the data is there"
+      ],
+      "why": "A restore replaces the data on the server it runs on, so it goes to a scratch server, never the live one. Only a restored server you have queried proves the backup works; a backup nobody has restored is only a hope."
+    },
+    {
+      "title": "A Committed Change Survives a Crash",
+      "steps": [
+        "An application sends COMMIT for an UPDATE",
+        "PostgreSQL writes the change to the write-ahead log on disk",
+        "COMMIT returns success to the application",
+        "Power fails before the change reaches the main data files",
+        "On restart, PostgreSQL replays the write-ahead log",
+        "The change is back in the data files and clients can connect"
+      ],
+      "why": "COMMIT returns only after the change is safe in the write-ahead log, and PostgreSQL updates the main data files later. Replaying that log after a crash restores the change PostgreSQL already reported as saved."
+    },
+    {
+      "title": "Speed Up a Query That Reads the Whole Table",
+      "steps": [
+        "Run EXPLAIN on the slow query and see a Seq Scan",
+        "Refresh the table's statistics with ANALYZE",
+        "Check EXPLAIN again and still see the Seq Scan",
+        "Build an index on the filtered column with CREATE INDEX CONCURRENTLY",
+        "Run EXPLAIN once more and confirm it uses the new index"
+      ],
+      "why": "Stale statistics can make the planner choose a full scan, and ANALYZE is the cheapest fix, so it comes before building anything. An index costs storage and slows writes, so build it only once fresh statistics still give a Seq Scan, then prove it helped."
+    },
+    {
+      "title": "Diagnose an Unfamiliar Misbehaving Database",
+      "steps": [
+        "Confirm you can connect, and to which server",
+        "Count client sessions against the max_connections limit",
+        "Look for any session waiting on a lock",
+        "Check how far behind each standby copy is"
+      ],
+      "why": "If you cannot connect, you can check nothing else. A connection count near the limit explains refused or hanging clients before you look for locks, and locks explain a stuck primary before you look at standbys."
+    },
+    {
+      "title": "Restore pgBackRest to an Exact Point in Time",
+      "steps": [
+        "Stop PostgreSQL, since a restore writes into the data directory",
+        "Restore with --delta, --type=time and the target timestamp",
+        "Leave --target-action at the default pause so you can inspect the result first",
+        "Start PostgreSQL and confirm the data is what you expected",
+        "Promote the server for writes only once you are sure"
+      ],
+      "why": "The default pause lets you inspect the result of a point-in-time restore before the server accepts a single write. You cannot easily undo a restore, so check it before you promote.",
+      "level": "advanced"
+    },
+    {
+      "title": "Upgrade a Self-Managed Cluster With pg_upgrade",
+      "steps": [
+        "Take and verify a tested backup first",
+        "Install the new PostgreSQL version beside the old one and create an empty data directory with initdb",
+        "Run pg_upgrade with --check and fix anything it reports",
+        "Stop both servers and run pg_upgrade again without --check",
+        "Start the new server and run the vacuumdb commands it reports, to regenerate the rest of the planner statistics"
+      ],
+      "why": "pg_upgrade rewrites the system catalog in place and transfers most planner statistics but not all, so the run is not complete until the reported vacuumdb commands finish regenerating what it left behind.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Clients Cannot Connect",
+      "stages": [
+        {
+          "evidence": "$ psql \"host=<host> ...\"\nConnection refused\nIs the server running on that host and\naccepting TCP/IP connections?",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "Run pg_isready against that host and port",
+              true,
+              "Connection refused means nothing answered at that address and port. pg_isready from the client confirms that before you change any configuration."
+            ],
+            [
+              "Add a pg_hba.conf line for this client",
+              false,
+              "A missing pg_hba.conf rule gives its own FATAL message naming the host, user and database. Here the server never answered at all."
+            ],
+            [
+              "Reset the user's password and try again",
+              false,
+              "A wrong password gives its own FATAL message after the server answers. Connection refused means nothing answered."
+            ],
+            [
+              "Raise max_connections in postgresql.conf",
+              false,
+              "Too many clients gives its own error, sorry, too many clients already. A refused connection never reached that limit."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ pg_isready -h <host> -p 5432\nno response\n\nOn the database host itself:\n$ pg_isready -h localhost -p 5432\nlocalhost:5432 - accepting connections",
+          "ask": "Decide what you check next.",
+          "options": [
+            [
+              "SHOW listen_addresses; on the host",
+              true,
+              "The server runs and answers on its own host but not from outside, so it may listen only on localhost, the default. A firewall blocking port 5432 is the other cause to rule out."
+            ],
+            [
+              "Look for a missing pg_hba.conf rule",
+              false,
+              "The server reads pg_hba.conf only after a connection reaches it, and a missing rule gives a FATAL message, not silence."
+            ],
+            [
+              "Check free disk space on the host",
+              false,
+              "A full disk breaks writes for clients that connect. It does not make the server answer locally and stay silent remotely."
+            ],
+            [
+              "Check the WAL archiver for failures",
+              false,
+              "Archiving copies the log for backups. It has no bearing on whether remote clients can reach the server."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Connections Rejected With Too Many Clients",
+      "stages": [
+        {
+          "evidence": "FATAL: sorry, too many clients already",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "Count sessions against max_connections",
+              true,
+              "Background workers also appear in pg_stat_activity, so counting only client sessions against the real limit confirms the pressure instead of guessing at it."
+            ],
+            [
+              "Raise max_connections and restart now",
+              false,
+              "Raising the limit before you know where the sessions come from only moves the exhaustion point later, and every extra session costs memory."
+            ],
+            [
+              "Find the slowest query with EXPLAIN",
+              false,
+              "This error is about how many sessions are open, not how long one query takes."
+            ],
+            [
+              "Cancel queries with pg_cancel_backend",
+              false,
+              "Cancelling a query leaves its session connected, so it still holds a slot. Count the sessions first."
+            ]
+          ]
+        },
+        {
+          "evidence": "Breakdown by state shows\nmany idle rows, few active,\nnone idle in transaction.",
+          "ask": "Decide the fix.",
+          "options": [
+            [
+              "Put PgBouncer in front of the app",
+              true,
+              "Many idle rows with none idle in transaction point at an application that opens more connections than it uses. A pooler lends a few server connections to many clients without raising the limit."
+            ],
+            [
+              "Set an idle in transaction timeout",
+              false,
+              "That setting ends open transactions, but the evidence shows none idle in transaction, only plain idle."
+            ],
+            [
+              "Raise max_connections to the pool size",
+              false,
+              "A higher limit costs memory for every extra session and only delays the same exhaustion at a larger client count."
+            ],
+            [
+              "Terminate every idle session by hand",
+              false,
+              "The application opens them again within seconds. Ending sessions by hand does not fix an application that holds more connections than it needs."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Deploy Hangs on a Lock",
+      "stages": [
+        {
+          "evidence": "A migration has run ALTER TABLE orders\nfor 20 minutes with no progress.\nThe orders table is small.",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "Look for sessions idle in transaction",
+              true,
+              "A small table that never finishes is waiting, not working. A session that opened a transaction and never committed keeps every lock it took, so it is the usual blocker."
+            ],
+            [
+              "Stop the migration and run it again",
+              false,
+              "A rerun waits behind the same lock, because whatever holds it is still there."
+            ],
+            [
+              "Run VACUUM on the orders table first",
+              false,
+              "VACUUM reclaims space from old row versions. It does not release a lock another session holds."
+            ],
+            [
+              "Add CPU and memory to the database host",
+              false,
+              "A blocked migration is waiting, not short of resources, so a bigger host leaves it waiting."
+            ]
+          ]
+        },
+        {
+          "evidence": "pid 4321   state: idle in transaction\nopen for 3 hours, holds a lock on orders",
+          "ask": "Decide the fix.",
+          "options": [
+            [
+              "End it with pg_terminate_backend",
+              true,
+              "An idle in transaction session has no running query, so only ending the session rolls back its open transaction and releases the lock."
+            ],
+            [
+              "Cancel it with pg_cancel_backend",
+              false,
+              "Cancel stops a running query, and this session is running none, so it keeps its lock."
+            ],
+            [
+              "Wait for the session to commit by itself",
+              false,
+              "The application opened the transaction and never finished it. Three hours in, it is not about to."
+            ],
+            [
+              "Rerun the migration with a lock_timeout",
+              false,
+              "A lock timeout makes the migration fail fast instead of hang, but it still cannot run while that session holds the lock."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Standby Falls Further and Further Behind",
+      "stages": [
+        {
+          "evidence": "replay_lag keeps growing.\nwrite_lag and flush_lag stay small.",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "Check pg_is_wal_replay_paused() on it",
+              true,
+              "Small write_lag and flush_lag with a large replay_lag means the standby receives and writes WAL fine. The gap is in applying it, which a paused replay explains directly."
+            ],
+            [
+              "Test the network to the primary",
+              false,
+              "A network problem would show as a large write_lag, which stays small here."
+            ],
+            [
+              "Check WAL archiving on the primary",
+              false,
+              "This is a standby falling behind in applying WAL it already has, not an archiving problem on the primary."
+            ],
+            [
+              "Drop its slot and rebuild the standby",
+              false,
+              "Dropping the slot abandons the standby instead of explaining why it is behind."
+            ]
+          ]
+        },
+        {
+          "evidence": "pg_is_wal_replay_paused() returns f.",
+          "ask": "Decide what you check next.",
+          "options": [
+            [
+              "Long-running queries on the standby",
+              true,
+              "The check confirms replay is running, so look for a long query on the standby: replay waits rather than remove row versions that query can still see."
+            ],
+            [
+              "How fast the standby's disk can write",
+              false,
+              "A slow disk is a real possible cause, but a long query on the standby is quicker to rule in or out, so check it first."
+            ],
+            [
+              "Promote the standby to clear the lag",
+              false,
+              "Promoting changes the standby's role. It does not explain or fix why it was lagging."
+            ],
+            [
+              "Raise the primary's max_slot_wal_keep_size",
+              false,
+              "That setting caps retained WAL on the primary. It has no effect on how fast a standby applies WAL it already received."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Nightly Script That Copies a Live SQLite File",
+      "context": "This nightly script copies a SQLite database while the application keeps writing to it. Some mornings the integrity check fails, and other copies miss the last orders of the night.",
+      "lines": [
+        "#!/bin/sh",
+        "set -eu",
+        "db=/var/lib/app/app.db",
+        "dest=/backups/app-$(date +%F).db",
+        "cp \"$db\" \"$dest\"",
+        "sqlite3 \"$dest\" \"PRAGMA integrity_check;\"",
+        "echo \"backup written to $dest\""
+      ],
+      "bad": 4,
+      "why": "A plain copy of a live file can catch half-written pages and miss recent commits still in the separate -wal file. The sqlite3 .backup command takes a consistent copy while the application keeps writing.",
+      "fix": "sqlite3 \"$db\" \".backup '$dest'\""
+    },
+    {
+      "title": "A Server That Only Listens on Its Own Host",
+      "context": "psql works on the database host itself, but every application server gets Connection refused on port 5432. The firewall allows the port.",
+      "lines": [
+        "# postgresql.conf",
+        "listen_addresses = 'localhost'",
+        "port = 5432",
+        "max_connections = 100",
+        "shared_buffers = 1GB",
+        "wal_level = replica",
+        "archive_mode = on"
+      ],
+      "bad": 1,
+      "why": "localhost is the default and makes the server accept connections only from its own host, so remote clients find nothing listening. Listing the server's addresses, or *, lets them reach it. pg_hba.conf still decides who may log in, and the change needs a restart.",
+      "fix": "listen_addresses = '*'"
+    },
+    {
+      "title": "A Stanza Left Pointed at the Old Data Directory",
+      "context": "You upgraded PostgreSQL from 18 to 19, and it now runs from its new 19 data directory. Since then, every pgbackrest backup for this stanza fails.",
+      "lines": [
+        "[global]",
+        "repo1-path=/var/lib/pgbackrest",
+        "repo1-retention-full=2",
+        "",
+        "[main]",
+        "pg1-path=/var/lib/postgresql/18/main"
+      ],
+      "bad": 5,
+      "why": "pg1-path has to point at the data directory PostgreSQL is running from right now. After the upgrade to 19, the server runs from the 19 directory, so a stanza still pointed at the old 18 path never finds a running server to back up.",
+      "fix": "pg1-path=/var/lib/postgresql/19/main"
+    },
+    {
+      "title": "An Archive Command That Names the Wrong Stanza",
+      "context": "pgbackrest.conf defines one stanza, named main. pgbackrest check reports that no WAL has reached the repository, although PostgreSQL has accepted writes for days.",
+      "lines": [
+        "# postgresql.conf",
+        "wal_level = replica",
+        "archive_mode = on",
+        "archive_command = 'pgbackrest --stanza=backup archive-push %p'",
+        "max_wal_senders = 10",
+        "max_replication_slots = 10"
+      ],
+      "bad": 3,
+      "why": "archive_command has to name the exact stanza configured in pgbackrest.conf. A command that pushes to a stanza named backup, when the configured stanza is named main, fails every push, so the repository never receives a segment.",
+      "fix": "archive_command = 'pgbackrest --stanza=main archive-push %p'"
+    },
+    {
+      "title": "A Cluster That Never Pins Its PostgreSQL Major Version",
+      "context": "Changing imageName to a new major version makes CloudNativePG stop every instance and run pg_upgrade, so the team allows that only through a reviewed edit to this file. A review rejects this Cluster.",
+      "lines": [
+        "apiVersion: postgresql.cnpg.io/v1",
+        "kind: Cluster",
+        "metadata:",
+        "  name: pg-lab",
+        "  namespace: postgres-lab",
+        "spec:",
+        "  instances: 1",
+        "  imageName: ghcr.io/cloudnative-pg/postgresql:latest",
+        "  storage:",
+        "    size: 1Gi"
+      ],
+      "bad": 7,
+      "why": "A floating tag such as latest lets the PostgreSQL version change whenever the tag moves, with no edit to this file. Naming an exact image makes a major upgrade, and the outage it brings, a deliberate change someone reviews.",
+      "fix": "  imageName: ghcr.io/cloudnative-pg/postgresql:19.0-system-trixie",
+      "level": "advanced"
+    },
+    {
+      "title": "A Compose Volume Mounted at the Old Data Path",
+      "context": "The postgres container in this Compose file exits immediately on every start, and its log mentions a stray data directory it refuses to use.",
+      "lines": [
+        "services:",
+        "  postgres:",
+        "    image: postgres:19",
+        "    environment:",
+        "      POSTGRES_PASSWORD: changeme",
+        "    ports:",
+        "      - \"5432:5432\"",
+        "    volumes:",
+        "      - pg-data:/var/lib/postgresql/data",
+        "    restart: unless-stopped",
+        "",
+        "volumes:",
+        "  pg-data:"
+      ],
+      "bad": 8,
+      "why": "Images from PostgreSQL 18 onward store data under a major-version subdirectory of /var/lib/postgresql. Mounting the old pre-18 path, /var/lib/postgresql/data, makes the entrypoint find a stray data directory inside the volume and refuse to start.",
+      "fix": "      - pg-data:/var/lib/postgresql",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Print the most client connections this server will accept at once.",
+      "base": [
+        "psql"
+      ],
+      "flags": [
+        "-c \"SHOW max_connections;\""
+      ],
+      "extras": [
+        "-c \"SHOW listen_addresses;\"",
+        "-c \"SHOW server_version;\""
+      ],
+      "why": "max_connections is a hard limit: the next client past it is refused with sorry, too many clients already."
+    },
+    {
+      "prompt": "From an application server, test whether PostgreSQL on db.example.org accepts connections on port 5432.",
+      "base": [
+        "pg_isready"
+      ],
+      "flags": [
+        "-h db.example.org",
+        "-p 5432"
+      ],
+      "extras": [
+        "-h localhost",
+        "-p 6432",
+        "psql"
+      ],
+      "why": "pg_isready answers whether anything accepts connections at that host and port, without needing a password, which makes it the first check for Connection refused. Port 6432 is PgBouncer's default, not PostgreSQL's."
+    },
+    {
+      "prompt": "Stop one backend's running query but leave its session connected.",
+      "base": [
+        "psql"
+      ],
+      "flags": [
+        "-c \"SELECT pg_cancel_backend(<pid>);\""
+      ],
+      "extras": [
+        "-c \"SELECT pg_terminate_backend(<pid>);\"",
+        "-c \"SELECT pg_blocking_pids(<pid>);\"",
+        "--dbname"
+      ],
+      "why": "pg_cancel_backend stops the running query but leaves the session connected, which is why it is worth trying before pg_terminate_backend."
+    },
+    {
+      "prompt": "End a session left idle in transaction, which has no running query to cancel.",
+      "base": [
+        "psql"
+      ],
+      "flags": [
+        "-c \"SELECT pg_terminate_backend(<pid>);\""
+      ],
+      "extras": [
+        "-c \"SELECT pg_cancel_backend(<pid>);\"",
+        "-c \"SHOW max_connections;\"",
+        "--host"
+      ],
+      "why": "An idle-in-transaction session has no running query for pg_cancel_backend to stop, so ending the whole session is what rolls back its transaction and releases its locks."
+    },
+    {
+      "prompt": "Make a consistent copy of the live SQLite database /var/lib/app/app.db at /backups/app.db.",
+      "base": ["sqlite3", "/var/lib/app/app.db", "\".backup '/backups/app.db'\""],
+      "flags": [],
+      "extras": ["cp", "rsync", "\"PRAGMA integrity_check;\""],
+      "why": "A cp of a live file can catch half-written pages and miss commits still in the -wal file. The .backup command uses SQLite's backup API to take a consistent copy; check it afterward with PRAGMA integrity_check."
+    },
+    {
+      "prompt": "Take a full pgBackRest backup of the stanza named main.",
+      "tiles": ["pgbackrest", "--stanza=main", "--type=full", "backup"],
+      "extras": ["--type=incr", "check", "info"],
+      "why": "--type=full forces a complete backup instead of the incremental or differential pgBackRest would otherwise choose. On a real host it runs as the postgres user, with sudo -u postgres."
+    },
+    {
+      "prompt": "Add an index on orders.customer_id without blocking writes to the busy orders table.",
+      "base": [
+        "psql"
+      ],
+      "flags": [
+        "-c \"CREATE INDEX CONCURRENTLY orders_customer_idx ON orders (customer_id);\""
+      ],
+      "extras": [
+        "-c \"CREATE INDEX orders_customer_idx ON orders (customer_id);\"",
+        "-c \"VACUUM FULL orders;\""
+      ],
+      "why": "A plain CREATE INDEX blocks writes to the table until the index is built. CONCURRENTLY builds it without taking that lock, so the application keeps writing."
+    },
+    {
+      "prompt": "Check that WAL archiving and the repository are configured correctly for a stanza.",
+      "tiles": ["sudo", "-u postgres", "pgbackrest", "--stanza=main", "check"],
+      "extras": ["verify", "stanza-create", "info"],
+      "why": "check validates archive_command and confirms WAL segments reach the repository, catching the misconfiguration that silently produces incomplete backups. verify checks backups already stored, not the archiving path.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Restore a stanza to an exact timestamp, pausing before the server accepts writes.",
+      "tiles": [
+        "sudo",
+        "-u postgres",
+        "pgbackrest",
+        "--stanza=main",
+        "--delta",
+        "--type=time",
+        "--target=\"2026-12-09 14:03:00+00\"",
+        "restore"
+      ],
+      "extras": [
+        "--target-action=promote",
+        "--type=full",
+        "backup"
+      ],
+      "why": "Leaving --target-action at its default, pause, gives you a chance to inspect the restored server before it accepts a single write.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Run a major-version upgrade check pass without changing any data.",
+      "tiles": [
+        "sudo",
+        "-u postgres",
+        "pg_upgrade",
+        "--old-bindir=/usr/lib/postgresql/18/bin",
+        "--new-bindir=/usr/lib/postgresql/19/bin",
+        "--old-datadir=<old-data-dir>",
+        "--new-datadir=<new-data-dir>",
+        "--check"
+      ],
+      "extras": [
+        "pg_dumpall",
+        "pg_restore",
+        "--link"
+      ],
+      "why": "--check reports incompatibilities and changes no data, which is why it runs before the real upgrade that stops both servers.",
+      "level": "advanced"
+    }
+  ]
+}

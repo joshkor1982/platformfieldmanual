@@ -1,0 +1,590 @@
+{
+  "order": [
+    {
+      "title": "Scaffolding and Deploying a New Module",
+      "steps": [
+        "Run npx pepr init to scaffold the module",
+        "Install the dependencies with npm install",
+        "Write actions in a capability and register it in pepr.ts",
+        "Run npx pepr build to bundle the code and generate manifests",
+        "Read the generated webhook configuration before applying it",
+        "Apply the manifest, chart, or Zarf package to the cluster"
+      ],
+      "why": "Each step needs a file or dependency that the step before it produces. Reading the generated webhook configuration before you apply it is your only chance to catch a wrong failure policy before it runs against real traffic."
+    },
+    {
+      "title": "Removing a Module Without Blocking the Cluster",
+      "steps": [
+        "Find the module's ID with npx pepr uuid",
+        "Delete its mutating and validating webhook configurations",
+        "Confirm a write in a covered namespace now succeeds",
+        "Delete the module's Deployments and Services",
+        "Delete its remaining Secrets and permissions"
+      ],
+      "why": "Pepr names every object from the module's ID, so you find the ID first. The webhook configurations go before the pods: once the API server stops calling the module, deleting its pods cannot block a write, which a quick test write confirms before the rest goes."
+    },
+    {
+      "title": "Mutation Before Validation in a Module",
+      "steps": [
+        "kubectl apply sends the write to the API server",
+        "Every mutating webhook in the cluster runs, including the module's Mutate actions",
+        "The API server computes the object's final state after all patches",
+        "Every validating webhook runs against that final state, including the module's Validate actions",
+        "The API server admits the object only if every validation approves",
+        "The API server stores the object in etcd"
+      ],
+      "why": "Kubernetes guarantees mutating webhooks run before validating ones, with no order promised among webhooks of the same type, so a Validate action always checks the final patched object, never the one it mutated itself."
+    },
+    {
+      "title": "Recovering From a Module That Blocks Every Write",
+      "steps": [
+        "Delete the module's webhook configurations to stop the API server calling it",
+        "Diagnose the cause from the admission logs and the pods",
+        "Fix the cause: restore pods, raise the timeout, or renew the certificate",
+        "Rebuild and reapply the complete manifest or chart from the same build",
+        "Confirm the webhook configuration shows the fixed failure policy and timeout",
+        "Dry-run a known-bad object and confirm the module denies it again"
+      ],
+      "why": "Deleting the webhook configurations stops a fail-closed module from blocking the cluster at once, and every later step takes longer. Enforcement only counts as restored when the redeployed webhook is in place and the module refuses a known-bad object again.",
+      "level": "advanced"
+    },
+    {
+      "title": "Removing a Module That Shares Its Cluster",
+      "steps": [
+        "Delete the module's webhook configurations so the API server stops calling it",
+        "List the objects this module finalizes that still carry pepr.dev/finalizer",
+        "Delete those objects while the watcher still runs, so it runs each cleanup",
+        "Rerun the list until no object being deleted still carries the finalizer",
+        "Delete the admission and watcher Deployments and Services",
+        "Delete the module's remaining Secrets, RBAC objects and Store data"
+      ],
+      "why": "The webhooks go first so a fail-closed module cannot block writes once its pods disappear. The watcher runs Finalize and removes the finalizer, so cleanup must finish while it still runs, and the rest only goes once nothing depends on it.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Writes Fail With Failed Calling Webhook",
+      "stages": [
+        {
+          "evidence": "$ kubectl create configmap x -n pepr-demo --from-literal=k=v\nError from server (InternalError): Internal error occurred:\nfailed calling webhook \"pepr-owner-policy.pepr.dev\"",
+          "ask": "The module is fail-closed. Choose what you read first.",
+          "options": [
+            [
+              "The admission pods' logs",
+              true,
+              "The webhook covers every namespace except the ignored ones, and its log shows whether the admission pods are receiving calls at all. That narrows the cause before you guess at a fix."
+            ],
+            [
+              "The ConfigMap's own events",
+              false,
+              "The write never finished, so the object does not exist yet to carry events."
+            ],
+            [
+              "The module's Store object",
+              false,
+              "The Store holds small shared values for capabilities. A failed webhook call has nothing to do with it."
+            ],
+            [
+              "The cluster's DNS settings",
+              false,
+              "Nothing here points at name resolution. Start with whether the admission pods answered at all."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl logs -n pepr-system -l pepr.dev/controller=admission --tail=50\nno matching resources found",
+          "ask": "No pods match that label. Choose the fix.",
+          "options": [
+            [
+              "Restore the admission Deployment",
+              true,
+              "A fail-closed webhook with no running pods blocks every covered write. Find why the Deployment has no ready pods and bring it back to a ready replica, rather than working around the webhook."
+            ],
+            [
+              "Delete the webhook settings for good",
+              false,
+              "Deleting the webhook configurations is the emergency stop, not a lasting fix. It removes enforcement until you redeploy the module."
+            ],
+            [
+              "Raise webhookTimeout to 30 seconds",
+              false,
+              "A longer timeout only helps a slow webhook. With no pods at all the call never gets an answer, regardless of the timeout."
+            ],
+            [
+              "Set onError to ignore for now",
+              false,
+              "That trades a blocked write for silent, unenforced writes. It hides the outage instead of fixing it."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Policy Stopped Enforcing and Nothing Shows an Error",
+      "stages": [
+        {
+          "evidence": "$ kubectl apply -f known-bad-configmap.yaml --dry-run=server\nconfigmap/known-bad created (server dry run)",
+          "ask": "A policy that should deny this object let it through, with no error anywhere. Choose what you check first.",
+          "options": [
+            [
+              "Whether the admission pods run",
+              true,
+              "With onError set to audit or ignore, a webhook that cannot be reached admits the write with no log entry. Checking the admission pods tells you whether the webhook was reachable at all."
+            ],
+            [
+              "The ConfigMap's annotations",
+              false,
+              "A fail-open admit leaves no trace on the object. There is nothing in its annotations to read."
+            ],
+            [
+              "Make the Validate rule strict",
+              false,
+              "The callback for this policy never ran. Making it stricter changes nothing until the API server reaches the webhook again."
+            ],
+            [
+              "Whether it was edited later",
+              false,
+              "Nothing suggests a second controller touched this object. The dry run alone already shows the policy did not deny it."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get pods -n pepr-system -l pepr.dev/controller=admission\nNo resources found in pepr-system namespace.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Restore the pods, then use reject",
+              true,
+              "With no admission pods running, every call to the webhook fails, and onError: audit or ignore admits the write anyway. Restoring the pods closes the immediate gap, and reject stops a future outage from admitting writes silently."
+            ],
+            [
+              "Scale the watcher Deployment up",
+              false,
+              "The watcher runs Watch, Reconcile and Finalize, not Mutate or Validate. This policy is a Validate action, which the admission Deployment runs."
+            ],
+            [
+              "Lower webhookTimeout to fail faster",
+              false,
+              "A shorter timeout makes a slow call fail sooner, but with no admission pods at all, the call never reaches anything to answer in time or not."
+            ],
+            [
+              "Add the namespace to alwaysIgnore",
+              false,
+              "That makes the webhook skip the namespace, which is the opposite of restoring enforcement there."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Callbacks Fail With Forbidden",
+      "stages": [
+        {
+          "evidence": "admission log: \"message\":\"Forbidden\",\"verb\":\"list\",\n\"resource\":\"secrets\",\"namespace\":\"pepr-demo\"",
+          "ask": "Choose what this points at.",
+          "options": [
+            [
+              "Scoped RBAC lacks a list rule",
+              true,
+              "rbacMode scoped grants only what the bindings need. A callback that lists objects beyond the one it received needs its own rule under pepr.rbac, and a 403 naming the verb and resource shows which one is missing."
+            ],
+            [
+              "The Secret does not exist",
+              false,
+              "A missing object returns a not-found response, not Forbidden. Forbidden is an authorization failure before Kubernetes even looks for the object."
+            ],
+            [
+              "failurePolicy is set to Ignore",
+              false,
+              "The failure policy governs what happens when the API server cannot call the webhook. This request reached the callback and failed inside it."
+            ],
+            [
+              "The certificate has expired",
+              false,
+              "An expired certificate fails the TLS handshake itself, which never reaches application code to return a structured Forbidden error."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl auth can-i list secrets -n pepr-demo \\\n--as=system:serviceaccount:pepr-system:pepr-owner-policy\nno",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Add the rule to pepr.rbac and rebuild",
+              true,
+              "The build generates scoped RBAC from what you declare. Adding the missing rule to pepr.rbac in package.json, rebuilding and redeploying grants it without going back to rbacMode admin."
+            ],
+            [
+              "Switch rbacMode back to admin",
+              false,
+              "That grants cluster-admin to the whole module to fix one missing rule, which the project marks as a setting for demos only."
+            ],
+            [
+              "Bind a ClusterRole to it by hand",
+              false,
+              "A hand-written binding falls out of step the next time the module rebuilds its generated RBAC, and it is not reviewed the way pepr.rbac is."
+            ],
+            [
+              "Redeploy the same build again",
+              false,
+              "The same build carries the same generated permissions. Redeploying it does not add a rule that was never declared."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Operator Misses Changes or Reacts Late",
+      "stages": [
+        {
+          "evidence": "A WebApp custom resource was updated an hour ago. Its status\nstill shows the old generation. pepr_resync_failure_count is\nclimbing.",
+          "ask": "Choose the first thing to check.",
+          "options": [
+            [
+              "The watcher's logs and restarts",
+              true,
+              "A climbing pepr_resync_failure_count points at the watch connection failing and restarting, and the watcher's own logs and restarts show whether it keeps giving up on its watch."
+            ],
+            [
+              "The admission pods' own logs",
+              false,
+              "Reconcile runs in the watcher, not the admission Deployment. The admission logs do not show this operator's reconcile activity."
+            ],
+            [
+              "The WebApp CRD's OpenAPI rules",
+              false,
+              "A schema problem would reject the write at admission time, not leave an accepted object with a stale status."
+            ],
+            [
+              "The Store's write interval",
+              false,
+              "The Store batches small shared values on a fixed interval. It does not control how the watcher reconnects to the API server."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get pods -n pepr-system -l app=pepr-owner-policy-watcher\nNAME                         RESTARTS\npepr-owner-policy-watcher-0  14",
+          "ask": "Choose what you do next.",
+          "options": [
+            [
+              "Read the previous container's log",
+              true,
+              "A climbing restart count means the watcher keeps giving up on its watch and starting over. The previous container's log names the reason, and API server load or network trouble are the usual causes."
+            ],
+            [
+              "Lower PEPR_RELIST_INTERVAL_SECONDS",
+              false,
+              "A shorter relist interval helps the watcher catch up sooner once it is stable. It does not explain or fix repeated restarts."
+            ],
+            [
+              "Switch Reconcile to global strategy",
+              false,
+              "Changing how the watcher queues events does not address a watch connection that keeps dropping."
+            ],
+            [
+              "Delete the PeprStore resource",
+              false,
+              "The Store holds capability data, not the watch connection. Removing it does not touch why the watcher restarts."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Binding That Never Fires on New Objects",
+      "context": "New ConfigMaps in pepr-demo get no owner label at all, though edits to existing ones do.",
+      "lines": [
+        "export const Ownership = new Capability({",
+        "  name: \"ownership\",",
+        "  description: \"Require an owner label on ConfigMaps.\",",
+        "  namespaces: [\"pepr-demo\"],",
+        "});",
+        "const { When } = Ownership;",
+        "When(a.ConfigMap)",
+        "  .IsUpdated()",
+        "  .Mutate(request => {",
+        "    if (!request.HasLabel(\"owner\")) {",
+        "      request.SetLabel(\"owner\", \"unassigned\");",
+        "    }",
+        "  });"
+      ],
+      "bad": 7,
+      "why": "IsUpdated matches only an update to an existing object. A newly created ConfigMap is a CREATE event, so the binding never matches it, and new objects get no owner label at all.",
+      "fix": "  .IsCreatedOrUpdated()"
+    },
+    {
+      "title": "A Module Bound to Cluster Admin",
+      "context": "Security review finds the module's service account bound to cluster-admin. Its callbacks only label and check the ConfigMap they receive.",
+      "lines": [
+        "\"pepr\": {",
+        "  \"uuid\": \"owner-policy\",",
+        "  \"onError\": \"reject\",",
+        "  \"webhookTimeout\": 10,",
+        "  \"rbacMode\": \"admin\",",
+        "  \"alwaysIgnore\": { \"namespaces\": [] },",
+        "  \"admission\": { \"alwaysIgnore\": { \"namespaces\": [] } },",
+        "  \"watch\": { \"alwaysIgnore\": { \"namespaces\": [] } },",
+        "  \"env\": {}",
+        "}"
+      ],
+      "bad": 4,
+      "why": "rbacMode admin binds the service account to cluster-admin and is meant for demos. Mutating or validating the incoming object needs no extra RBAC, so scoped grants what the bindings need and nothing more.",
+      "fix": "  \"rbacMode\": \"scoped\","
+    },
+    {
+      "title": "A Security Policy That Fails Open",
+      "context": "package.json sets onError: reject for this owner-label policy. Security review finds that the policy admits writes whenever its webhook cannot be reached. The Helm values are below.",
+      "lines": [
+        "admission:",
+        "  failurePolicy: Ignore",
+        "  webhookTimeout: 10",
+        "  antiAffinity: true",
+        "  resources:",
+        "    requests:",
+        "      cpu: 200m",
+        "      memory: 256Mi",
+        "    limits:",
+        "      cpu: 500m",
+        "      memory: 512Mi"
+      ],
+      "bad": 1,
+      "why": "onError: reject maps to failurePolicy: Fail, but this chart value overrides it to Ignore. Ignore fails open: when the webhook cannot be reached, the API server admits the write with no check, which a security control must never do.",
+      "fix": "  failurePolicy: Fail"
+    },
+    {
+      "title": "A NetworkPolicy That Restricts Nothing",
+      "context": "The module's only outside call is to an internal API in 10.0.4.0/24 on port 443; a separate policy already allows DNS and the API server. Security review finds that the module's NetworkPolicy lets its pods reach any address.",
+      "lines": [
+        "kind: NetworkPolicy",
+        "spec:",
+        "  podSelector:",
+        "    matchLabels:",
+        "      app: pepr-owner-policy",
+        "  policyTypes: [\"Egress\"]",
+        "  egress:",
+        "  - to:",
+        "    - ipBlock:",
+        "        cidr: 0.0.0.0/0",
+        "    ports:",
+        "    - port: 443",
+        "      protocol: TCP"
+      ],
+      "bad": 9,
+      "why": "An ipBlock of 0.0.0.0/0 matches every address, so the policy restricts only the port. Narrowing the block to the one subnet the callback calls limits what a compromised module pod can reach.",
+      "fix": "        cidr: 10.0.4.0/24",
+      "level": "advanced"
+    },
+    {
+      "title": "An Operator That Never Retries a Failed Deploy",
+      "context": "A WebApp whose deploy failed once stays Pending. The watcher relists it, but Deploy never runs again for that generation.",
+      "lines": [
+        "When(WebApp)",
+        "  .IsCreatedOrUpdated()",
+        "  .Reconcile(async instance => {",
+        "    const gen = instance.metadata?.generation;",
+        "    if (gen === instance.status?.observedGeneration) {",
+        "      return; // this generation is already deployed",
+        "    }",
+        "    const pending = { phase: Phase.Pending, observedGeneration: gen };",
+        "    const ready = { phase: Phase.Ready, observedGeneration: gen };",
+        "    await updateStatus(instance, pending);",
+        "    await Deploy(instance); // a throw makes the next relist retry",
+        "    await updateStatus(instance, ready);",
+        "  });"
+      ],
+      "bad": 7,
+      "why": "observedGeneration says this generation is done. Writing it with Pending marks the work finished before Deploy runs, so after a failure every retry returns at the generation check; record it only once Deploy succeeds.",
+      "fix": "    const pending = { phase: Phase.Pending };",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Watch the live allow and deny decisions of the Pepr modules in the cluster as they happen.",
+      "base": [
+        "npx",
+        "pepr",
+        "monitor"
+      ],
+      "flags": [],
+      "extras": [
+        "dev",
+        "uuid",
+        "build"
+      ],
+      "why": "monitor streams the admission decisions from the module's logs. dev runs a module on your machine instead, and uuid only lists which modules are deployed."
+    },
+    {
+      "prompt": "Before removing a module, list the Pepr modules deployed in the current cluster with their IDs.",
+      "base": [
+        "npx",
+        "pepr",
+        "uuid"
+      ],
+      "flags": [],
+      "extras": [
+        "monitor",
+        "init",
+        "deploy"
+      ],
+      "why": "uuid reads the labels and annotations on each module's Deployments and prints its ID and description. Pepr names every object a module owns from that ID, so you need it before you delete anything."
+    },
+    {
+      "prompt": "Build the module with least-privilege RBAC.",
+      "base": [
+        "npx",
+        "pepr",
+        "build"
+      ],
+      "flags": [
+        "--rbac-mode scoped"
+      ],
+      "extras": [
+        "--rbac-mode admin",
+        "deploy",
+        "dev"
+      ],
+      "why": "--rbac-mode scoped generates only the permissions the bindings need. Without it the default, admin, binds the service account to cluster-admin, which is meant only for demos."
+    },
+    {
+      "prompt": "Run the module on your machine against the k3d lab cluster, reloading when you save, with no confirmation prompt.",
+      "base": [
+        "npx",
+        "pepr",
+        "dev"
+      ],
+      "flags": [
+        "--yes"
+      ],
+      "extras": [
+        "--host host.docker.internal",
+        "build",
+        "deploy"
+      ],
+      "why": "dev runs both roles in one process and registers a webhook that points back at your machine. k3d needs no --host; that flag is for clusters such as kind that cannot reach your machine by default."
+    },
+    {
+      "prompt": "Test whether the module denies known-bad.yaml, without storing anything in the cluster.",
+      "base": [
+        "kubectl",
+        "apply"
+      ],
+      "flags": [
+        "-f known-bad.yaml",
+        "--dry-run=server"
+      ],
+      "extras": [
+        "--dry-run=client",
+        "create",
+        "--force"
+      ],
+      "why": "A server dry run sends the write through the API server and its webhooks but stores nothing. A client dry run never reaches the API server, so the module never sees it."
+    },
+    {
+      "prompt": "Build and apply the module to the cluster in the current kubeconfig in one step, with no confirmation prompt.",
+      "base": [
+        "npx",
+        "pepr",
+        "deploy"
+      ],
+      "flags": [
+        "--yes"
+      ],
+      "extras": [
+        "build",
+        "init",
+        "monitor",
+        "--force"
+      ],
+      "why": "deploy builds the module and applies it in one step, which the project documents for CI and development, not for production.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Ask the API server whether the service account of the module owner-policy may list secrets in the namespace pepr-demo.",
+      "base": [
+        "kubectl",
+        "auth",
+        "can-i",
+        "list",
+        "secrets"
+      ],
+      "flags": [
+        "-n pepr-demo",
+        "--as=system:serviceaccount:pepr-system:pepr-owner-policy"
+      ],
+      "extras": [
+        "get",
+        "describe",
+        "rbac",
+        "create"
+      ],
+      "why": "auth can-i asks the API server the real permission question for that service account, instead of reading every RBAC rule by eye.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "package.json already sets rbacMode to scoped. Build the module with a 5 second webhook timeout for this build only.",
+      "base": [
+        "npx",
+        "pepr",
+        "build"
+      ],
+      "flags": [
+        "--timeout 5"
+      ],
+      "extras": [
+        "--output",
+        "--zarf chart",
+        "deploy"
+      ],
+      "why": "--timeout overrides webhookTimeout for this one build, while package.json keeps its own value for the next build. Keeping rbacMode in package.json means no build forgets it.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Scaffold a new module named owner-policy, with reject failure behavior, skipping the editor and git init, and no confirmation prompt.",
+      "base": [
+        "npx",
+        "pepr@2.0.9",
+        "init"
+      ],
+      "flags": [
+        "--name owner-policy",
+        "--uuid owner-policy",
+        "--error-behavior reject",
+        "--skip-post-init",
+        "--yes"
+      ],
+      "extras": [
+        "--description",
+        "build",
+        "deploy",
+        "dev"
+      ],
+      "why": "--skip-post-init skips npm install, git init and opening an editor, and --yes answers the confirmation so the command can run unattended.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Stop the API server from calling the module owner-policy, without failing if its webhook configurations are already gone.",
+      "base": [
+        "kubectl",
+        "delete",
+        "validatingwebhookconfiguration,mutatingwebhookconfiguration",
+        "pepr-owner-policy"
+      ],
+      "flags": [
+        "--ignore-not-found"
+      ],
+      "extras": [
+        "scale",
+        "rollout",
+        "helm",
+        "secret"
+      ],
+      "why": "Deleting the webhook configurations first stops enforcement at once, which is the emergency stop for a module that is blocking writes.",
+      "level": "advanced"
+    }
+  ]
+}

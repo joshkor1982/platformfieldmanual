@@ -1,0 +1,100 @@
+{
+  "title": "Networking",
+  "one_line": "Networking is how data gets from a program on one machine to a program on another, by way of a name, an address, a route and a port.",
+  "panels": [
+    {
+      "title": "Role of Networking",
+      "diagram": { "kind": "flow", "nodes": ["Your program", "Routers on path", "Server program"] },
+      "bullets": [
+        "Networking carries data between programs on different machines.",
+        "Data travels in small pieces called packets, each carrying an address.",
+        "Every step on the way can fail, so you check them in order."
+      ]
+    },
+    {
+      "title": "One Request's Trip",
+      "diagram": { "kind": "flow", "nodes": ["Find address", "Pick route", "Open port", "Send request"] },
+      "bullets": [
+        "DNS turns a name like example.org into an address first.",
+        "The machine then picks which router the packet goes to next.",
+        "It opens a connection to the server's port, then sends the request."
+      ]
+    },
+    {
+      "title": "Addresses and Subnets",
+      "diagram": { "kind": "set", "container": "Subnet 10.0.0.0/24", "nodes": ["10.0.0.5 laptop", "10.0.0.9 printer", "10.0.0.1 gateway"] },
+      "bullets": [
+        "An IP address names a machine; the prefix marks its network part.",
+        "Machines in the same subnet reach each other directly.",
+        "Everything outside the subnet goes through the default gateway, a router."
+      ]
+    },
+    {
+      "title": "Names Become Addresses",
+      "diagram": { "kind": "flow", "nodes": ["Program asks", "Local resolver", "DNS server", "Address back"] },
+      "bullets": [
+        "DNS answers a name with an address, like a phone book.",
+        "The local resolver caches answers and forwards new questions.",
+        "Works by address but fails by name points straight at DNS."
+      ]
+    },
+    {
+      "title": "Ports and Listeners",
+      "diagram": { "kind": "set", "nodes": ["0.0.0.0: everyone", "127.0.0.1: this host"] },
+      "bullets": [
+        "A server program listens on an address and a port number.",
+        "Listening on 127.0.0.1 answers only programs on the same machine.",
+        "Connection refused means the packet arrived and nothing was listening."
+      ]
+    },
+    {
+      "title": "Firewalls and NAT",
+      "diagram": { "kind": "flow", "nodes": ["Packet", "Firewall check", "NAT rewrite", "Internet"] },
+      "bullets": [
+        "A firewall accepts, drops or rejects each packet by its rules.",
+        "A dropped packet shows up to you as a timeout, not an error.",
+        "NAT swaps a private address for a public one and remembers it."
+      ]
+    },
+    {
+      "title": "Test Layer by Layer",
+      "diagram": { "kind": "flow", "nodes": ["Ping gateway", "Ping target", "Test port", "Test protocol"] },
+      "bullets": [
+        "Run the tests in this order; the first failure names the layer.",
+        "Many networks block ping, so keep testing past a failed ping.",
+        "A packet capture shows what each side sent and what never arrived."
+      ]
+    },
+    {
+      "title": "Common Failures",
+      "diagram": { "kind": "set", "nodes": ["169.254 address", "Remote timeout", "Big transfers hang"] },
+      "bullets": [
+        "A 169.254 address: DHCP got no answer; check the VLAN.",
+        "Answers locally, times out remotely: 127.0.0.1 listener or firewall.",
+        "Small requests work, big ones hang: test ping -M do -s 1472."
+      ]
+    }
+  ],
+  "commands_title": "Linux Network Checks",
+  "commands": [
+    { "code": "ip -br addr", "does": "Show interfaces and addresses" },
+    { "code": "ip route get 192.0.2.10", "does": "Show the route used" },
+    { "code": "ping -c 4 192.0.2.1", "does": "Check the gateway answers" },
+    { "code": "resolvectl query app.example.com", "does": "Ask the local resolver" },
+    { "code": "dig +short @192.0.2.53 app.example.com", "does": "Ask one DNS server" },
+    { "code": "nc -zv 192.0.2.10 443", "does": "Test a TCP port" },
+    { "code": "sudo ss -ltnp", "does": "Show listening programs" },
+    { "code": "sudo tcpdump -ni eth0 host 192.0.2.10", "does": "Capture traffic to a host" }
+  ],
+  "nuggets": [
+    "Most specific route wins: 10.20.30.40 takes the /24 over the /16.",
+    "A silent UDP port test proves nothing; UDP has no handshake.",
+    "WireGuard tunnels on a 1500-byte link carry 1420-byte packets.",
+    "dig skips the local cache and search domains; resolvectl uses them.",
+    "Search domains can leak internal names to outside servers.",
+    "A trailing dot marks a name complete and skips search domains.",
+    "A full connection table breaks new connections, not established ones.",
+    "A tunnel can be up while no traffic passes through it."
+  ],
+  "remember": "Walk the path in order and let the first failing test name the layer."
+}

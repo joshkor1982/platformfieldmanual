@@ -1,0 +1,111 @@
+{
+  "title": "Grafana",
+  "one_line": "Grafana is a web application that asks your monitoring systems for data and draws the answers as graphs and tables on shared dashboards.",
+  "panels": [
+    {
+      "title": "Grafana Defined",
+      "diagram": { "kind": "flow", "nodes": ["Your browser", "Grafana server", "Monitoring system"] },
+      "bullets": [
+        "Grafana turns numbers from other systems into graphs people can read.",
+        "It stores none of your metrics or logs; it only queries them.",
+        "One screen can show data from several systems side by side."
+      ]
+    },
+    {
+      "title": "Data Sources",
+      "diagram": { "kind": "set", "container": "Data Sources", "nodes": ["Prometheus metrics", "Loki logs", "PostgreSQL tables", "Cloud services"] },
+      "bullets": [
+        "A data source is a saved connection to a system holding data.",
+        "Other tools collect the data; Grafana only reads it.",
+        "Your browser talks only to Grafana, never to the data sources."
+      ]
+    },
+    {
+      "title": "Dashboards and Panels",
+      "diagram": {
+        "kind": "stack",
+        "container": "Dashboard",
+        "nodes": ["Status row", "Headline numbers", "Detail graphs"],
+        "note": "Put the answer at the top; detail panels follow in reading order."
+      },
+      "bullets": [
+        "A panel is one graph, number or table drawn from a query.",
+        "A dashboard is a page of panels saved as one text document.",
+        "Build each dashboard to answer one question well."
+      ]
+    },
+    {
+      "title": "Panel Rendering",
+      "diagram": { "kind": "flow", "nodes": ["Open dashboard", "Query sent", "Answer returns", "Graph drawn"] },
+      "bullets": [
+        "Opening a dashboard sends each panel's query for the chosen time range.",
+        "Example: a Prometheus query on node_cpu_seconds_total draws one CPU line per host.",
+        "Every panel runs at least one query, so fewer panels load faster."
+      ]
+    },
+    {
+      "title": "Reuse With Variables",
+      "diagram": { "kind": "flow", "nodes": ["Pick from dropdown", "Value fills queries", "Panels redraw"] },
+      "bullets": [
+        "A variable is a dropdown whose choice goes into every query.",
+        "One dashboard then serves every environment instead of many copies.",
+        "Copies drift apart the first time someone fixes only one."
+      ]
+    },
+    {
+      "title": "Alerts",
+      "diagram": { "kind": "flow", "nodes": ["Rule checks", "Condition true", "Policy routes", "Message sent"] },
+      "bullets": [
+        "An alert rule runs a query on a schedule and tests a condition.",
+        "A notification policy picks who hears about it, by email or chat.",
+        "A red line on a graph alerts nobody; only a rule does."
+      ]
+    },
+    {
+      "title": "Grafana's Own Data",
+      "diagram": {
+        "kind": "stack",
+        "container": "Backing Database",
+        "nodes": ["Users and teams", "Saved dashboards", "Alert rules"],
+        "note": "Back up the secret key too, or saved passwords cannot decrypt."
+      },
+      "bullets": [
+        "Grafana keeps its own settings in a small database, SQLite by default.",
+        "Losing it loses your setup, not your metrics.",
+        "Provisioning loads dashboards and sources from files, so setup is repeatable."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["Stale time range", "Unreachable source", "Empty variable", "Sign-in loop"] },
+      "bullets": [
+        "No data with a healthy source usually means a stale saved time range.",
+        "Inside a container, localhost means Grafana itself, not your data source.",
+        "If Grafana's configured address differs from the browser's, sign-in loops."
+      ]
+    }
+  ],
+  "core": {
+    "title": "Grafana Basics",
+    "items": [
+      "Grafana serves its web page on port 3000 by default.",
+      "The first sign-in is admin with password admin; change it at once.",
+      "Add a data source first, then build panels that query it.",
+      "Set each panel's unit so axes and tooltips read correctly.",
+      "Fix the axis at 0 to 100 for percentages.",
+      "Annotate deployments so a change on a graph lines up with a release.",
+      "Keep each alert rule in one place so nobody is paged twice.",
+      "Scripts call the API with a service account token, not a password."
+    ],
+    "note": "Dashboards help someone watching; alert rules reach someone who is not."
+  },
+  "nuggets": [
+    "Check /api/health first; it proves Grafana and its database answer.",
+    "A service account token shows once; copy it at creation.",
+    "An auto-scaled axis makes a steady 2 percent error look huge.",
+    "Link dashboards by uid; the numeric id differs per instance.",
+    "File-loaded dashboards overwrite edits made in the UI.",
+    "Put Prometheus-only alerts in Prometheus; they fire when Grafana is down."
+  ],
+  "remember": "Grafana only draws and alerts; the data lives in other systems."
+}

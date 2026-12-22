@@ -1,0 +1,99 @@
+{
+  "title": "Google Cloud CLI",
+  "one_line": "The Google Cloud CLI is a set of command-line tools that turn your commands into calls to Google Cloud's web APIs and print the results.",
+  "panels": [
+    {
+      "title": "Role of the CLI",
+      "diagram": { "kind": "flow", "nodes": ["Your command", "Pick settings", "Call the API", "Print result"] },
+      "bullets": [
+        "You drive every Google Cloud service through a web API.",
+        "gcloud picks a project and account, then sends the call for you.",
+        "The bundle also holds bq, the tool for BigQuery queries."
+      ]
+    },
+    {
+      "title": "Read a Command",
+      "diagram": { "kind": "flow", "nodes": ["gcloud", "Product group", "Resource", "Verb"] },
+      "bullets": [
+        "Commands read product, resource, verb: gcloud compute instances list.",
+        "The verbs repeat everywhere: list, describe, create, update, delete.",
+        "Beta and alpha commands can change without notice."
+      ]
+    },
+    {
+      "title": "Setting Precedence",
+      "diagram": { "kind": "flow", "nodes": ["Flag", "Env variable", "Configuration", "Install default"] },
+      "bullets": [
+        "A property is one setting, such as the project or region.",
+        "The first source with a value wins, reading left to right.",
+        "A leftover CLOUDSDK_CORE_PROJECT beats the project in your configuration."
+      ]
+    },
+    {
+      "title": "Named Configurations",
+      "diagram": { "kind": "stack", "container": "Configuration", "nodes": ["Project", "Account", "Region"], "note": "Activating one switches every open terminal at once." },
+      "bullets": [
+        "A configuration is a named set of settings, like a profile.",
+        "Name them after environments, such as dev and prod.",
+        "Choose one per shell with CLOUDSDK_ACTIVE_CONFIG_NAME instead."
+      ]
+    },
+    {
+      "title": "Two Separate Sign-Ins",
+      "diagram": { "kind": "set", "container": "Credentials", "nodes": ["gcloud sign-in", "App Default Creds"] },
+      "bullets": [
+        "gcloud auth login signs in the command-line tools only.",
+        "Terraform and client libraries read Application Default Credentials instead.",
+        "So gcloud can work while Terraform fails for lack of credentials."
+      ]
+    },
+    {
+      "title": "Act as a Service",
+      "diagram": { "kind": "flow", "nodes": ["Your sign-in", "Trade for token", "Act as service acct"] },
+      "bullets": [
+        "A service account is an identity for software, not a person.",
+        "Impersonation trades your sign-in for its short-lived token, no key file.",
+        "Work as yourself daily; impersonate a deploy account only for changes."
+      ]
+    },
+    {
+      "title": "Shape the Output",
+      "diagram": { "kind": "set", "container": "Output Flags", "nodes": ["--format", "--filter"] },
+      "bullets": [
+        "A format prints JSON, YAML, a table or plain values.",
+        "A filter keeps only the results that match a condition.",
+        "--format=\"value(name)\" prints one bare name per line for loops."
+      ]
+    },
+    {
+      "title": "Script It Safely",
+      "diagram": { "kind": "set", "container": "Safe Scripts", "nodes": ["Exit status", "No prompts", "Explicit project"] },
+      "bullets": [
+        "Check the exit status; error wording changes between releases.",
+        "The --quiet flag answers prompts with defaults so scripts never hang.",
+        "Pass --project in every script instead of trusting the active one."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "gcloud config list", "does": "Show settings in use" },
+    { "code": "gcloud config get project", "does": "Print the active project" },
+    { "code": "gcloud auth list", "does": "List signed-in accounts" },
+    { "code": "gcloud auth application-default login", "does": "Sign in for client libraries" },
+    { "code": "export CLOUDSDK_ACTIVE_CONFIG_NAME=dev", "does": "Pick this shell's config" },
+    { "code": "gcloud compute instances create --help", "does": "Read one command's manual" },
+    { "code": "gcloud config set project <project>", "does": "Switch the active project" },
+    { "code": "gcloud compute instances list", "does": "List Compute Engine VMs" }
+  ],
+  "nuggets": [
+    "A stray access token variable runs commands as an unlisted account.",
+    "Never put an access token variable in a shell profile.",
+    "Access tokens last one hour by default.",
+    "Show the active configuration in your shell prompt.",
+    "A quiet run declines to enable a disabled API.",
+    "Some API calls bill a quota project, not the resource's owner.",
+    "gsutil leaves the default install after March 2027; use gcloud storage.",
+    "For lasting infrastructure, use Terraform with a reviewed plan, not scripts."
+  ],
+  "remember": "Check gcloud config list before anything destructive touches the wrong project."
+}

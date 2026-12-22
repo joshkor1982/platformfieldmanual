@@ -1,0 +1,620 @@
+{
+  "order": [
+    {
+      "title": "One Request Through Envoy",
+      "steps": [
+        "A client connects to the listener",
+        "The listener runs the connection through its filter chain",
+        "The HTTP filter parses the request",
+        "The HTTP filter matches the request against the routes, top to bottom",
+        "The matching route names a cluster",
+        "The cluster's load balancer picks one healthy endpoint"
+      ],
+      "why": "Each step hands off to the next: there is nothing to parse until a connection exists, nothing to match until Envoy parses the request, and no endpoint to pick until a route has named which cluster handles it."
+    },
+    {
+      "title": "Roll Out an Edited Configuration on Kubernetes",
+      "steps": [
+        "Edit envoy.yaml",
+        "Validate the edited file with envoy --mode validate",
+        "Update the ConfigMap from the validated file",
+        "Roll the Deployment so new pods start with the new file",
+        "Confirm config_dump on a new pod shows the edited configuration"
+      ],
+      "why": "Validating before the ConfigMap changes keeps a broken file from ever reaching a pod. Envoy reads its static file once at startup and never watches it, so pods only pick up the change when they restart after the ConfigMap update, and only a new pod can show it."
+    },
+    {
+      "title": "Add TLS Termination to a Listener",
+      "steps": [
+        "Create a certificate and key for the listener's hostname",
+        "Mount the files read-only and name their paths in the filter chain's transport_socket",
+        "Validate the configuration file with envoy --mode validate",
+        "Start Envoy so it reads the new file",
+        "Confirm the handshake and certificate with openssl s_client"
+      ],
+      "why": "Validation opens every file the transport_socket names, so the files must exist and the config must name them before you validate. Envoy reads its static file only at startup, so you can test the handshake only after a fresh start."
+    },
+    {
+      "title": "Shift Traffic to a Canary Safely",
+      "steps": [
+        "Add the canary cluster to the clusters list, pointing at its own endpoints",
+        "Replace the plain route with weighted_clusters, split between backend and backend-canary",
+        "Validate the file before any process loads it",
+        "Start a new Envoy process with the new file",
+        "Watch the request counters for both clusters in stats/prometheus",
+        "Confirm the observed ratio matches the configured one before shifting more weight"
+      ],
+      "why": "A route may only name a cluster that already exists, so the cluster comes first and validation proves the pair is consistent. Envoy reads the file only at startup, and you can only judge the split once real traffic has landed on both clusters.",
+      "level": "advanced"
+    },
+    {
+      "title": "A Hot Restart That Never Drops a Connection",
+      "steps": [
+        "Send the wrapper process a SIGHUP",
+        "The wrapper runs the start script again with a new RESTART_EPOCH",
+        "The new Envoy process takes over the listening sockets",
+        "The old Envoy process drains: it stops accepting new connections",
+        "The old process finishes its existing connections and shuts down"
+      ],
+      "why": "The new process must hold the sockets before the old one can safely stop accepting work, and the old process only shuts down once its existing connections finish. That order leaves no gap with nothing listening.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Cluster With No Healthy Upstream",
+      "stages": [
+        {
+          "evidence": "$ curl http://127.0.0.1:10000/\nHTTP/1.1 503 Service Unavailable\nno healthy upstream\n\naccess log: ... 503 UH 0 19 0 ...",
+          "ask": "Choose the command to run first.",
+          "options": [
+            [
+              "curl -s http://127.0.0.1:9901/clusters",
+              true,
+              "This shows every endpoint's health_flags line as Envoy sees it right now, which is exactly what UH points at."
+            ],
+            [
+              "Run a new Envoy process with the same file",
+              false,
+              "A fresh process does not tell you why the cluster has no endpoint to choose; you would only find out the same thing again later."
+            ],
+            [
+              "Curl the backend directly, bypassing Envoy",
+              false,
+              "That tests the backend alone, not what Envoy itself currently sees for this cluster."
+            ],
+            [
+              "Raise the cluster's circuit breaker limits",
+              false,
+              "UH is about missing or unhealthy endpoints, not a circuit breaker limit, which instead shows the UO flag."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ curl -s http://127.0.0.1:9901/clusters | grep health_flags\n(no line printed for the backend cluster)",
+          "ask": "Say what the missing line means.",
+          "options": [
+            [
+              "The cluster has no endpoints; DNS returned none",
+              true,
+              "A STRICT_DNS cluster with nothing resolved has no endpoints at all, so there is no health_flags line to print, unlike an unhealthy endpoint which still prints one."
+            ],
+            [
+              "Every endpoint is healthy, so the flag is left out",
+              false,
+              "A healthy endpoint still prints a health_flags line reading healthy. A total absence means there is no endpoint to report."
+            ],
+            [
+              "The admin interface stopped answering the curl",
+              false,
+              "The command returned output, only with no matching line, so the admin interface answered fine."
+            ],
+            [
+              "The backend does not serve the health check path",
+              false,
+              "A failing health check still produces an endpoint line with a failed_active_hc flag. This shows no endpoint line at all."
+            ]
+          ]
+        },
+        {
+          "evidence": "Checking the hostname from inside the Envoy pod finds it does not resolve at all.",
+          "ask": "Name the fix.",
+          "options": [
+            [
+              "Fix the DNS record or the cluster's hostname",
+              true,
+              "A STRICT_DNS cluster only has endpoints for addresses DNS returns, so the fix belongs to the name or the record, not to Envoy's configuration."
+            ],
+            [
+              "Set healthy_panic_threshold to 0 to force routing",
+              false,
+              "With zero endpoints there is nothing to route to, whatever the panic threshold says; that setting only matters once some endpoints exist."
+            ],
+            [
+              "Switch the cluster to STATIC with a placeholder IP",
+              false,
+              "A placeholder address does not reach the real backend. The hostname has to resolve to the backend's actual address."
+            ],
+            [
+              "Start Envoy again to force a fresh DNS lookup",
+              false,
+              "Envoy already resolves a STRICT_DNS cluster continuously; a new process does not fix a hostname that still does not resolve."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Requests Fail Fast Under Load",
+      "stages": [
+        {
+          "evidence": "Under heavy traffic, some requests fail at once with 503.\naccess log: ... 503 UO 0 19 0 ...",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Read the overflow counters in /stats/prometheus",
+              true,
+              "Run curl -s http://127.0.0.1:9901/stats/prometheus | grep overflow. Each circuit breaker limit increments its own overflow counter, so reading them names exactly which limit Envoy hit."
+            ],
+            [
+              "Raise max_connections on the backend cluster",
+              false,
+              "Changing a limit before you know which one Envoy is hitting might raise the wrong one and leave the real limit in place."
+            ],
+            [
+              "Check /clusters for each endpoint's health_flags",
+              false,
+              "UO is a circuit breaker limit, not an endpoint health problem, so health_flags does not show it."
+            ],
+            [
+              "Run more replicas of the Envoy proxy itself",
+              false,
+              "More Envoy processes do not raise a per-cluster circuit breaker limit; each one still enforces its own cap."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ curl -s http://127.0.0.1:9901/stats/prometheus | grep overflow\nupstream_rq_pending_overflow{envoy_cluster_name=\"backend\"} 842",
+          "ask": "Say which limit this counter points at.",
+          "options": [
+            [
+              "The backend cluster's max_pending_requests limit",
+              true,
+              "This counter increments specifically when a pending request would exceed max_pending_requests, so it names the exact threshold reached."
+            ],
+            [
+              "The backend cluster has no healthy endpoints left",
+              false,
+              "That would show in health_flags and the UH flag, not in this circuit breaker counter."
+            ],
+            [
+              "The 15 second route timeout keeps expiring",
+              false,
+              "A timeout increments a different counter and shows the UT flag, not an overflow counter."
+            ],
+            [
+              "Outlier detection ejected every endpoint",
+              false,
+              "Ejections show as ejected endpoints in health_flags, not in a circuit breaker overflow counter."
+            ]
+          ]
+        },
+        {
+          "evidence": "The backend has headroom; it can take more concurrent load than it is getting now.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Raise max_pending_requests to the backend's capacity",
+              true,
+              "The breaker is what is failing requests fast, and the backend has room, so raising its threshold lets through the load the backend can handle."
+            ],
+            [
+              "Delete the circuit_breakers block from the cluster",
+              false,
+              "Envoy applies default limits even with no explicit block, so removing it only hides the number; it does not raise the real cap."
+            ],
+            [
+              "Add outlier detection to eject busy endpoints",
+              false,
+              "Outlier detection reacts to a failing endpoint's responses; it does not change a cluster-wide concurrency cap."
+            ],
+            [
+              "Raise the route timeout so requests wait longer",
+              false,
+              "A longer timeout changes how long a request waits, not how many concurrent requests the cluster allows through."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Kubernetes Pods Never Become Ready",
+      "stages": [
+        {
+          "evidence": "$ kubectl -n field-envoy get pods\nNAME                           READY   STATUS\nfield-envoy-6d9f9c7b5d-x2kqp   0/1     Running",
+          "ask": "Choose the command to run first.",
+          "options": [
+            [
+              "kubectl -n field-envoy describe pod <pod>",
+              true,
+              "describe shows the kubelet's probe events, including the exact address and port a failing probe tried to reach."
+            ],
+            [
+              "kubectl -n field-envoy logs <pod> -c envoy",
+              false,
+              "The probe failure is a kubelet event, not something Envoy itself logs, so Envoy's own log may show nothing wrong."
+            ],
+            [
+              "Bind the admin port to 0.0.0.0 for the probes",
+              false,
+              "That widens exposure of an interface with no authentication, before you have even confirmed that is the probe's target."
+            ],
+            [
+              "Raise the readiness probe's timeout",
+              false,
+              "A longer timeout does not help a probe aimed at a port nothing outside the container can reach."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl -n field-envoy describe pod field-envoy-6d9f9c7b5d-x2kqp\nReadiness probe failed: dial tcp 192.0.2.15:9901: connect: connection refused",
+          "ask": "Say what the port in the probe event tells you.",
+          "options": [
+            [
+              "The probe hits the admin port, bound to loopback",
+              true,
+              "The admin interface listens on 127.0.0.1 inside the container, so a probe sent to the pod IP on 9901 can never connect."
+            ],
+            [
+              "A NetworkPolicy blocks port 9901 inside the pod",
+              false,
+              "A block can look similar from outside, but nothing here points at one, and the admin interface is loopback-bound by design anyway."
+            ],
+            [
+              "The container has not finished starting yet",
+              false,
+              "A connection refused means the port itself is not reachable there; a container that never started shows a different, earlier event."
+            ],
+            [
+              "The Envoy process crashed and has not come back",
+              false,
+              "A crashed process shows a climbing restart count with CrashLoopBackOff, not a steady probe failure against one port."
+            ]
+          ]
+        },
+        {
+          "evidence": "Fix needed, without widening the admin interface's exposure.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Point both probes at the listener port's health route",
+              true,
+              "Port 10000 is bound to 0.0.0.0 and its /healthz route answers without a backend, so a probe sent to the pod IP can connect."
+            ],
+            [
+              "Bind the admin interface to 0.0.0.0 for the probes",
+              false,
+              "That exposes an interface with no authentication that can change live behavior, to anyone who can reach the pod IP."
+            ],
+            [
+              "Remove the readiness probe from the Deployment",
+              false,
+              "Removing the probe lets a broken pod take traffic instead of staying out of the Service, trading one problem for a worse one."
+            ],
+            [
+              "Switch both probes to tcpSocket checks on 9901",
+              false,
+              "A TCP check on 9901 fails the same way, since loopback binding means nothing outside the container can open that port at all."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "TLS Handshake Fails or Envoy Serves the Wrong Certificate",
+      "stages": [
+        {
+          "evidence": "$ openssl s_client -connect 127.0.0.1:10000 -servername app.example.com </dev/null\n(handshake failure, or the wrong certificate subject)",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Read the served certificate's subject and dates",
+              true,
+              "Pipe openssl s_client into openssl x509 -noout -subject -dates. Reading the subject and dates of the certificate Envoy presented tells you which certificate Envoy served, before you guess at a cause."
+            ],
+            [
+              "Create a new certificate and key from scratch",
+              false,
+              "That is premature; you have not yet confirmed whether the files are mismatched or Envoy selected the wrong filter chain."
+            ],
+            [
+              "Start a new Envoy process with the same files",
+              false,
+              "A new process reloads the same files and the same filter chain selection logic, so the same result happens again."
+            ],
+            [
+              "Turn on require_client_certificate on the listener",
+              false,
+              "That controls whether Envoy demands a client certificate from the caller, not which server certificate Envoy presents."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ ... | openssl x509 -noout -subject -dates\nsubject=CN=other.example.com",
+          "ask": "The presented certificate names a different host than expected, on a listener with several TLS filter chains. Say what to check.",
+          "options": [
+            [
+              "Check server_names on each chain and the TLS inspector",
+              true,
+              "Envoy selects one filter chain by the most specific matching server_names entry, and it only sees SNI when the TLS inspector listener filter extracts it."
+            ],
+            [
+              "Rebuild the certificate file in case it is corrupted",
+              false,
+              "The file parses fine, since openssl read its subject and dates without error; corruption would fail to parse at all."
+            ],
+            [
+              "Check whether the client trusts the issuing CA",
+              false,
+              "The client already received a certificate with the wrong name; trust is a separate, later check."
+            ],
+            [
+              "Check that app.example.com is in a virtual host's domains",
+              false,
+              "Virtual hosts pick a route after the handshake has finished. They cannot change which certificate the handshake presents."
+            ]
+          ]
+        },
+        {
+          "evidence": "config_dump shows a default filter chain with no server_names, a second chain with server_names: [\"app.example.com\"], and no TLS inspector in the listener's listener_filters.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Add the TLS inspector to the listener filters",
+              true,
+              "Envoy sees the SNI name only when the TLS inspector listener filter extracts it. Without it the server_names match can never fire, so every handshake falls through to the default chain."
+            ],
+            [
+              "Reorder the filter chains in the config file",
+              false,
+              "Envoy selects by the most specific server_names match, not by the order you wrote the chains in, so reordering alone changes nothing."
+            ],
+            [
+              "Delete the default chain so only one remains",
+              false,
+              "With no SNI extracted, the app chain still cannot match, so clients lose the fallback and get a handshake failure instead."
+            ],
+            [
+              "Give the default chain the app.example.com cert",
+              false,
+              "That serves app.example.com's certificate to every host that falls through to the default chain, so the other hosts break instead."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Canary Split That Sends the Wrong Ratio",
+      "context": "The route sends the canary cluster close to one request in three, not the one in ten you intended.",
+      "lines": [
+        "route:",
+        "  weighted_clusters:",
+        "    clusters:",
+        "      - name: backend",
+        "        weight: 90",
+        "      - name: backend-canary",
+        "        weight: 50"
+      ],
+      "bad": 6,
+      "why": "Envoy computes each cluster's share from the sum of the weights listed, 90 and 50 here, which gives the canary close to a third of traffic instead of the intended one in ten.",
+      "fix": "        weight: 10"
+    },
+    {
+      "title": "A Cluster Where Every Endpoint Is Unhealthy",
+      "context": "The backend serves its health endpoint at /healthz and answers requests sent to it directly, but /clusters shows every backend endpoint as failed_active_hc.",
+      "lines": [
+        "clusters:",
+        "  - name: backend",
+        "    type: STRICT_DNS",
+        "    lb_policy: ROUND_ROBIN",
+        "    health_checks:",
+        "      - timeout: 2s",
+        "        interval: 10s",
+        "        unhealthy_threshold: 3",
+        "        healthy_threshold: 2",
+        "        http_health_check:",
+        "          path: /health"
+      ],
+      "bad": 10,
+      "why": "The active health check must call a path that exists on the backend. The backend serves /healthz, not /health, so every check fails and Envoy marks every endpoint unhealthy even though the service itself is fine.",
+      "fix": "          path: /healthz"
+    },
+    {
+      "title": "A Listener That Never Binds",
+      "context": "The container exits right after it starts, and no listener ever binds. Validation names a missing file.",
+      "lines": [
+        "filter_chains:",
+        "  - filters:",
+        "      - name: envoy.filters.network.http_connection_manager",
+        "    transport_socket:",
+        "      name: envoy.transport_sockets.tls",
+        "      typed_config:",
+        "        common_tls_context:",
+        "          tls_certificates:",
+        "            - certificate_chain: { filename: \"/etc/envoy/tls/tls.crt\" }",
+        "              private_key: { filename: \"/etc/envoy/tls/tls.key.bak\" }"
+      ],
+      "bad": 9,
+      "why": "Envoy reads the certificate and key files at startup, and a path that does not exist on disk makes the process exit immediately instead of binding the listener. This private key path was never mounted.",
+      "fix": "              private_key: { filename: \"/etc/envoy/tls/tls.key\" }"
+    },
+    {
+      "title": "A Second Hostname That Always Gets 404",
+      "context": "Requests with Host: app.example.com work. The same requests sent to www.example.com, which points at the same Envoy, get 404 and the access log shows NR.",
+      "lines": [
+        "route_config:",
+        "  name: local_route",
+        "  virtual_hosts:",
+        "    - name: app",
+        "      domains: [\"app.example.com\"]",
+        "      routes:",
+        "        - match: { prefix: \"/api/\" }",
+        "          route: { cluster: api }",
+        "        - match: { prefix: \"/\" }",
+        "          route: { cluster: backend }"
+      ],
+      "bad": 4,
+      "why": "Envoy picks a virtual host by matching the Host header against domains before it reads any route. No virtual host lists www.example.com, so the request never reaches the routes and Envoy answers 404 with NR.",
+      "fix": "      domains: [\"app.example.com\", \"www.example.com\"]"
+    },
+    {
+      "title": "Pods That Never Become Ready",
+      "context": "Pods stay at 0/1 ready and never receive traffic from the Service. kubectl describe shows readiness probe failures with connection refused on the pod IP.",
+      "lines": [
+        "containers:",
+        "  - name: envoy",
+        "    image: envoyproxy/envoy:v1.40.2",
+        "    args: [\"-c\", \"/etc/envoy/envoy.yaml\"]",
+        "    ports:",
+        "      - containerPort: 10000",
+        "    readinessProbe:",
+        "      httpGet:",
+        "        path: /healthz",
+        "        port: 9901",
+        "    livenessProbe:",
+        "      tcpSocket:",
+        "        port: 10000"
+      ],
+      "bad": 9,
+      "why": "The admin interface on port 9901 binds to loopback only, so a probe the kubelet sends to the pod IP on that port can never connect. Port 10000 answers /healthz without needing a backend, so point the probe there.",
+      "fix": "        port: 10000",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Start Envoy with the static configuration file envoy.yaml.",
+      "base": [
+        "envoy"
+      ],
+      "flags": [
+        "-c envoy.yaml"
+      ],
+      "extras": [
+        "-f envoy.yaml",
+        "--mode validate",
+        "--file envoy.yaml"
+      ],
+      "why": "-c names the static configuration file Envoy reads once at startup."
+    },
+    {
+      "prompt": "Validate the configuration file envoy.yaml without starting the proxy.",
+      "base": [
+        "envoy"
+      ],
+      "flags": [
+        "--mode validate",
+        "-c envoy.yaml"
+      ],
+      "extras": [
+        "--mode serve",
+        "-f envoy.yaml",
+        "--mode check"
+      ],
+      "why": "--mode validate loads and checks the file, including certificate paths, without binding any listener."
+    },
+    {
+      "prompt": "Envoy's container is running but the Service sends it no traffic yet. With curl's progress output silenced, ask the admin interface whether every listener is bound and startup finished.",
+      "base": [
+        "curl",
+        "http://127.0.0.1:9901/ready"
+      ],
+      "flags": [
+        "-s"
+      ],
+      "extras": [
+        "http://127.0.0.1:9901/clusters",
+        "-v",
+        "wget",
+        "http://127.0.0.1:9901/stats/prometheus"
+      ],
+      "why": "/ready answers LIVE only once every configured listener is bound and startup has finished."
+    },
+    {
+      "prompt": "You edited envoy.yaml an hour ago and nothing changed. With curl's progress output silenced, dump the configuration the running process holds.",
+      "base": [
+        "curl",
+        "http://127.0.0.1:9901/config_dump"
+      ],
+      "flags": [
+        "-s"
+      ],
+      "extras": [
+        "http://127.0.0.1:9901/clusters",
+        "-v",
+        "http://127.0.0.1:9901/server_info",
+        "http://127.0.0.1:9901/stats/prometheus"
+      ],
+      "why": "config_dump shows the configuration loaded in memory, which can differ from the file on disk if Envoy was never restarted after an edit."
+    },
+    {
+      "prompt": "Requests return 503 with the flag UH. With curl's progress output silenced, list every cluster's endpoints and their health as Envoy sees them now.",
+      "base": [
+        "curl",
+        "http://127.0.0.1:9901/clusters"
+      ],
+      "flags": [
+        "-s"
+      ],
+      "extras": [
+        "http://127.0.0.1:9901/config_dump",
+        "-v",
+        "http://127.0.0.1:9901/server_info",
+        "http://127.0.0.1:9901/ready"
+      ],
+      "why": "Each endpoint's health_flags line reads healthy or names the reason it is out of rotation right now, not what the configuration file intends."
+    },
+    {
+      "prompt": "Pods on Kubernetes look wrong and you need the admin interface. Forward its port from the field-envoy Deployment, in namespace field-envoy, to your workstation.",
+      "base": [
+        "kubectl",
+        "port-forward",
+        "deploy/field-envoy",
+        "9901:9901"
+      ],
+      "flags": [
+        "-n field-envoy"
+      ],
+      "extras": [
+        "expose",
+        "proxy",
+        "get",
+        "describe"
+      ],
+      "why": "port-forward reaches the pod's loopback admin interface, which nothing outside the pod can otherwise connect to.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Open a TLS connection to the local listener on port 10000, sending app.example.com as the server name, to see which certificate Envoy presents.",
+      "base": [
+        "openssl",
+        "s_client"
+      ],
+      "flags": [
+        "-connect 127.0.0.1:10000",
+        "-servername app.example.com"
+      ],
+      "extras": [
+        "x509",
+        "-cert",
+        "req"
+      ],
+      "why": "-servername sends SNI, which is how Envoy chooses a filter chain on a listener that has several, so leaving it out can show you a different certificate than real clients get.",
+      "level": "advanced"
+    }
+  ]
+}

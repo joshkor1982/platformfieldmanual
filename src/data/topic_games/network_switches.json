@@ -1,0 +1,698 @@
+{
+  "order": [
+    {
+      "title": "A Switch Learning and Forwarding a Frame",
+      "steps": [
+        "The node broadcasts an ARP request for the destination's MAC address",
+        "The switch sends the request out every port in the VLAN",
+        "The destination answers",
+        "The switch records which port each MAC address sits behind",
+        "Later frames between the two go port to port"
+      ],
+      "why": "The switch cannot send a frame straight to a port until it has learned which MAC address lives there, and it only learns an address from a frame it has already seen. ARP asks who owns an IP address, so the broadcast comes first and the answer teaches the switch the second address."
+    },
+    {
+      "title": "Bring Up a New Switch From the Console",
+      "steps": [
+        "Plug in the USB serial adapter and find its device name",
+        "Open the serial console at the switch's baud rate",
+        "Give the management port an IP address",
+        "Log in over SSH and set a password or key",
+        "Save the running configuration so a reboot keeps it"
+      ],
+      "why": "A new switch has no network configuration, so the console is the only way in until the management port has an address. SSH works only after that, and nothing you typed survives a reboot until you save it, so saving comes last."
+    },
+    {
+      "title": "Recover From an Error-Disabled Port",
+      "steps": [
+        "Read the reason the switch gives for disabling the port",
+        "Remove the cause, such as a switch or bridge plugged into a host port",
+        "Shut the port",
+        "Bring the port back up",
+        "Watch that the port stays up"
+      ],
+      "why": "BPDU guard and port security disable a port for a reason, and bringing it back before the cause is gone only makes it fail again. Watching it afterward proves the cause is gone rather than paused."
+    },
+    {
+      "title": "Validate a Jumbo Frame Path",
+      "steps": [
+        "Set the MTU on every switch port, port-channel and SVI along the path",
+        "Read the MTU each port reports, since some platforms ignore the setting on switched ports",
+        "Send a don't-fragment ping with an 8972-byte payload",
+        "If it fails, send a don't-fragment ping with a 1472-byte payload",
+        "Narrow the size between the two results to find the real limit"
+      ],
+      "why": "Vendors count MTU differently, so equal numbers do not prove a match, and switches drop oversized frames without telling the sender. Only a don't-fragment ping that carries the full payload proves the path, and the 1500-sized ping tells a size limit apart from a dead path.",
+      "level": "advanced"
+    },
+    {
+      "title": "Upgrade an MLAG Pair Without an Outage",
+      "steps": [
+        "Back up both configurations to Git and verify the new image's checksum",
+        "Confirm the pair is healthy and every node bond has both links up",
+        "Upgrade and reboot the secondary switch",
+        "Wait for the secondary to rejoin with every bond showing both links",
+        "Repeat the upgrade on the primary switch"
+      ],
+      "why": "Nodes keep forwarding through the primary while the secondary reboots, and the upgrade only moves to the primary once the secondary has proven it rejoined cleanly.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Large Transfers Stall but Small Ones Work",
+      "stages": [
+        {
+          "evidence": "ping, ssh and small requests from node k8s-03 to the registry\nat 198.51.100.12 all succeed. An image pull from the registry\nhangs partway through and times out. Hosts use MTU 9000.",
+          "ask": "What do you run first?",
+          "options": [
+            [
+              "ping -c 3 -M do -s 8972 198.51.100.12",
+              true,
+              "A don't-fragment ping sized for the full 9000-byte packet shows whether the path carries it, since an oversized frame drops silently with no message back."
+            ],
+            [
+              "Read the registry's application logs",
+              false,
+              "Small requests working while big transfers hang is a known MTU pattern. Check the path before the application."
+            ],
+            [
+              "Restart the node's network interface",
+              false,
+              "Restarting the interface does not change a switch's configured MTU."
+            ],
+            [
+              "Check DNS resolution for the registry",
+              false,
+              "DNS already worked, since small requests reached the registry and started the pull."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ ping -c 3 -M do -s 8972 198.51.100.12\n3 packets transmitted, 0 received, 100% packet loss\n\n$ ping -c 3 -M do -s 1472 198.51.100.12\n3 packets transmitted, 3 received, 0% packet loss",
+          "ask": "The 1500-sized ping passes and the jumbo one vanishes. What does this tell you?",
+          "options": [
+            [
+              "One hop is too small for 9000-byte packets",
+              true,
+              "Switches drop oversized frames with no message back, so a size-dependent silent loss is how a short hop shows itself."
+            ],
+            [
+              "The registry host went down mid-test",
+              false,
+              "The small ping reached it and got answers. The registry is up."
+            ],
+            [
+              "The registry application itself is broken",
+              false,
+              "ping sits below the application. The only difference between the two tests is packet size."
+            ],
+            [
+              "The network has too much latency today",
+              false,
+              "Latency slows packets of every size. Here every small packet arrives and every large one is lost."
+            ]
+          ]
+        },
+        {
+          "evidence": "show interfaces on the switch shows Port-Channel12, the\nbundled link toward the registry node, at MTU 1500. Every\nother host-facing port-channel is at 9214.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Raise Port-Channel12's MTU to 9214",
+              true,
+              "This is the one hop left behind, and a switch port set at the platform maximum costs nothing. Raising it lets 9000-byte packets cross the whole path."
+            ],
+            [
+              "Lower every host to MTU 1500 instead",
+              false,
+              "Going to 1500 everywhere is the fallback when a hop cannot carry jumbo frames. This port can, so lowering every host throws away the benefit for no reason."
+            ],
+            [
+              "Reboot the switch to apply the MTU",
+              false,
+              "A reboot does not change a configured MTU value. The port stays at 1500 until someone sets it higher."
+            ],
+            [
+              "Add a static ARP entry for the registry",
+              false,
+              "ARP is not the issue. Frames are reaching the path and getting dropped for size, not failing to resolve an address."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Hosts in One VLAN Cannot Reach the Gateway",
+      "stages": [
+        {
+          "evidence": "Hosts in VLAN 20 reach their gateway 198.51.100.1 only some of\nthe time. Hosts in VLAN 30 on the same bonds work normally.\n$ ip neigh\n198.51.100.1 dev bond0.20 FAILED",
+          "ask": "Where do you look first?",
+          "options": [
+            [
+              "Check that each switch and trunk carries VLAN 20",
+              true,
+              "A switch or trunk that does not carry the VLAN drops that VLAN's traffic without a trace, and FAILED is what ARP looks like when nothing answers."
+            ],
+            [
+              "Restart the network interface on one host",
+              false,
+              "The host already shows it is asking and getting no answer. Restarting it does not change what the switches allow."
+            ],
+            [
+              "Check the application running on the hosts",
+              false,
+              "This fails before any application traffic. ARP to the gateway itself is failing."
+            ],
+            [
+              "Replace the network cable on an affected host",
+              false,
+              "VLAN 30 on the same physical link works, so the cable is not the problem."
+            ]
+          ]
+        },
+        {
+          "evidence": "tor-a# show vlan\n20   k8s-nodes   active   Po10, Po1000\ntor-b# show vlan\n(VLAN 20 not listed)",
+          "ask": "What does this show?",
+          "options": [
+            [
+              "VLAN 20 does not exist on tor-b at all",
+              true,
+              "A VLAN has to exist on every switch the bond lands on. Flows that take the tor-a cable work and flows on the tor-b cable are dropped, which is why it works only some of the time."
+            ],
+            [
+              "The gateway address on tor-a is wrong",
+              false,
+              "The gateway is not the question yet. The VLAN itself does not even exist on one of the two switches."
+            ],
+            [
+              "The host bond is not running LACP at all",
+              false,
+              "Nothing here points at LACP. The gap is the VLAN configuration on one switch."
+            ],
+            [
+              "The trunk's native VLAN is mismatched",
+              false,
+              "A native VLAN mismatch joins two VLANs together. Here VLAN 20 is missing outright on one switch, a different fault."
+            ]
+          ]
+        },
+        {
+          "evidence": "You add VLAN 20 on tor-b, and every host now reaches the\ngateway on each try. tor-b is scheduled to reboot for\nmaintenance tonight.",
+          "ask": "What do you do before you close the ticket?",
+          "options": [
+            [
+              "Save the running configuration on tor-b",
+              true,
+              "Commands change only the running configuration, and a reboot loads the saved one. Without a save, tonight's reboot removes VLAN 20 from tor-b again and the fault returns."
+            ],
+            [
+              "Reboot tor-b now to prove the fix holds",
+              false,
+              "The change is not saved yet, so a reboot now throws it away and brings the fault straight back. Save first."
+            ],
+            [
+              "Make VLAN 20 the native VLAN on both trunks",
+              false,
+              "The native VLAN must be an unused one with no hosts. Putting host VLAN 20 there invites VLAN hopping and does nothing for tonight's reboot."
+            ],
+            [
+              "Remove VLAN 20 from tor-a to keep them equal",
+              false,
+              "That makes the switches match by taking VLAN 20 away everywhere, so every host in it loses its gateway."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Bond Runs on One Link or Not at All",
+      "stages": [
+        {
+          "evidence": "$ cat /proc/net/bonding/bond0\nSlave Interface: enp1s0f0\n  Partner Mac Address: 6c:f1:9f:11:22:33\nSlave Interface: enp1s0f1\n  Partner Mac Address: 00:00:00:00:00:00",
+          "ask": "What does the all-zero partner MAC on the second link tell you?",
+          "options": [
+            [
+              "No LACP partner answered on that link",
+              true,
+              "A partner MAC of all zeros means the switch side of that cable never joined an LACP bundle with this host."
+            ],
+            [
+              "Both links are bundled and working normally",
+              false,
+              "A real LACP partner never reports an all-zero MAC. Only one of the two links has a partner here."
+            ],
+            [
+              "The second cable is unplugged at one end",
+              false,
+              "An unplugged cable shows as no carrier on the host, not a present link with no LACP answer."
+            ],
+            [
+              "The switch port on that link is error-disabled",
+              false,
+              "An error-disabled port usually drops the link, not stay up with no LACP partner."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ show interfaces portchannel\n No.  Team Dev         Protocol     Ports\n 0010 PortChannel0010  LACP(A)(Up)  Ethernet0(S)\n\n$ show lldp table\nEthernet0   k8s-01   enp1s0f0\nEthernet8   k8s-01   enp1s0f1",
+          "ask": "You list the PortChannel members and the LLDP neighbors on this SONiC switch. What does this show?",
+          "options": [
+            [
+              "Ethernet8 is not a member of PortChannel0010",
+              true,
+              "LLDP names the cable from enp1s0f1 to Ethernet8, and the PortChannel lists only Ethernet0. A port outside the bundle never answers LACP, so the host sees no partner there."
+            ],
+            [
+              "LACP rejected Ethernet8 for a speed mismatch",
+              false,
+              "Ethernet8 is not listed in the PortChannel at all, so LACP never had a chance to select or reject it."
+            ],
+            [
+              "The cable between enp1s0f1 and Ethernet8 is bad",
+              false,
+              "LLDP crossed that cable and named the host interface, so the link carries frames."
+            ],
+            [
+              "The host bond is not running 802.3ad mode",
+              false,
+              "The first link has an LACP partner and is selected, so the host speaks LACP."
+            ]
+          ]
+        },
+        {
+          "evidence": "The site design puts k8s-01's second link on Ethernet8. The\nswitch configuration was never updated to match.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Add Ethernet8 as a member of PortChannel0010",
+              true,
+              "Once Ethernet8 is a member, LACP on both ends agrees on the link and the switch selects it. /proc/net/bonding/bond0 then shows the same partner MAC on both links."
+            ],
+            [
+              "Switch the host bond to balance-rr",
+              false,
+              "That turns off LACP on the host, so the switch's PortChannel loses its partner on the working link as well."
+            ],
+            [
+              "Enable LACP fallback on PortChannel0010",
+              false,
+              "Fallback brings a member up when no partner answers during a network boot. Ethernet8 is not a member, so fallback never applies to it."
+            ],
+            [
+              "Enable BPDU guard on port Ethernet8",
+              false,
+              "BPDU guard protects against unexpected switches. It has nothing to do with which ports belong to a bundle."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "The MLAG Pair Reports Inactive",
+      "stages": [
+        {
+          "evidence": "Hosts lose connectivity whenever one ToR switch reboots.\ntor-a# show mlag\nState: Inactive\nPeer Link Status: Down",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Whether the peer-link member ports are all up",
+              true,
+              "An inactive MLAG state with the peer link down points straight at the cabling or configuration of the peer link itself, before anything else about the pair matters."
+            ],
+            [
+              "Whether the keepalive address is reachable",
+              false,
+              "The keepalive matters once the peer link status is known. Here the peer link itself is already reported down, which is the more direct cause."
+            ],
+            [
+              "Whether the host bonds are set up correctly",
+              false,
+              "Host bonds depend on the MLAG pair acting as one. Fix the pair first, since a broken pair explains the host symptoms on its own."
+            ],
+            [
+              "Whether spanning tree chose the wrong root",
+              false,
+              "Nothing shown points at spanning tree. The MLAG state already reports the peer link down."
+            ]
+          ]
+        },
+        {
+          "evidence": "tor-a# show port-channel summary\nPo1000  Et49(P) Et50(P)\ntor-b# show port-channel summary\nPo1000  Et47(D) Et48(D)\n\nThe peer-link cables run from Ethernet49 and Ethernet50 on tor-a\nto Ethernet49 and Ethernet50 on tor-b.",
+          "ask": "What does this tell you?",
+          "options": [
+            [
+              "tor-b's peer link uses ports with no cables",
+              true,
+              "tor-b's channel-group 1000 sits on Ethernet47 and Ethernet48, which have no cables, so its Port-Channel1000 never comes up and the pair cannot form."
+            ],
+            [
+              "tor-a has a hardware fault on its peer ports",
+              false,
+              "tor-a bundles both peer-link ports normally. The mismatch is on tor-b."
+            ],
+            [
+              "The keepalive path between the pair is down",
+              false,
+              "The peer link itself is down because tor-b's bundle uses the wrong ports. The keepalive cannot fix a peer link that never formed."
+            ],
+            [
+              "The MLAG domain-id differs between the switches",
+              false,
+              "A domain-id mismatch would not move a channel-group onto uncabled ports. The port lists show the cause directly."
+            ]
+          ]
+        },
+        {
+          "evidence": "Someone configured tor-b from a template written for a\ndifferent switch model.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Put tor-b's peer link on Ethernet49 and 50",
+              true,
+              "Moving channel-group 1000 on tor-b to the cabled ports brings the peer link up. show mlag config-sanity then lists any other setting the template left different between the two switches."
+            ],
+            [
+              "Change the domain-id on tor-b to match tor-a",
+              false,
+              "Nothing shows a domain-id mismatch. The cabled ports and the configured channel-group members do not match on tor-b."
+            ],
+            [
+              "Raise the reload-delay mlag timer on tor-b",
+              false,
+              "That timer affects how long host ports stay down after a reboot. It does nothing for a peer link on the wrong ports."
+            ],
+            [
+              "Disable dual-primary detection on the pair",
+              false,
+              "Turning that off removes a safety check instead of fixing the cause, which is the misconfigured peer-link ports."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Trunk That Leaves Out the Storage VLAN",
+      "context": "Node k8s-01 reaches its gateway on VLAN 20, but its storage address on VLAN 30 gets no answer from anything. VLAN 30 works for nodes cabled to other ports of this switch.",
+      "lines": [
+        "vlan 10",
+        "   name bmc",
+        "vlan 20",
+        "   name k8s-nodes",
+        "vlan 30",
+        "   name storage",
+        "vlan 999",
+        "   name native-unused",
+        "!",
+        "interface Ethernet2",
+        "   description k8s-01-data",
+        "   switchport mode trunk",
+        "   switchport trunk native vlan 999",
+        "   switchport trunk allowed vlan 20"
+      ],
+      "bad": 13,
+      "why": "A trunk carries only the VLANs it allows. VLAN 30 exists on the switch, but this trunk allows only VLAN 20, so every storage frame from k8s-01 is dropped at the port.",
+      "fix": "   switchport trunk allowed vlan 20,30"
+    },
+    {
+      "title": "A ToR Pair That Loses the Root Election",
+      "context": "The ToR pair was meant to always be the spanning tree root. After a cabling change elsewhere in the building, show spanning-tree reports a different switch as root.",
+      "lines": [
+        "spanning-tree mode mstp",
+        "spanning-tree mst 0 priority 32768",
+        "spanning-tree edge-port bpduguard default",
+        "!",
+        "interface Ethernet1",
+        "   spanning-tree portfast",
+        "!",
+        "interface Ethernet48",
+        "   description downstream-switch",
+        "   spanning-tree guard root"
+      ],
+      "bad": 1,
+      "why": "With every switch left at the default priority 32768, the lowest MAC address wins the root election, which can be any switch on the VLAN. Setting the ToR pair to 4096 makes it win deliberately over anything else that gets connected.",
+      "fix": "spanning-tree mst 0 priority 4096"
+    },
+    {
+      "title": "A Trunk That Opens a Path for VLAN Hopping",
+      "context": "A security review flags the trunk from tor-a to k8s-01: a crafted frame could hop into the node VLAN. The site standard keeps an unused VLAN, with no hosts, untagged on every trunk.",
+      "lines": [
+        "vlan 20",
+        "   name k8s-nodes",
+        "vlan 30",
+        "   name storage",
+        "vlan 999",
+        "   name native-unused",
+        "!",
+        "interface Ethernet2",
+        "   description k8s-01-data",
+        "   switchport mode trunk",
+        "   switchport trunk native vlan 20",
+        "   switchport trunk allowed vlan 20,30"
+      ],
+      "bad": 10,
+      "why": "The native VLAN must be an unused ID with no hosts, here 999. Setting it to VLAN 20, a VLAN that carries hosts, opens VLAN hopping: a double-tagged frame can lose its outer tag at this switch and land in VLAN 20 at the next one.",
+      "fix": "   switchport trunk native vlan 999"
+    },
+    {
+      "title": "A Node Bond That the Switch Never Bundles",
+      "context": "On the switch, PortChannel0010 toward k8s-01 stays down and lists both members as (D), never selected by LACP. Both cables test good and LLDP sees the node on each port.",
+      "lines": [
+        "network:",
+        "  version: 2",
+        "  ethernets:",
+        "    enp1s0f0: {}",
+        "    enp1s0f1: {}",
+        "  bonds:",
+        "    bond0:",
+        "      interfaces: [enp1s0f0, enp1s0f1]",
+        "      mtu: 9000",
+        "      parameters:",
+        "        mode: balance-rr",
+        "        lacp-rate: fast",
+        "        mii-monitor-interval: 100",
+        "        transmit-hash-policy: layer3+4"
+      ],
+      "bad": 10,
+      "why": "balance-rr sends frames round-robin with no LACP, so the switch never hears a partner on either port and keeps both out of the bundle. Mode 802.3ad makes the host speak LACP, which is what the switch's PortChannel waits for.",
+      "fix": "        mode: 802.3ad",
+      "level": "advanced"
+    },
+    {
+      "title": "A Playbook That Deleted VLANs Nobody Asked to Remove",
+      "context": "After running the VLAN playbook with a routine change, three VLANs not managed by this rack's NetBox group disappeared from tor-a, breaking unrelated traffic.",
+      "lines": [
+        "- name: Apply NetBox VLANs on Arista EOS",
+        "  arista.eos.eos_vlans:",
+        "    config: intended_vlans",
+        "    state: overridden",
+        "  register: eos_vlan_result",
+        "  when: ansible_network_os == 'arista.eos.eos'"
+      ],
+      "bad": 3,
+      "why": "overridden also removes every VLAN the NetBox query does not return, including VLANs this group never managed. merged only adds and updates, the safe choice until NetBox is the complete record for every VLAN on the switch.",
+      "fix": "    state: merged",
+      "level": "advanced"
+    },
+    {
+      "title": "An MLAG Pair With No Heartbeat",
+      "context": "The MLAG pair is active and the peer link is up. show mlag detail on both switches reports no heartbeat answer, yet 192.0.2.12 answers a ping sent from the MGMT VRF.",
+      "lines": [
+        "vlan 4094",
+        "   name mlag-peer",
+        "   trunk group MLAG",
+        "!",
+        "interface Vlan4094",
+        "   ip address 10.255.255.0/31",
+        "!",
+        "mlag configuration",
+        "   domain-id tor-pair",
+        "   local-interface Vlan4094",
+        "   peer-address 10.255.255.1",
+        "   peer-link Port-Channel1000",
+        "   peer-address heartbeat 192.0.2.12",
+        "   dual-primary detection delay 10 action errdisable all-interfaces"
+      ],
+      "bad": 12,
+      "why": "The heartbeat target is the peer's management address, which lives in the MGMT VRF. Without vrf MGMT, EOS looks for it in the default routing table and never reaches it, so the pair loses its second keepalive and cannot detect a dual-primary failure.",
+      "fix": "   peer-address heartbeat 192.0.2.12 vrf MGMT",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "On this SONiC switch, list one line per port naming the device and port at the far end of each cable.",
+      "base": [
+        "show",
+        "lldp",
+        "table"
+      ],
+      "extras": [
+        "vlan",
+        "brief",
+        "status"
+      ],
+      "why": "LLDP frames never cross more than one link, so each line names the far end of exactly one cable. Read it before you trust any cabling diagram."
+    },
+    {
+      "prompt": "You finished changing this SONiC switch. Write the running configuration to disk so a reboot keeps it.",
+      "base": [
+        "sudo",
+        "config",
+        "save"
+      ],
+      "flags": [
+        "-y"
+      ],
+      "extras": [
+        "reload",
+        "load",
+        "write"
+      ],
+      "why": "config save writes the running configuration to /etc/sonic/config_db.json, which the switch loads at boot. config reload does the opposite: it throws away unsaved changes."
+    },
+    {
+      "prompt": "Create VLAN 20 on this SONiC switch.",
+      "base": [
+        "sudo",
+        "config",
+        "vlan",
+        "add",
+        "20"
+      ],
+      "extras": [
+        "del",
+        "member",
+        "portchannel"
+      ],
+      "why": "config vlan add creates the VLAN on the switch. Ports join it afterwards with config vlan member add."
+    },
+    {
+      "prompt": "BPDU guard shut Ethernet0 after someone plugged a small switch into it. The switch is gone and the port is shut. Bring the port back up.",
+      "base": [
+        "sudo",
+        "config",
+        "interface",
+        "startup",
+        "Ethernet0"
+      ],
+      "extras": [
+        "shutdown",
+        "vlan",
+        "mtu"
+      ],
+      "why": "startup re-enables the port. Run it only after the cause, such as a BPDU from a bridged host, is gone, or the port shuts itself down again."
+    },
+    {
+      "prompt": "Hosts use MTU 9000. Prove a full 9000-byte packet crosses the path to 198.51.100.12 without being split, sending three probes.",
+      "tiles": ["ping", "-c 3", "-M do", "-s 8972", "198.51.100.12"],
+      "extras": ["-s 9000", "-M dont", "-s 1472"],
+      "why": "-M do forbids fragmenting, so an oversized packet fails instead of being split. A 9000-byte IPv4 packet holds 8972 bytes of payload once the 20-byte IP header and 8-byte ICMP header are counted.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Ethernet4 toward a node still reports MTU 1500 while the hosts send 9000-byte packets. Raise it to this platform's maximum, 9100.",
+      "base": [
+        "sudo",
+        "config",
+        "interface",
+        "mtu",
+        "Ethernet4",
+        "9100"
+      ],
+      "extras": [
+        "vlan",
+        "ip",
+        "portchannel"
+      ],
+      "why": "mtu takes the interface name and the value directly. A switch port set above the hosts costs nothing, so use the platform maximum and let the hosts decide the packet size.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Make Ethernet0 an untagged member of VLAN 10.",
+      "base": [
+        "sudo",
+        "config",
+        "vlan",
+        "member",
+        "add",
+        "10",
+        "Ethernet0"
+      ],
+      "flags": [
+        "-u"
+      ],
+      "extras": [
+        "-m",
+        "del",
+        "PortChannel0010"
+      ],
+      "why": "-u marks the membership as untagged, which makes VLAN 10 this port's access VLAN.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Add Ethernet4 as a member of PortChannel0010.",
+      "base": [
+        "sudo",
+        "config",
+        "portchannel",
+        "member",
+        "add",
+        "PortChannel0010",
+        "Ethernet4"
+      ],
+      "extras": [
+        "vlan",
+        "mclag",
+        "-m"
+      ],
+      "why": "member add joins a physical port to an already created PortChannel, so LACP can bundle it with the others.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Put VLANs 20 and 30 on the bundle PortChannel0010 as tagged VLANs, so both member ports carry them.",
+      "base": [
+        "sudo",
+        "config",
+        "vlan",
+        "member",
+        "add",
+        "PortChannel0010"
+      ],
+      "flags": [
+        "-m 20,30"
+      ],
+      "extras": [
+        "Ethernet4",
+        "-u 20,30",
+        "portchannel"
+      ],
+      "why": "VLANs go on the PortChannel, not on its member ports, so the bundle carries them over whichever member a flow hashes onto.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Create PortChannel0010 with LACP fallback enabled for PXE booting.",
+      "base": [
+        "sudo",
+        "config",
+        "portchannel",
+        "add",
+        "PortChannel0010"
+      ],
+      "flags": [
+        "--fallback true"
+      ],
+      "extras": [
+        "member",
+        "mclag",
+        "-u"
+      ],
+      "why": "fallback lets one member come up without an LACP partner, so firmware can PXE boot before the installed OS starts its own bond.",
+      "level": "advanced"
+    }
+  ]
+}

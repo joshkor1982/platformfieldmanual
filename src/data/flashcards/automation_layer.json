@@ -1,0 +1,197 @@
+{
+  "title": "Choosing Your Automation Layer",
+  "cards": [
+    {
+      "name": "Declarative Tool",
+      "group": "Core Concepts",
+      "answer": "takes a description of the end state and works out the steps itself",
+      "note": "A declarative tool compares the description against the real system first, then changes only what differs, which is why rerunning it safely corrects drift. Terraform, OpenTofu, Pulumi and most Ansible modules all work this way, even though Ansible's own task list still runs in a fixed order."
+    },
+    {
+      "name": "Imperative Tool",
+      "group": "Core Concepts",
+      "answer": "runs the steps you write, in the order you wrote them",
+      "note": "A shell script that installs a package, copies a file and restarts a service is the plain example. Rerunning it repeats every step, while a declarative tool compares first and changes only what differs."
+    },
+    {
+      "name": "One-Shot Tool",
+      "group": "Core Concepts",
+      "answer": "acts only when someone runs it, with nothing watching between runs",
+      "note": "Terraform's plan and Ansible's playbook run are the clearest examples, giving a person something to review before anything changes. That review step suits a layer that changes rarely and breaks badly, such as a network, far better than a controller that acts on its own."
+    },
+    {
+      "name": "Continuous Tool",
+      "group": "Core Concepts",
+      "answer": "a controller that compares declaration to reality on a timer and corrects it",
+      "note": "Kubernetes controllers, Crossplane, Cluster API, Argo CD and Flux all work as continuous tools, repairing a change nobody asked for without anyone running a command. A continuous tool fits a layer that changes often and must stay correct, where waiting for someone to notice drift would be too slow."
+    },
+    {
+      "name": "Drift",
+      "group": "Core Concepts",
+      "answer": "any difference between the declaration and the real system the tool did not make",
+      "note": "A setting someone changed by hand during an incident is the clearest example, and it is exactly what a reconcile loop or a scheduled plan exists to catch. Deciding whether a tool may correct drift automatically or must wait for a person is a separate question from merely detecting drift."
+    },
+    {
+      "name": "One Owner per Resource",
+      "group": "Core Concepts",
+      "answer": "every resource has exactly one tool whose declaration decides its shape",
+      "note": "When two tools both write the same object, each one reverts what the other just did, producing a change that flips back and forth with no error message at all. The fix is always the same: pick one owner, then release the resource from every other tool without deleting it."
+    },
+    {
+      "name": "Hand-Off",
+      "group": "Core Concepts",
+      "answer": "the point where one tool's result becomes the next tool's input",
+      "note": "A good hand-off passes data, such as an address, an identifier or a file committed to Git, never shared ownership of the same object. Naming the exact format of every arrow in a platform diagram is the quickest way to prove no two tools are sharing one resource."
+    },
+    {
+      "name": "Machines and Firmware layer",
+      "group": "Platform Layers",
+      "answer": "physical servers and their boot settings, below anything the operating system controls",
+      "note": "BIOS settings, disk layout and network boot entries sit here, set through each server's management controller by a provisioning system. Configuring each server by hand through its web page is the trap, since a reinstall must not need someone at the rack."
+    },
+    {
+      "name": "Operating System layer",
+      "group": "Platform Layers",
+      "answer": "packages, users and services inside each long-lived host, usually owned by Ansible",
+      "note": "Packages, users, services and kernel settings on each long-lived host live here. Terraform remote-exec provisioners are the trap, because they run once at creation and never again."
+    },
+    {
+      "name": "Cloud and Network Resources layer",
+      "group": "Platform Layers",
+      "answer": "accounts, networks, DNS and storage, owned by OpenTofu or Terraform with a reviewed plan",
+      "note": "These change rarely but can break a whole site, so a reviewed plan beats a controller acting alone. Pulumi suits a team of programmers, and Crossplane suits resources application teams request themselves."
+    },
+    {
+      "name": "Clusters layer",
+      "group": "Platform Layers",
+      "answer": "groups of machines that run containers, built by OpenTofu when the cloud manages them",
+      "note": "A managed cloud cluster is one more cloud resource, so OpenTofu or Terraform builds it, and Cluster API suits many clusters or your own hardware. Hand-run setup commands on each node are the pattern to avoid, since nothing can check or rebuild them."
+    },
+    {
+      "name": "Workloads layer",
+      "group": "Platform Layers",
+      "answer": "the applications themselves, deployed from Git by a controller such as Argo CD",
+      "note": "Each Git commit becomes deploy history and each revert another commit, with drift repaired continuously. Deploying every service through Terraform is the pattern to avoid, because every plan refreshes every release."
+    },
+    {
+      "name": "Ongoing Reconciliation layer",
+      "group": "Platform Layers",
+      "answer": "the loops and scheduled checks that keep every layer matching its description",
+      "note": "No layer is exempt from a check, and no alternative replaces one. A layer nothing checks drifts without anyone noticing until an incident exposes it."
+    },
+    {
+      "name": "Terraform and OpenTofu",
+      "group": "Tools",
+      "answer": "declarative one-shot tools for cloud accounts, networks and managed clusters",
+      "note": "Terraform or OpenTofu's plan step shows every create, change and destroy before anything happens, fitting long-lived infrastructure a person should review first. This approach hurts once a configuration grows large, because every plan reads every resource in it, and one bad change can block everyone sharing that same state."
+    },
+    {
+      "name": "Ansible",
+      "group": "Tools",
+      "answer": "connects over SSH and runs ordered tasks inside an existing machine",
+      "note": "Ansible needs no agent on the target, only SSH and Python, and most of its modules check the target first so a second run changes only what still differs. Ansible records no state of its own, so removing a task later never removes whatever that task had already created."
+    },
+    {
+      "name": "Argo CD and Flux",
+      "group": "Tools",
+      "answer": "GitOps controllers that keep a cluster's applications matching what Git holds",
+      "note": "Each Git commit becomes deploy history, and a revert is one more commit. Something outside the cluster installs the controller once, and after that it manages its own upgrades from Git."
+    },
+    {
+      "name": "Pulumi",
+      "group": "Tools",
+      "answer": "does the same job as Terraform but written in a general purpose language",
+      "note": "Writing the declaration in a real language gives a team loops, functions and type checking, which rewards infrastructure with a lot of repeating logic. Pulumi hurts once the people maintaining that code are not programmers, since a reviewer then has to read code to see what the change creates."
+    },
+    {
+      "name": "tofu plan",
+      "group": "Move and Drift Commands",
+      "answer": "lists every create, change and destroy before anything happens",
+      "note": "Reading the plan is the review step that suits layers that change rarely and break badly, such as networks. Read its destroys before you merge any change that removes code, since removing a declaration usually deletes the real thing."
+    },
+    {
+      "name": "tofu plan -detailed-exitcode",
+      "group": "Move and Drift Commands",
+      "answer": "turns a detected infrastructure drift into an exit code a job can alert on",
+      "note": "An exit code of zero means nothing changed, while a two means real drift was found, which a scheduled pipeline job can treat as an alert worth raising. Any other exit code usually signals a failed check instead of drift, so read the actual output before assuming the worst."
+    },
+    {
+      "name": "ansible-playbook --check --diff",
+      "group": "Move and Drift Commands",
+      "answer": "previews what a playbook would change on a host without changing it",
+      "note": "Running this command on a schedule gives a one-shot tool the same kind of drift visibility a continuous controller reports on its own. Any count above zero for changed tasks in the summary at the end is the actual signal that something drifted since the last real run."
+    },
+    {
+      "name": "removed block",
+      "group": "Move and Drift Commands",
+      "answer": "releases a resource from Terraform state in review without destroying the real thing",
+      "note": "Pairing the removed block with destroying set to false is what protects the real object, since forgetting that setting lets a plain removal delete the thing. Deleting the matching resource declaration in that same reviewed change is what stops the next run from recreating it all over again."
+    },
+    {
+      "name": "Two Tools Owning the Same Resource",
+      "group": "Anti-Patterns",
+      "answer": "an overlap where each writer keeps reverting the other's change, with no error shown",
+      "note": "A node pool size that Terraform sets and an autoscaler also adjusts is a common shape, where the next plan shrinks the pool back. Pick one owner, and when another actor changes a field on purpose, tell the owner to ignore that field, such as ignore_changes in Terraform."
+    },
+    {
+      "name": "Hand Fix Left Out of Code",
+      "group": "Anti-Patterns",
+      "answer": "an emergency change made on the live system and never written into the declaration",
+      "note": "The next Ansible run, apply or reconcile puts the old value back, and the incident returns. Write the fix into the declaration the same day, and pause the tool on purpose if you need time."
+    },
+    {
+      "name": "Ansible Creating Cloud Resources",
+      "group": "Anti-Patterns",
+      "answer": "building infrastructure with ordered tasks that keep no record of what exists",
+      "note": "Because nothing records what got created, removing the task later leaves the resource running and billed, with no list of what still exists. Renaming a resource in a later task can even create a second copy, since nothing before it can prove the first was ever there."
+    },
+    {
+      "name": "Terraform Managing In-Cluster Applications",
+      "group": "Anti-Patterns",
+      "answer": "deploying every app through one infrastructure state, so each plan rereads every release",
+      "note": "Every plan refreshes every release tracked in that one state, so a single application change ends up waiting on every other one in the batch. Nothing corrects a hand edit between two applies either, which is exactly the continuous repair job a GitOps controller is built to do instead."
+    },
+    {
+      "name": "Packer",
+      "group": "Tools",
+      "answer": "boots a temporary machine, runs provisioners, and saves the result as an image",
+      "note": "Moving configuration out of runtime and into a tested image means a new node carries no drift at all on its first day. Packer cannot fix a machine that is already running, since changing the image afterward does nothing until that machine is rebuilt from the newer version.",
+      "level": "advanced"
+    },
+    {
+      "name": "Crossplane",
+      "group": "Tools",
+      "answer": "controllers inside a cluster that create and continuously reconcile external resources",
+      "note": "A platform team can define a small self-service API with Crossplane, such as a database request, that application teams then call with an ordinary apply. Crossplane depends on the health of the cluster it runs inside, so losing that one cluster stops every one of its reconciliations at once.",
+      "level": "advanced"
+    },
+    {
+      "name": "Cluster API",
+      "group": "Tools",
+      "answer": "describes Kubernetes clusters themselves as objects a management cluster builds",
+      "note": "Cluster API's management cluster builds and repairs the workload clusters underneath it, replacing failed machines and rolling upgrades node by node with nobody watching. Running only one cluster total makes Cluster API a poor fit, since adopting it still means operating a second cluster to manage the first.",
+      "level": "advanced"
+    },
+    {
+      "name": "pulumi refresh --preview-only",
+      "group": "Move and Drift Commands",
+      "answer": "shows the gap between recorded state and live resources without saving it",
+      "note": "The command shows exactly where live resources have drifted from what was last recorded, without writing any of those differences back into the saved state. Pairing a plain preview with a flag that expects no changes instead is the stricter check worth running as part of a scheduled drift job.",
+      "level": "advanced"
+    },
+    {
+      "name": "clusterctl move",
+      "group": "Move and Drift Commands",
+      "answer": "moves Cluster API's own objects to a different management cluster",
+      "note": "clusterctl move can carry every Cluster API object to a different management cluster, which matters when that first cluster needs replacing. The project is explicit that clusterctl move was never designed as a backup and restore tool, so treat it as a migration step, not a recovery plan.",
+      "level": "advanced"
+    },
+    {
+      "name": "Crossplane Control Plane Risk",
+      "group": "Anti-Patterns",
+      "answer": "losing the cluster that runs Crossplane itself stops every reconciliation at once",
+      "note": "Rebuilding the Crossplane control plane cluster from Git without keeping its external name annotations can make Crossplane create duplicate resources with new cloud provider identifiers. Building that cluster with a tool outside Crossplane, and keeping every definition in Git, is what lets a lost control plane be rebuilt safely.",
+      "level": "advanced"
+    }
+  ]
+}

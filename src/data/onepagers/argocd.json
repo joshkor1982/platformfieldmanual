@@ -1,0 +1,124 @@
+{
+  "title": "Argo CD",
+  "one_line": "Argo CD keeps a Kubernetes cluster, the system running your containers, matching the settings files stored in a Git repository, so every change is a commit.",
+  "panels": [
+    {
+      "title": "Role of Argo CD",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Commit to Git", "Argo CD notices", "Cluster updated"]
+      },
+      "bullets": [
+        "You describe your apps in files kept in a Git repository.",
+        "Argo CD runs inside the cluster and pulls those files itself.",
+        "A production change becomes a commit, and undoing it is a revert."
+      ]
+    },
+    {
+      "title": "The Application",
+      "diagram": {
+        "kind": "stack",
+        "container": "Application",
+        "nodes": ["Source: Git folder", "Destination: cluster"],
+        "note": "Example: apps/web in fleet.git deploys to namespace web."
+      },
+      "bullets": [
+        "An Application tells Argo CD what to deploy and where.",
+        "The source is a folder of files in Git or a packaged chart.",
+        "The destination is a cluster and a namespace, a named area inside it."
+      ]
+    },
+    {
+      "title": "Compare and Apply",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Clone Git", "Render files", "Compare to live", "Apply difference"]
+      },
+      "bullets": [
+        "Argo CD clones the repository and renders the final files.",
+        "It compares them with what runs and applies only the difference.",
+        "It rechecks every three minutes, or at once when Git reports a push."
+      ]
+    },
+    {
+      "title": "Sync and Health",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["Synced", "OutOfSync", "Healthy", "Degraded"]
+      },
+      "bullets": [
+        "Synced means the cluster matches Git; OutOfSync means it differs.",
+        "Health says whether the deployed things work, not whether they match.",
+        "An app can be Synced and Degraded when its containers keep crashing."
+      ]
+    },
+    {
+      "title": "Automatic or Manual",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["Manual sync", "Automated sync", "Prune", "Self-heal"]
+      },
+      "bullets": [
+        "Manual sync waits for someone to press sync or run the command.",
+        "Automated sync applies each Git change on its own.",
+        "Prune deletes what left Git; self-heal undoes hand edits. Both start off."
+      ]
+    },
+    {
+      "title": "Roll Back Safely",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Bad deploy", "Turn off auto", "Roll back", "Revert in Git"]
+      },
+      "bullets": [
+        "Rollback reapplies an earlier deploy from Argo CD's history.",
+        "It refuses while automated sync is on, so turn that off first.",
+        "Then revert the commit in Git and turn automation back on."
+      ]
+    },
+    {
+      "title": "Projects Set Limits",
+      "diagram": {
+        "kind": "stack",
+        "container": "Project",
+        "nodes": ["Allowed repos", "Allowed clusters", "Allowed namespaces", "Sync windows"],
+        "note": "A team's apps can touch only what its project allows."
+      },
+      "bullets": [
+        "A project limits which repos, clusters and namespaces its apps use.",
+        "Sync windows set the hours when syncs are allowed or blocked."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["Missing namespace", "Endless OutOfSync", "Orphaned resources"]
+      },
+      "bullets": [
+        "First sync fails on a missing namespace: add CreateNamespace=true.",
+        "OutOfSync after every sync: an autoscaler changed replicas; ignore that field.",
+        "Deleting an app without its finalizer leaves its resources running."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "argocd login <server> --sso", "does": "Sign in" },
+    { "code": "argocd app list", "does": "List apps and status" },
+    { "code": "argocd app get <app>", "does": "Show one app's status" },
+    { "code": "argocd app diff <app>", "does": "Diff Git against live" },
+    { "code": "argocd app sync <app> --dry-run", "does": "Preview a sync" },
+    { "code": "argocd app sync <app>", "does": "Apply a sync" },
+    { "code": "argocd app history <app>", "does": "Show deploy history" },
+    { "code": "argocd app rollback <app> <id>", "does": "Roll back a deploy" }
+  ],
+  "nuggets": [
+    "Flux does the same job with no UI or API server.",
+    "Delete argocd-initial-admin-secret after the first sign-in.",
+    "Only the three newest minor releases get fixes; upgrade often.",
+    "argocd app diff exits with 1 when a difference exists.",
+    "Define Applications as YAML in Git; CLI creation is for labs.",
+    "Run argocd admin export for a backup before any upgrade."
+  ],
+  "remember": "Change the cluster by committing to Git, never by hand."
+}

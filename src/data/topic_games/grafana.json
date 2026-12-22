@@ -1,0 +1,382 @@
+{
+  "order": [
+    {
+      "title": "Getting a First Dashboard on the Screen",
+      "steps": [
+        "Start Grafana and open port 3000 in your browser",
+        "Sign in as admin with password admin and set a new password",
+        "Add a Prometheus data source and check that it connects",
+        "Create a dashboard and add a panel with a query",
+        "Set the panel's unit and save the dashboard"
+      ],
+      "why": "You can only sign in once the server is running, and a panel has nothing to query until a data source exists. The unit and the save come last, because they finish a panel that already draws."
+    },
+    {
+      "title": "Changing the Address of a File-Loaded Data Source",
+      "steps": [
+        "Edit the url in the data source file under provisioning/datasources/",
+        "Reload provisioned data sources so Grafana reads the file again",
+        "Run the data source's health check and confirm it passes",
+        "Open a dashboard that uses the data source and confirm the panels draw"
+      ],
+      "why": "Grafana reads data source files only at startup, so the edit does nothing until a reload applies it. Only after the reload does the health check test the new address. Trust the panels once that check passes."
+    },
+    {
+      "title": "Narrowing Down a Broken Dashboard Before Changing Anything",
+      "steps": [
+        "Call /api/health to confirm Grafana and its database answer",
+        "Run the health check of the data source behind the dashboard",
+        "Read the dashboard's saved time range and variables",
+        "Run one panel's query directly against the data source"
+      ],
+      "why": "Each check rests on the one before it: a data source check means nothing if Grafana itself is down, and a time range only matters once the data source answers. Running the raw query last tells you whether the problem is upstream of Grafana."
+    },
+    {
+      "title": "Upgrading Grafana So You Can Roll Back",
+      "steps": [
+        "Take a snapshot of the live database with sqlite3 .backup",
+        "Check the snapshot prints ok from PRAGMA integrity_check",
+        "Start the new Grafana version, which migrates the database schema forward",
+        "Call /api/health and confirm the new version and a database status of ok"
+      ],
+      "why": "Grafana migrates the schema forward when the new version starts, so the old version cannot read the database afterward. The only way back is a checked backup taken before that first start.",
+      "level": "advanced"
+    },
+    {
+      "title": "Restoring a SQLite Backup on a Package Install",
+      "steps": [
+        "List the backups and pick the one taken before the change you are undoing",
+        "Check that backup with sqlite3 -readonly and PRAGMA integrity_check",
+        "Stop the grafana-server service",
+        "Copy the chosen backup over grafana.db",
+        "Give the file back to the grafana user with chown",
+        "Start the grafana-server service"
+      ],
+      "why": "You check the backup before you touch anything, because a bad copy is worse than the current state. Stop Grafana while you replace the live file. The restored file must belong to the grafana user before the service starts, or Grafana cannot write to it.",
+      "level": "advanced"
+    },
+    {
+      "title": "Provisioning an Alert That Reaches Someone",
+      "steps": [
+        "Write query step A that returns one number per series",
+        "Write threshold expression C that compares A against the limit",
+        "Set the rule's condition to C",
+        "Provision the contact point that posts to the on-call channel",
+        "Provision the notification policy that routes alerts to that contact point",
+        "Watch the rule's state through the Prometheus-compatible rules endpoint"
+      ],
+      "why": "The threshold needs the query's number before it can compare anything, and condition can only name a step that exists. A policy routes to a contact point by name, so the contact point comes first, and checking state last confirms Grafana loaded the whole chain.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Every Panel Shows No Data",
+      "stages": [
+        {
+          "evidence": "A dashboard that worked last month now shows\nNo data in every panel. The data source health\ncheck passes, and other dashboards on the same\ndata source draw normally.",
+          "ask": "What do you check first?",
+          "options": [
+            ["Read the dashboard's saved time range", true, "A healthy data source that serves other dashboards points at something saved in this one dashboard, and a stale time range is the most common such cause. The API shows it: fetch the dashboard by uid and read .dashboard.time with jq."],
+            ["Restart Grafana and reload the dashboard", false, "Other dashboards draw normally, so the server is fine; a restart changes nothing saved in this dashboard."],
+            ["Provision the data source again from its file", false, "The health check passes and other dashboards use the same connection without trouble, so the data source is not the problem."],
+            ["Rewrite the query in every one of its panels", false, "Every panel failing at once points at something they all share, not at each query separately."]
+          ]
+        },
+        {
+          "evidence": "The saved range is from 2026-10-01 to\n2026-10-02, an absolute range someone saved\nwhile testing.",
+          "ask": "What is the fix?",
+          "options": [
+            ["Set the default range to now-6h to now and save", true, "An absolute range always shows the same old window; a relative range moves with the clock, so the panels show current data again."],
+            ["Lower the timeInterval on the Prometheus data source", false, "timeInterval sets the smallest query step, not which window of time the dashboard asks for."],
+            ["Refresh the dashboard every 5 seconds instead", false, "Refreshing more often reruns the same queries over the same old window and still finds nothing new."],
+            ["Build the whole dashboard again from scratch", false, "That throws away working panels to fix one saved field."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Panels Show Connection Refused",
+      "stages": [
+        {
+          "evidence": "Grafana runs in a container. Prometheus runs on another\nhost, 192.0.2.10, port 9090. Every panel shows connection\nrefused, and the data source health check fails.",
+          "ask": "Where do you look first?",
+          "options": [
+            ["The url saved in the Prometheus data source", true, "Every panel fails the same way and so does the health check, so the shared connection is the suspect. Its url tells Grafana where to send each query."],
+            ["The saved time range on each dashboard", false, "A stale time range gives No data, not connection refused. The error says nothing answered at the address."],
+            ["The unit set in the options of each panel", false, "The unit only formats numbers that arrive. No numbers arrive here, because the connection fails."],
+            ["The Grafana sign-in page and the browser's cookies", false, "You are signed in and the panels load; the failure is between Grafana and Prometheus."]
+          ]
+        },
+        {
+          "evidence": "The data source url is http://localhost:9090.",
+          "ask": "Why does that address fail?",
+          "options": [
+            ["In the container, localhost is Grafana itself", true, "The Grafana server sends the query, and inside its container localhost means that same container, where nothing listens on 9090. Prometheus is on 192.0.2.10."],
+            ["Port 9090 is closed in the browser's firewall", false, "Your browser talks only to Grafana on port 3000. It never connects to Prometheus, so its firewall is not involved."],
+            ["Prometheus does not accept queries from Grafana", false, "Nothing points at Prometheus refusing Grafana; the address leads to the wrong machine before Prometheus sees anything."],
+            ["localhost works only after a Grafana restart", false, "A restart does not change what localhost means inside the container. The url still points at Grafana itself."]
+          ]
+        },
+        {
+          "evidence": "You change the url to http://192.0.2.10:9090 and save.\nThe health check still fails, now with a timeout.",
+          "ask": "Where do you test the network path from?",
+          "options": [
+            ["From inside the Grafana container, with wget", true, "The Grafana server makes the request, so the test has to run where Grafana runs: docker exec grafana wget -q -O- http://192.0.2.10:9090/-/ready. A timeout there points at a firewall or network rule."],
+            ["From your laptop's browser at the same url", false, "Your laptop may reach Prometheus while the container cannot. That test proves your path, not Grafana's."],
+            ["From the Prometheus host, with curl localhost", false, "That shows Prometheus is up on its own host, but says nothing about whether Grafana's container can reach it."],
+            ["From the sign-in page after a Grafana restart", false, "A restart reads the same url and meets the same blocked path, so it tests nothing new."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Login Loops Behind the Proxy",
+      "stages": [
+        {
+          "evidence": "After moving Grafana behind an nginx proxy that\nterminates TLS, signing in returns to the login\npage every time. The password is correct.",
+          "ask": "Where do you look first?",
+          "options": [
+            ["Grafana's root_url against the address users type", true, "Grafana sets cookies and redirects for the address it believes users see, which root_url sets. When that disagrees with what the browser and the proxy use, the session never sticks. Compare serve_from_sub_path and the proxy's Host and X-Forwarded-Proto headers at the same time."],
+            ["The admin password stored in the database", false, "Grafana accepts the password; the loop happens after sign-in."],
+            ["The browser's cookies, by clearing them all", false, "Grafana sets the same wrong cookie again on the next attempt."],
+            ["The health checks of every data source in use", false, "Data sources have nothing to do with signing in."]
+          ]
+        },
+        {
+          "evidence": "root_url is https://grafana.example.org/. The\nproxy forwards plain HTTP and sets no\nX-Forwarded-Proto header.",
+          "ask": "What is the fix?",
+          "options": [
+            ["Add proxy_set_header X-Forwarded-Proto $scheme to nginx", true, "The header tells Grafana that the user's browser used HTTPS, which matches root_url and lets the cookie and redirect agree."],
+            ["Change root_url to start with http:// to match the proxy", false, "Users reach Grafana over HTTPS, so an http root_url breaks links and OAuth callbacks in a new way."],
+            ["Set serve_from_sub_path = true in grafana.ini", false, "Grafana serves nothing under a sub-path here; the mismatch is the scheme."],
+            ["Switch the sign-in from OAuth to basic auth", false, "The origin mismatch breaks the session whatever the sign-in method."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Alert Stays in Pending",
+      "stages": [
+        {
+          "evidence": "A rule with for: 10m and a 0.05 threshold has\nshown pending for an hour and never fires, even\nthough the error ratio graph looks high.",
+          "ask": "What do you check first?",
+          "options": [
+            ["Watch the rule's state over several evaluations", true, "Query the Prometheus-compatible rules endpoint several times and read state, health and lastError. Watching state across several evaluations shows whether the condition holds steadily or keeps resetting the for timer."],
+            ["Shorten for: 10m to 1m so it can fire sooner", false, "That hides the behavior instead of finding out why the condition never holds for ten minutes."],
+            ["Delete the rule and provision it again from file", false, "The same rule loads with the same behavior, and you learn nothing."],
+            ["Check the webhook URL on the contact point", false, "A contact point only matters after the rule fires; this rule has not fired."]
+          ]
+        },
+        {
+          "evidence": "Across evaluations one minute apart, the ratio\nreads 0.06, 0.04, 0.07, 0.03, 0.06.",
+          "ask": "What is the cause, and the fix?",
+          "options": [
+            ["It is flapping; widen the window or move the threshold", true, "Every reading under 0.05 is a false evaluation that resets the ten-minute timer, so the rule can never stay true long enough to fire. Widen the query's time window, or pick a threshold the value stays above while the problem lasts."],
+            ["noDataState is set wrong for this kind of query", false, "Every evaluation returns a number, so the no-data setting never comes into play."],
+            ["The notification policy groups the alert away", false, "Policies act on alerts that already fire; this one is still pending."],
+            ["Evaluating every 1m is too often; switch to 5m", false, "Evaluating less often only samples the same oscillating value less often; it does not stop it dipping under the threshold."]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Data Source That Points at the Grafana Container",
+      "context": "Grafana runs in a container. Prometheus runs on another host, 192.0.2.10, port 9090. The data source health check fails with connection refused.",
+      "lines": [
+        "apiVersion: 1",
+        "datasources:",
+        "  - name: Prometheus",
+        "    type: prometheus",
+        "    access: proxy",
+        "    uid: prometheus-main",
+        "    url: http://localhost:9090",
+        "    isDefault: true"
+      ],
+      "bad": 6,
+      "why": "In proxy mode the Grafana server makes the request, and inside a container localhost means the Grafana container itself, where nothing listens on 9090. The URL must be one the Grafana server can reach.",
+      "fix": "    url: http://192.0.2.10:9090"
+    },
+    {
+      "title": "A Dashboard Saved With a Fixed Time Window",
+      "context": "A dashboard that worked last month shows No data in every panel. The data source health check passes, and other dashboards on it draw normally.",
+      "lines": [
+        "{",
+        "  \"uid\": \"node-health\",",
+        "  \"title\": \"Node Health\",",
+        "  \"time\": { \"from\": \"2026-10-01T00:00:00Z\", \"to\": \"2026-10-02T00:00:00Z\" },",
+        "  \"refresh\": \"30s\",",
+        "  \"panels\": [",
+        "    { \"type\": \"timeseries\", \"title\": \"CPU busy per host\" },",
+        "    { \"type\": \"stat\", \"title\": \"Hosts up\" }",
+        "  ]",
+        "}"
+      ],
+      "bad": 3,
+      "why": "Someone saved an absolute range while testing, so every panel asks for one day in October and finds nothing newer. A relative range such as now-6h to now moves with the clock and shows current data.",
+      "fix": "  \"time\": { \"from\": \"now-6h\", \"to\": \"now\" },"
+    },
+    {
+      "title": "A Data Source That Exposes Its Address to Every Viewer",
+      "context": "A security review finds that viewers' browsers send panel queries straight to the Prometheus server instead of to Grafana.",
+      "lines": [
+        "apiVersion: 1",
+        "datasources:",
+        "  - name: Prometheus",
+        "    type: prometheus",
+        "    access: direct",
+        "    uid: prometheus-main",
+        "    url: http://192.0.2.10:9090",
+        "    isDefault: true",
+        "    editable: false"
+      ],
+      "bad": 4,
+      "why": "In direct mode the browser calls the data source itself, so every viewer sees its URL and any credentials. Proxy mode has the Grafana server make the call, and the browser only ever talks to Grafana.",
+      "fix": "    access: proxy"
+    },
+    {
+      "title": "A Dashboard Provider That Keeps Deleted Dashboards",
+      "context": "The team deleted a dashboard's JSON file from the platform folder last week. The dashboard still appears in Grafana.",
+      "lines": [
+        "apiVersion: 1",
+        "providers:",
+        "  - name: default",
+        "    orgId: 1",
+        "    type: file",
+        "    disableDeletion: true",
+        "    updateIntervalSeconds: 30",
+        "    allowUiUpdates: false",
+        "    options:",
+        "      path: /var/lib/grafana/dashboards/platform",
+        "      foldersFromFilesStructure: true"
+      ],
+      "bad": 5,
+      "why": "disableDeletion: true keeps a dashboard in Grafana after you remove its file. With false, removing the file removes the dashboard on the next scan.",
+      "fix": "    disableDeletion: false"
+    },
+    {
+      "title": "A Chained Variable That Empties on Multiple Selections",
+      "context": "Picking one env fills the host dropdown. Picking two envs, or All, leaves the host dropdown empty.",
+      "lines": [
+        "{",
+        "  \"name\": \"host\",",
+        "  \"type\": \"query\",",
+        "  \"datasource\": { \"uid\": \"prometheus-main\" },",
+        "  \"query\": \"label_values(up{env=\\\"$env\\\"}, instance)\",",
+        "  \"refresh\": 2",
+        "}"
+      ],
+      "bad": 4,
+      "why": "A multi-value or All selection expands to a regular expression such as prod|staging. The = matcher compares it as a literal string and matches nothing; =~ treats it as a pattern.",
+      "fix": "  \"query\": \"label_values(up{env=~\\\"$env\\\"}, instance)\",",
+      "level": "advanced"
+    },
+    {
+      "title": "An Alert Rule That Fires Below Its Threshold",
+      "context": "The error ratio sits near 0.01, well under the 0.05 threshold, yet the rule fires around the clock.",
+      "lines": [
+        "apiVersion: 1",
+        "groups:",
+        "  - orgId: 1",
+        "    name: http-errors",
+        "    rules:",
+        "      - uid: http-error-ratio",
+        "        title: HTTP error ratio high",
+        "        condition: A",
+        "        for: 10m",
+        "        data:",
+        "          - refId: A",
+        "            datasourceUid: prometheus-main",
+        "          - refId: C",
+        "            datasourceUid: __expr__",
+        "            model:",
+        "              type: threshold",
+        "              expression: A"
+      ],
+      "bad": 7,
+      "why": "condition names the step whose result decides whether the rule fires. A is the raw ratio, and any value above zero counts as firing; C is the threshold step that compares A against 0.05.",
+      "fix": "        condition: C",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Check that the Grafana server at 192.0.2.30 is up and can reach its own database.",
+      "base": ["curl", "http://192.0.2.30:3000/api/health"],
+      "flags": ["-s"],
+      "extras": ["http://192.0.2.30:3000/api/search", "http://192.0.2.10:9090/-/ready", "-X POST"],
+      "why": "/api/health answers with the running version and whether the backing database is ok, and it needs no sign-in. Check it first, because every other check depends on the server being up."
+    },
+    {
+      "prompt": "List dashboards and folders from a script that authenticates with a service account token.",
+      "base": ["curl", "http://192.0.2.30:3000/api/search"],
+      "flags": ["-s", "-H 'Authorization: Bearer <token>'"],
+      "extras": ["-u admin:<password>", "-X POST", "http://192.0.2.30:3000/api/auth/keys"],
+      "why": "Ordinary API calls take a service account token as a bearer token, which you can revoke without touching anyone's login. API keys no longer exist."
+    },
+    {
+      "prompt": "Ask Grafana whether it can reach the data source with UID <uid>, using a service account token.",
+      "base": ["curl", "http://192.0.2.30:3000/api/datasources/uid/<uid>/health"],
+      "flags": ["-s", "-H 'Authorization: Bearer <token>'"],
+      "extras": ["http://192.0.2.10:9090/-/ready", "-u admin:<password>", "http://192.0.2.30:3000/api/health"],
+      "why": "This tests the path from the Grafana server to the data source, which is the path panels use in proxy mode. /api/health only checks Grafana and its own database."
+    },
+    {
+      "prompt": "Grafana exits at startup right after a provisioning change. Read the last 50 lines of the grafana-server log on a package install, printed straight to the terminal.",
+      "base": ["sudo", "journalctl"],
+      "flags": ["-u grafana-server", "-n 50", "--no-pager"],
+      "extras": ["-u grafana", "-f", "--since today"],
+      "why": "A provisioning file Grafana cannot parse stops startup, and the log names the file and the error, such as bad indentation or an unset environment variable."
+    },
+    {
+      "prompt": "You edited a provisioned dashboard file. Apply it now as the built-in admin, without waiting for the next scan or restarting Grafana.",
+      "base": ["curl", "http://192.0.2.30:3000/api/admin/provisioning/dashboards/reload"],
+      "flags": ["-s", "-X POST", "-u admin:<password>"],
+      "extras": ["-H 'Authorization: Bearer <token>'", "-X GET", "-d @dashboard.json"],
+      "why": "Endpoints under /api/admin/ refuse service account tokens; they need basic auth as a server administrator. A reload is an action, so it is a POST.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "An alert rule you provisioned never pages anyone. With a service account token, see each rule's live state, pending, firing or inactive, and its health.",
+      "base": ["curl", "http://192.0.2.30:3000/api/prometheus/grafana/api/v1/rules"],
+      "flags": ["-s", "-H 'Authorization: Bearer <token>'"],
+      "extras": ["http://192.0.2.30:3000/api/v1/provisioning/alert-rules", "-u admin:<password>", "-X POST"],
+      "why": "The Prometheus-compatible rules endpoint reports how each rule is evaluating right now. The provisioning endpoint only lists the rule definitions, so it proves the rule loaded but not whether it ever leaves pending.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Nobody knows the admin password. Reset it for the first admin account on a package install.",
+      "base": ["sudo", "grafana", "cli", "admin", "reset-admin-password", "<new-password>"],
+      "flags": [],
+      "extras": ["--user-id 2", "passwd", "reset-user-password"],
+      "why": "The command-line tool writes the new password for user ID 1 straight into the database, which is the way back in when nobody can sign in.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "From inside the Grafana container, check whether the Prometheus server at 192.0.2.10:9090 answers its readiness endpoint, printing the reply.",
+      "tiles": ["docker", "exec", "grafana", "wget", "-q", "-O-", "http://192.0.2.10:9090/-/ready"],
+      "extras": ["docker logs", "-it", "localhost:9090"],
+      "why": "In proxy mode the Grafana server makes the request, not your laptop, so the test has to run where Grafana runs to prove the network path.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "You changed dashboard.json, which wraps the dashboard with overwrite set to true. Push it to Grafana through the API from a script that holds a service account token.",
+      "base": ["curl", "http://192.0.2.30:3000/api/dashboards/db"],
+      "flags": ["-s", "-X POST", "-H 'Authorization: Bearer <token>'", "-H 'Content-Type: application/json'", "-d @dashboard.json"],
+      "extras": ["-u admin:<password>", "-X GET", "http://192.0.2.30:3000/api/admin/provisioning/dashboards/reload"],
+      "why": "POST to /api/dashboards/db creates or updates the dashboard the file names by uid, and Grafana needs the JSON content type to read the body. The provisioning reload is for dashboards loaded from files on the server, not for one you send over the API.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Take a consistent snapshot of the live SQLite database into the path held in $BACKUP while Grafana keeps running.",
+      "base": ["sudo", "sqlite3", "/var/lib/grafana/grafana.db", "\".backup $BACKUP\""],
+      "flags": [],
+      "extras": ["cp", "PRAGMA integrity_check;", "systemctl stop grafana-server"],
+      "why": "SQLite's .backup takes a consistent copy of a database that Grafana is still writing. A plain cp taken mid-write can capture a half-written file.",
+      "level": "advanced"
+    }
+  ]
+}

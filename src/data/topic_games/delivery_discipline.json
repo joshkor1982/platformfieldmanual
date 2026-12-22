@@ -1,0 +1,376 @@
+{
+  "order": [
+    {
+      "title": "Stop the Line When Main Breaks",
+      "steps": [
+        "A merge turns the main build red",
+        "The team stops merging feature work",
+        "Someone finds the commit that broke the build",
+        "Someone fixes or reverts that commit on main",
+        "The main build passes again",
+        "Feature merges resume"
+      ],
+      "why": "Every merge on top of a known failure makes the cause harder to find, so feature work stops first. The one fix or revert is then easy to isolate, and feature work resumes only once main is green."
+    },
+    {
+      "title": "Promote One Artifact From Test to Production",
+      "steps": [
+        "The pipeline builds the image once",
+        "Deploy that image's digest to the test environment",
+        "Run the tests against the test environment",
+        "Deploy the same digest to production",
+        "Confirm production runs the digest that passed in test"
+      ],
+      "why": "The pipeline builds the artifact once and nobody edits it, so the bytes that passed in test are the bytes that reach production. The digest is the image's exact fingerprint, which is why the last check compares digests instead of tags."
+    },
+    {
+      "title": "Check a Change Before It Becomes Public",
+      "steps": [
+        "Read the staged diff with git diff --cached",
+        "Commit the change",
+        "Scan the new, unpushed commits for secrets with gitleaks",
+        "Push the branch"
+      ],
+      "why": "The staged diff exists only before the commit, and gitleaks scans commits, so it runs once the commit exists. Both finish before the push, because a pushed commit is published and a later fix does not take it back."
+    },
+    {
+      "title": "Rename a Column So Rollback Stays Possible",
+      "steps": [
+        "Add the new full_name column and keep the old name column",
+        "Ship code that writes both name and full_name",
+        "Confirm a rollback to the old code still reads its data",
+        "Drop the old name column in a later release"
+      ],
+      "why": "The old code reads name, so name must stay until no version that reads it can come back. Adding first and dropping a release later, called expand and contract, keeps every rollback landing on data the running code can read."
+    },
+    {
+      "title": "Prove a Download Is the One You Meant",
+      "steps": [
+        "Download the release file, SHA256SUMS and its signature SHA256SUMS.asc",
+        "Compare the publisher key's fingerprint with the one on the publisher's documentation site",
+        "Import the key once the fingerprint matches",
+        "Verify the signature on SHA256SUMS with that key",
+        "Check the download against the now trusted SHA256SUMS"
+      ],
+      "why": "Each step trusts only what the step before proved: the fingerprint makes the key trustworthy, the key makes the checksum file trustworthy, and only then does a checksum match say the download is the publisher's file.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Secret or Private Name Reached a Pushed Commit",
+      "stages": [
+        {
+          "evidence": "A commit pushed an hour ago\ncontained an API key.\nA fix commit removed it five\nminutes later.",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "Whether the key is revoked at its issuer",
+              true,
+              "A push publishes the secret at once, even if a fix follows minutes later. Only revoking it at the issuer makes the exposed value useless."
+            ],
+            [
+              "Whether the fix commit is on main yet",
+              false,
+              "Removing the key in a later commit leaves it in the history, and in every clone, fork or cache made during that hour."
+            ],
+            [
+              "Which teammates have pulled since the push",
+              false,
+              "People outside the team may hold a copy too, through forks, caches or the hosting service's own records. You must revoke the key whoever pulled."
+            ],
+            [
+              "Whether the API logs show any misuse",
+              false,
+              "No misuse so far does not make the key secret again. Anyone who copied it can use it until you revoke it."
+            ]
+          ]
+        },
+        {
+          "evidence": "The key has not been revoked yet.",
+          "ask": "Decide what to do next.",
+          "options": [
+            [
+              "Revoke the key at its issuer first",
+              true,
+              "Revoking at the issuer is the one step that makes the exposed value useless. Decide with the repository's owner afterward whether to rewrite history."
+            ],
+            [
+              "Rewrite history first, then revoke it",
+              false,
+              "Rewriting history does not reach anyone who already cloned, forked or cached the commit, and the key keeps working the whole time."
+            ],
+            [
+              "Add a secret scanner to the pipeline",
+              false,
+              "A scanner stops the next leak before it reaches a push. The key exposed now works until you revoke it."
+            ],
+            [
+              "Make the repository private for now",
+              false,
+              "Making it private does not reach the clones, forks and caches that already hold the key, and the key still works."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "People Merge on a Red Main",
+      "stages": [
+        {
+          "evidence": "Main has been red for two days.\nSeveral unrelated feature PRs merged\nduring that window.",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "Whether each of those merges was a fix",
+              true,
+              "The stop-the-line rule allows merges that fix or revert the failure. Sorting those from unrelated feature work tells you whether the rule held."
+            ],
+            [
+              "Whether the CI runners were healthy then",
+              false,
+              "Nothing here suggests the pipeline misbehaved; the failing build is real. The question is what people merged while it was red."
+            ],
+            [
+              "Re-run the red build to see if it passes",
+              false,
+              "A green re-run today does not tell you whether people merged unrelated work during the two days it was red."
+            ],
+            [
+              "Who approved each of the pull requests",
+              false,
+              "The question is whether the stop-the-line rule held, not who approved the individual changes."
+            ]
+          ]
+        },
+        {
+          "evidence": "Three of the merges are unrelated\nfeature work, not fixes or reverts.",
+          "ask": "Decide what this shows.",
+          "options": [
+            [
+              "The red-stops-work rule is not enforced",
+              true,
+              "Unrelated feature work that continued through a known failure is the plain evidence that the rule does not hold in practice, whatever any policy page says."
+            ],
+            [
+              "The team's definition of done is too loose",
+              false,
+              "A loose definition of done is a different problem; this evidence is about merging while the build was red."
+            ],
+            [
+              "The failing test is flaky and safe to skip",
+              false,
+              "Nothing here shows the test is flaky. That needs its own investigation, not an excuse to keep merging through red."
+            ],
+            [
+              "The on-call engineer missed the build alert",
+              false,
+              "The build was red for two days and people saw it; people skipped a process rule, and nobody missed a page."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Same Version Behaves Differently Across Environments",
+      "stages": [
+        {
+          "evidence": "Staging and production both run\n\"the same release,\" app:2.4.1,\nbut behave differently.",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "Whether the running image digests match",
+              true,
+              "A tag like app:2.4.1 can point at different images if someone moved it or rebuilt it per environment. Comparing digests settles whether both run the same bytes."
+            ],
+            [
+              "Whether the two environments' schemas differ",
+              false,
+              "A schema difference is possible, but it skips the cheaper question of whether both environments even run the same built artifact."
+            ],
+            [
+              "Whether staging runs fewer replicas",
+              false,
+              "Replica count changes load, not what the code does. First confirm both environments run the same bytes."
+            ],
+            [
+              "Whether both deploy logs say app:2.4.1",
+              false,
+              "Both already report app:2.4.1. Someone can move a tag or rebuild its image, so the name alone does not prove the same bytes."
+            ]
+          ]
+        },
+        {
+          "evidence": "Digests match exactly.",
+          "ask": "Decide what you check next.",
+          "options": [
+            [
+              "Config, secrets and runtime around the app",
+              true,
+              "A matching digest identifies the artifact, not the environment around it. Configuration, secrets, the platform picked from a multi-platform image, the runtime and outside dependencies can all still differ."
+            ],
+            [
+              "Rebuild the image and redeploy both",
+              false,
+              "The digests already match, so a rebuild changes nothing and does not explain the difference."
+            ],
+            [
+              "Nothing more; the environments match",
+              false,
+              "A matching digest identifies the artifact only. It says nothing about the configuration or runtime around it."
+            ],
+            [
+              "Roll production back to the last release",
+              false,
+              "Rolling back does not explain why two environments running the same artifact behave differently."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Rollback Made Things Worse",
+      "stages": [
+        {
+          "evidence": "Rolling back the code made the\napplication worse, not better.",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "Whether the new version changed stored data",
+              true,
+              "Old code running against data only the new code understands is the classic way a rollback hurts. A code rollback does not undo a data change."
+            ],
+            [
+              "Whether the rollback job logged an error",
+              false,
+              "The rollback finished and the old version is running. The question is whether it can read the data it now finds."
+            ],
+            [
+              "Roll forward to the new version again",
+              false,
+              "Rolling forward without checking the data does not explain what made things worse in the first place."
+            ],
+            [
+              "Whether the database needs more memory",
+              false,
+              "Nothing points at capacity. What changed is which code version is reading the stored data."
+            ]
+          ]
+        },
+        {
+          "evidence": "Confirmed: the new version wrote a new column\nformat the old version's code never learned to read.\nRows written in the last hour use only the new format.",
+          "ask": "Decide what this means for recovery.",
+          "options": [
+            [
+              "Recover those rows as their own task",
+              true,
+              "A code rollback changes which program runs, not what is stored. The rows in the new format need their own recovery, planned like any other data change."
+            ],
+            [
+              "Restore last night's database backup",
+              false,
+              "Restoring loses every write since the backup, good ones included, to repair rows that need only a format change."
+            ],
+            [
+              "Roll back to an even older release",
+              false,
+              "An older release cannot read the new format either. The data, not the code version, is the problem."
+            ],
+            [
+              "Let the old code rewrite them over time",
+              false,
+              "The old code cannot read those rows, so it never rewrites them. They stay unreadable until someone recovers them."
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Migration That Removes Its Own Rollback Target",
+      "context": "Release 2.5.0 ships this migration together with code that reads status_v2. If the release misbehaves, the team needs to roll back to 2.4.x, which reads the status column.",
+      "lines": [
+        "-- release 2.5.0 migration",
+        "BEGIN;",
+        "ALTER TABLE orders ADD COLUMN status_v2 text;",
+        "UPDATE orders SET status_v2 = status;",
+        "ALTER TABLE orders DROP COLUMN status;",
+        "COMMIT;"
+      ],
+      "bad": 4,
+      "why": "Dropping the old column in the same release that adds the new one leaves nothing for the previous code to read, so a rollback lands on data it cannot use. The contract step belongs in a later release, once nothing reads the old form.",
+      "fix": "-- contract step: drop status in a later release"
+    },
+    {
+      "title": "A Pre-Commit Hook That Warns but Never Blocks",
+      "context": "This pre-commit hook prints its warning when a staged line adds an IPv4 address or a home directory path, but the commit still goes through every time.",
+      "lines": [
+        "#!/bin/sh",
+        "set -eu",
+        "pattern='([0-9]{1,3}\\.){3}[0-9]{1,3}|/home/|/Users/'",
+        "if git diff --cached -U0 | grep '^+' | grep -qE \"$pattern\"; then",
+        "  echo \"sensitive value in staged changes\" >&2",
+        "  exit 0",
+        "fi",
+        "echo \"no sensitive values found\""
+      ],
+      "bad": 5,
+      "why": "git aborts a commit only when the pre-commit hook exits nonzero. Exiting 0 after the match tells git the check passed, so the warning prints and the commit lands anyway.",
+      "fix": "  exit 1"
+    },
+    {
+      "title": "A Promotion Script That Ships an Untested Image",
+      "context": "This script should send production the exact image that passed the smoke test, but production sometimes runs code the tests never saw.",
+      "lines": [
+        "#!/bin/sh",
+        "set -eu",
+        "image=registry.example.org/app",
+        "digest=$(cat build/digest.txt)",
+        "kubectl -n test set image deploy/app app=\"$image@$digest\"",
+        "./smoke-test.sh test",
+        "kubectl -n prod set image deploy/app app=\"$image:latest\"",
+        "echo \"promoted $digest to prod\""
+      ],
+      "bad": 6,
+      "why": "The latest tag points at whatever image someone pushed most recently, which may not be the one the smoke test passed. Deploying the same digest to production promotes the exact bytes that test approved.",
+      "fix": "kubectl -n prod set image deploy/app app=\"$image@$digest\""
+    },
+    {
+      "title": "A Release Check That Shrugs Off a Bad Signature",
+      "context": "This script prints tool verified even when the signature on SHA256SUMS does not check out, so a replaced checksum file passes.",
+      "lines": [
+        "#!/bin/sh",
+        "set -eu",
+        "base=https://example.org/releases",
+        "curl -fsSLO \"$base/tool-1.0-linux-amd64.tar.gz\"",
+        "curl -fsSLO \"$base/SHA256SUMS\"",
+        "curl -fsSLO \"$base/SHA256SUMS.asc\"",
+        "gpg --verify SHA256SUMS.asc SHA256SUMS || echo \"no signature check\"",
+        "sha256sum --check --ignore-missing SHA256SUMS",
+        "echo \"tool verified\""
+      ],
+      "bad": 6,
+      "why": "An attacker who can replace the download can replace SHA256SUMS beside it, so only the signature proves who wrote the checksums. The || echo turns a failed signature into a message, and set -e never stops the script.",
+      "fix": "gpg --verify SHA256SUMS.asc SHA256SUMS"
+    },
+    {
+      "title": "A Manifest Gate That Fails on an Ordinary Pending Change",
+      "context": "This pre-merge check should fail the build only when kubectl diff hits a real error, but it also fails every time a manifest change is merely pending.",
+      "lines": [
+        "#!/bin/sh",
+        "set -u",
+        "kubectl diff -f manifest.yaml",
+        "status=$?",
+        "if [ \"$status\" -ne 0 ]; then",
+        "  echo \"manifest check failed\" >&2",
+        "  exit 1",
+        "fi"
+      ],
+      "bad": 4,
+      "why": "kubectl diff exits 0 when nothing would change, 1 when something would, and above 1 on an error. Failing on any nonzero status treats an ordinary pending change the same as a real error.",
+      "fix": "if [ \"$status\" -gt 1 ]; then",
+      "level": "advanced"
+    }
+  ]
+}

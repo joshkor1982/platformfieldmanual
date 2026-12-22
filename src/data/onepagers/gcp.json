@@ -1,0 +1,98 @@
+{
+  "title": "Google Cloud",
+  "one_line": "Google Cloud is Google's public cloud, where you rent computing, storage, databases and networking and pay only for what you use.",
+  "panels": [
+    {
+      "title": "Google Cloud Defined",
+      "diagram": { "kind": "set", "container": "What You Rent", "nodes": ["Compute", "Storage", "Databases", "Networking"] },
+      "bullets": [
+        "You rent Google's machines and services and pay for what you use.",
+        "Every click, command or Terraform run becomes one API call.",
+        "You never touch hardware; you manage settings and permissions."
+      ]
+    },
+    {
+      "title": "Projects Hold Everything",
+      "diagram": { "kind": "stack", "container": "Resource Hierarchy", "nodes": ["Organization", "Folder", "Project", "Resource"], "note": "Permissions granted higher up apply to everything below." },
+      "bullets": [
+        "A project owns resources, turns on services and collects their charges.",
+        "Use one project per app per environment, like checkout-prod.",
+        "Folders group projects by team so one rule covers them all."
+      ]
+    },
+    {
+      "title": "Three Checks per Call",
+      "diagram": { "kind": "flow", "nodes": ["API enabled", "IAM allows", "Policy allows", "Resource made"] },
+      "bullets": [
+        "Turn on each service's API in the project first.",
+        "IAM must grant that exact permission, like compute.instances.create.",
+        "Organization policy can still forbid a setting, like a public bucket."
+      ]
+    },
+    {
+      "title": "Principals and Roles",
+      "diagram": { "kind": "flow", "nodes": ["Principal", "Granted a role", "On a resource"] },
+      "bullets": [
+        "A principal is a person, group or workload that makes calls.",
+        "A role bundles permissions; grant the narrowest one that works.",
+        "A service account is an identity for software, not a person."
+      ]
+    },
+    {
+      "title": "Regions and Zones",
+      "diagram": { "kind": "set", "container": "One Region", "nodes": ["Zone a", "Zone b", "Zone c"] },
+      "bullets": [
+        "A region is a geographic area, such as europe-west4.",
+        "Zones inside a region fail separately, so spread copies across them.",
+        "A VM lives in one zone; a VPC network is global."
+      ]
+    },
+    {
+      "title": "Shared Networks",
+      "diagram": { "kind": "flow", "nodes": ["Host project", "Shared subnets", "Team projects"] },
+      "bullets": [
+        "A VPC network is a private network for your resources.",
+        "In Shared VPC, one host project owns the network for many teams.",
+        "Team projects run workloads in those subnets without building their own."
+      ]
+    },
+    {
+      "title": "Main Services",
+      "diagram": { "kind": "set", "container": "Common Services", "nodes": ["Compute Engine", "GKE", "Cloud Run", "Cloud Storage", "Cloud SQL"] },
+      "bullets": [
+        "Compute Engine rents virtual machines that you manage yourself.",
+        "GKE runs Kubernetes; Cloud Run runs containers with no servers to manage.",
+        "Cloud Storage holds files; Cloud SQL runs managed databases."
+      ]
+    },
+    {
+      "title": "Charges That Surprise",
+      "diagram": { "kind": "flow", "nodes": ["Left running", "Keeps billing", "Surprise charge"] },
+      "bullets": [
+        "Deleting a VM can leave extra disks behind, still billing.",
+        "An idle load balancer rule still bills by the hour.",
+        "Google bills data leaving Google Cloud for the internet per gigabyte."
+      ]
+    }
+  ],
+  "commands_title": "First Commands",
+  "commands": [
+    { "code": "gcloud auth login", "does": "Sign in the CLI" },
+    { "code": "gcloud config set project checkout-prod", "does": "Pick the project" },
+    { "code": "gcloud services enable compute.googleapis.com", "does": "Turn on an API" },
+    { "code": "gcloud compute regions list", "does": "See available regions" },
+    { "code": "gcloud compute instances list", "does": "List VMs" },
+    { "code": "gcloud compute disks list --filter=\"-users:*\"", "does": "Find unattached disks" }
+  ],
+  "nuggets": [
+    "Every project ID is unique across all of Google Cloud.",
+    "SERVICE_DISABLED means the API is off in that project.",
+    "Avoid the broad Owner, Editor and Viewer roles on new work.",
+    "A project plays the role of an AWS account.",
+    "Several projects can share one billing account and invoice.",
+    "Separate projects are not a spending cap; set billing budgets.",
+    "Traffic between zones costs money; traffic within one zone is free.",
+    "Choose VMs only when you must control the operating system."
+  ],
+  "remember": "When a call fails, the error names which check failed: API, IAM or policy."
+}

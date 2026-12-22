@@ -1,0 +1,125 @@
+{
+  "title": "AWS CLI",
+  "one_line": "The AWS CLI is one program, aws, that lets you control Amazon's cloud from a terminal by turning each command into a signed request.",
+  "panels": [
+    {
+      "title": "Role of the CLI",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["You type", "CLI signs request", "AWS replies", "JSON printed"]
+      },
+      "bullets": [
+        "AWS is Amazon's rented cloud, controlled through web requests called APIs.",
+        "The aws program turns each command into one signed request.",
+        "It prints the service's reply, usually as JSON text."
+      ]
+    },
+    {
+      "title": "One Command, One Call",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["aws ec2 describe", "DescribeInstances", "One API call"]
+      },
+      "bullets": [
+        "Most commands map straight to one AWS API operation.",
+        "Its flag --instance-ids is the API's InstanceIds parameter.",
+        "A few hand-written commands, like aws s3, add conveniences."
+      ]
+    },
+    {
+      "title": "Profiles Pick the Account",
+      "diagram": {
+        "kind": "stack",
+        "container": "Profile",
+        "nodes": ["Account", "Role", "Region"],
+        "note": "Profiles live in a config file in your home folder."
+      },
+      "bullets": [
+        "A profile is a named set of settings: account, role and Region.",
+        "A Region is a location, such as eu-west-1, with separate resources.",
+        "Name profiles for account and power, like prod-readonly."
+      ]
+    },
+    {
+      "title": "Proving Who You Are",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Sign in", "Get temporary keys", "Sign each request"]
+      },
+      "bullets": [
+        "Credentials are keys that prove who is making the request.",
+        "Signing in or assuming a role returns keys that expire soon.",
+        "The secret key signs requests but never leaves your machine."
+      ]
+    },
+    {
+      "title": "First Source Wins",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Flags", "Env vars", "Config files", "Machine role"]
+      },
+      "bullets": [
+        "The CLI checks each place in order and stops at the first answer.",
+        "Keys exported in your shell beat the profile you named.",
+        "With no profile it uses default, or the machine's own role."
+      ]
+    },
+    {
+      "title": "Check Before You Act",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["configure list", "get-caller-identity", "Then act"]
+      },
+      "bullets": [
+        "Nothing on screen tells you which account a command touches.",
+        "aws configure list shows each setting and where it came from.",
+        "aws sts get-caller-identity prints the account, such as 111122223333."
+      ]
+    },
+    {
+      "title": "Shape the Output",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["JSON reply", "--query picks fields", "--output formats"]
+      },
+      "bullets": [
+        "--filters asks AWS to return only matching items.",
+        "--query picks fields from the reply on your machine.",
+        "--output switches between JSON, plain text and a table."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["No credentials", "ExpiredToken", "Signature mismatch"]
+      },
+      "bullets": [
+        "Unable to locate credentials: no profile set, and default has none.",
+        "ExpiredToken: old keys are exported in the shell; unset them.",
+        "SignatureDoesNotMatch: the clock is minutes off; check date -u."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "aws configure sso", "does": "Set up a sign-in profile" },
+    { "code": "aws sso login --profile <name>", "does": "Sign in" },
+    { "code": "aws configure list-profiles", "does": "List your profiles" },
+    { "code": "aws configure list", "does": "Show resolved settings" },
+    { "code": "aws sts get-caller-identity", "does": "Check who you are" },
+    { "code": "aws ec2 describe-instances --profile <name>", "does": "Run with a profile" },
+    { "code": "aws s3 ls", "does": "List S3 buckets" },
+    { "code": "aws logs tail <log-group>", "does": "Read recent logs" }
+  ],
+  "nuggets": [
+    "AccessDenied: check get-caller-identity before reading any policy.",
+    "Add --dry-run to EC2 changes to test permission without acting.",
+    "Leave default without credentials so forgotten flags fail safely.",
+    "aws sso login sessions last 8 hours by default.",
+    "get-caller-identity needs no permission, so it works for any identity.",
+    "Temporary keys usually expire within an hour; long-term keys never do.",
+    "Pass --profile in every script so the account is explicit.",
+    "Never run --debug in CI; its log holds secrets."
+  ],
+  "remember": "Check which account you are in before any command that changes something."
+}

@@ -1,0 +1,181 @@
+{
+  "title": "Lula",
+  "one_line": "Lula is open-source compliance-as-code tooling: it keeps a system's security requirements and the proof it meets them in Git, where every change gets a review or a test.",
+  "panels": [
+    {
+      "title": "Compliance as Code",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Requirement",
+          "Claim in Git",
+          "Check runs",
+          "Result reviewed"
+        ]
+      },
+      "bullets": [
+        "A control is one security requirement a system must meet.",
+        "Spreadsheet evidence goes stale the moment a config changes.",
+        "Lula keeps controls, claims and checks beside the system's code."
+      ]
+    },
+    {
+      "title": "Two Tools, One Name",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Current Lula: review",
+          "Lula 1: test suite"
+        ]
+      },
+      "bullets": [
+        "The current Lula asks people to review code changes.",
+        "Lula 1 runs automated checks and fails a build on regression.",
+        "The current Lula is early-stage; Lula 1 gets no new features."
+      ]
+    },
+    {
+      "title": "Controls as Files",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Spreadsheet",
+          "One file per control",
+          "Pull request"
+        ]
+      },
+      "bullets": [
+        "The current Lula imports a control list from a spreadsheet.",
+        "Each control becomes its own text file in the repository.",
+        "Edits go through a pull request, so reviewers read the diff."
+      ]
+    },
+    {
+      "title": "Mapping Controls to Code",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Control SC-8",
+          "@lulaStart <id>",
+          "TLS config lines"
+        ]
+      },
+      "bullets": [
+        "SC-8, encryption in transit, maps to the server's TLS 1.2 setting.",
+        "Start and end comments carrying the same ID mark the lines.",
+        "The ID must be lowercase, or Lula does not match it."
+      ]
+    },
+    {
+      "title": "Flagging Risky Changes",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Pull request",
+          "crawl compares",
+          "Review requested"
+        ]
+      },
+      "bullets": [
+        "The crawl command finds pull requests that change marked lines.",
+        "It requests changes, so a compliance reviewer must look.",
+        "It works only on GitHub and reads the first 30 files."
+      ]
+    },
+    {
+      "title": "Lula 1 Automated Checks",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Claim",
+          "Collect evidence",
+          "Judge by policy",
+          "Result"
+        ]
+      },
+      "bullets": [
+        "Each claim links to a check that collects evidence.",
+        "Evidence comes from a file, a web API or a cluster.",
+        "A policy rule marks the control satisfied or not-satisfied."
+      ]
+    },
+    {
+      "title": "Catching Drift",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "validate",
+          "Result saved",
+          "evaluate",
+          "Fail if worse"
+        ]
+      },
+      "bullets": [
+        "Drift is a change that breaks a control that once passed.",
+        "validate records results and exits zero even on failures.",
+        "evaluate compares with the last good result and fails the build."
+      ]
+    },
+    {
+      "title": "Misleading Passes",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Wrong cluster",
+          "Nothing collected",
+          "Rule passes"
+        ]
+      },
+      "bullets": [
+        "A rule like no privileged pods passes on an empty list.",
+        "Pointing at the wrong cluster means Lula reads nothing.",
+        "Save the collected evidence and confirm it is not empty."
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "code": "npx --yes lula2@0.9.5 ui --dir <dir>",
+      "does": "Start the web interface"
+    },
+    {
+      "code": "npx --yes lula2@0.9.5 crawl",
+      "does": "Review a pull request"
+    },
+    {
+      "code": "lula tools lint -f <oscal-file>",
+      "does": "Check against the schema"
+    },
+    {
+      "code": "lula dev validate -f <validation> -r <res>",
+      "does": "Test a check offline"
+    },
+    {
+      "code": "lula validate -f <component> --non-interactive",
+      "does": "Run checks, record result"
+    },
+    {
+      "code": "lula validate ... --save-resources",
+      "does": "Keep collected evidence"
+    },
+    {
+      "code": "lula evaluate -f <results>",
+      "does": "Fail on regression"
+    },
+    {
+      "code": "kubectl config current-context",
+      "does": "Show which cluster is read"
+    }
+  ],
+  "nuggets": [
+    "Add count(input.pods) > 0 so an empty collection fails.",
+    "Commit a reviewed threshold result, or evaluate has nothing to compare.",
+    "Lula links evidence to controls; it does not replace scanners.",
+    "crawl changes the review state, not the job's exit code.",
+    "The web interface has no login and listens everywhere.",
+    "Give Lula's cluster access read and list rights only.",
+    "Lula 1 reads only OSCAL 1.1.x, a standard compliance file format.",
+    "Pin both tools' versions before you rely on either."
+  ],
+  "remember": "Only evaluate, not validate alone, fails a build when a control regresses."
+}

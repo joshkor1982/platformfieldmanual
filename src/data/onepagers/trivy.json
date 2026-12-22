@@ -1,0 +1,121 @@
+{
+  "title": "Trivy",
+  "one_line": "Trivy is an open source scanner that checks software before you ship it for known security flaws, leaked passwords, risky settings and license problems.",
+  "panels": [
+    {
+      "title": "Trivy Defined",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Thing to ship", "Trivy scans", "Known problems"]
+      },
+      "bullets": [
+        "You point Trivy at something you are about to ship.",
+        "It reports the known problems inside, before anything runs.",
+        "It sees nothing about what a workload does once it is running."
+      ]
+    },
+    {
+      "title": "Scan Targets",
+      "diagram": {
+        "kind": "set",
+        "container": "Targets",
+        "nodes": ["Container image", "Source folder", "Git repository", "SBOM", "Cluster"]
+      },
+      "bullets": [
+        "An SBOM is an inventory of every package inside an artifact.",
+        "Scan an image by digest, its fixed fingerprint, because tags can move."
+      ]
+    },
+    {
+      "title": "Known Flaws and CVEs",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["Known flaws", "Risky settings", "Secrets", "Licenses"]
+      },
+      "bullets": [
+        "A known flaw has a public ID called a CVE.",
+        "Risky settings come from infrastructure files, such as Terraform code.",
+        "Secrets are credentials, such as cloud keys, left inside files."
+      ]
+    },
+    {
+      "title": "The Scan Process",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["List packages", "Check databases", "Filter", "Exit code"]
+      },
+      "bullets": [
+        "Trivy lists every package and file inside the target.",
+        "It checks that list against flaw databases it downloads first.",
+        "Upstream rebuilds the database every 6 hours, so old copies miss flaws."
+      ]
+    },
+    {
+      "title": "Cut the Noise",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["All findings", "Severity filter", "Ignore file"]
+      },
+      "bullets": [
+        "Filter by severity, such as HIGH and CRITICAL, to see what matters.",
+        "Ignoring unfixed flaws hides those with no patch available yet.",
+        "Every ignored finding needs a written reason and an expiry date."
+      ]
+    },
+    {
+      "title": "Gate the Pipeline",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Scan", "Findings left", "Exit code 1", "Build fails"]
+      },
+      "bullets": [
+        "Trivy exits 0 even with findings, so a pipeline passes silently.",
+        "Set an exit code, and any finding left after filters fails the build."
+      ]
+    },
+    {
+      "title": "SBOM and VEX",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["SBOM: what is inside", "VEX: what applies"]
+      },
+      "bullets": [
+        "Trivy can write an SBOM listing every package an artifact carries.",
+        "A VEX statement records that a known flaw does not affect your product."
+      ]
+    },
+    {
+      "title": "Blind Spots",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["Runtime behavior", "End-of-life OS", "Stale database"]
+      },
+      "bullets": [
+        "An end-of-life OS gets no new advisories, so it looks clean.",
+        "Pin Trivy by digest: in March 2026 attackers published poisoned releases.",
+        "OS is not detected: the image has no recognized release file."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "trivy image <image>", "does": "Scan an image" },
+    { "code": "trivy image --severity HIGH,CRITICAL <image>", "does": "Filter by severity" },
+    { "code": "trivy image --exit-code 1 <image>", "does": "Fail pipeline on findings" },
+    { "code": "trivy image --exit-on-eol 1 <image>", "does": "Fail on end-of-life OS" },
+    { "code": "trivy fs --scanners vuln,misconfig,secret .", "does": "Scan a source tree" },
+    { "code": "trivy config ./deploy", "does": "Scan infrastructure files" },
+    { "code": "trivy k8s --report summary", "does": "Scan a live cluster" },
+    { "code": "trivy sbom app.cdx.json", "does": "Scan an SBOM" },
+    { "code": "trivy image --vex vendor.openvex.json <image>", "does": "Apply a VEX statement" },
+    { "code": "trivy image --download-db-only", "does": "Refresh the database" }
+  ],
+  "nuggets": [
+    "First gate: --exit-code 1 --severity CRITICAL --ignore-unfixed.",
+    "HTTP 429 on database download: cache it or use a mirror.",
+    "A deleted secret still lives in Git history and old layers.",
+    "Rotate a leaked secret first; deleting the file is not enough.",
+    "An ignore with an expiry date stops working after that date.",
+    "A fixed status names the version; update it and rebuild."
+  ],
+  "remember": "A finding does nothing until a pipeline gate acts on it."
+}

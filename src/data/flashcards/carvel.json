@@ -1,0 +1,205 @@
+{
+  "title": "Carvel",
+  "cards": [
+    {
+      "name": "ytt",
+      "group": "Core Tools",
+      "answer": "fills in and patches YAML as structured data rather than text",
+      "note": "Reading a whole file as a tree of maps and lists, rather than as plain text, stops the broken indentation a text templating tool risks. ytt's own instructions sit inside specially marked comments, written in a small Python-like language called Starlark."
+    },
+    {
+      "name": "kbld",
+      "group": "Core Tools",
+      "answer": "replaces an image tag with its digest and can build images too",
+      "note": "kbld asks the registry directly for the exact digest behind a tag, which stops that tag from quietly pointing somewhere else later. A lock file that kbld writes from this step lets a later run reuse the same digest instead of resolving it again."
+    },
+    {
+      "name": "kapp",
+      "group": "Core Tools",
+      "answer": "deploys a whole set of objects together as one tracked application",
+      "note": "kapp labels and records every object it deploys in one ConfigMap named after the application, which is how it later diffs and prunes. kapp runs from your machine with your credentials and installs nothing in the cluster."
+    },
+    {
+      "name": "vendir",
+      "group": "Core Tools",
+      "answer": "copies third party files into your own repository from a declared source",
+      "note": "It writes a lock file, so a later sync with --locked fetches the same versions even after a branch or tag has moved. vendir owns the directories it manages and a sync removes your edits there, so keep changes outside them as ytt overlays."
+    },
+    {
+      "name": "imgpkg",
+      "group": "Core Tools",
+      "answer": "packs configuration and its images together into one registry bundle",
+      "note": "Copying images one by one misses some and leaves your YAML pointing at the old addresses, while copying a bundle copies every image it lists. That is what makes imgpkg the tool for carrying an application into a network with no internet access."
+    },
+    {
+      "name": "kapp-controller",
+      "group": "Core Tools",
+      "answer": "runs continuously inside the cluster, repeating a deploy on a schedule",
+      "note": "Running kapp from a pipeline leaves the cluster to drift between runs, while the controller repeats fetch, template and deploy on a schedule. It deploys with the ServiceAccount each App names, not with its own account, so every App gets only the rights its account has."
+    },
+    {
+      "name": "Digest",
+      "group": "Core Vocabulary",
+      "answer": "the fixed cryptographic fingerprint identifying one exact image",
+      "note": "A tag can move to point at different content later, but a digest cannot change. kbld writes a digest in place of each tag in rendered configuration, so every cluster runs the exact image that was tested."
+    },
+    {
+      "name": "Data Value",
+      "group": "Core Vocabulary",
+      "answer": "a named setting, such as replicas: 3, that a template reads",
+      "note": "Declaring a data value inside a schema first gives it a sensible default and a fixed type before ytt renders any template. A separate file supplied per environment then only needs to override whichever few of these settings differ there."
+    },
+    {
+      "name": "Overlay",
+      "group": "Core Vocabulary",
+      "answer": "patches a YAML file you do not own without editing that file",
+      "note": "An overlay expects to match exactly one document by default, so a renamed object cannot silently lose the patch meant for it. Adding a new key that was not already there needs missing_ok=True on the overlay's match."
+    },
+    {
+      "name": "Lock File",
+      "group": "Core Vocabulary",
+      "answer": "a record of the exact versions a tool chose on an earlier run",
+      "note": "Feeding that same file back in as another input on a later run lets a tool reuse its earlier choice instead of resolving everything again. Without a lock file, resolving the same tag again next week can easily give back a different answer."
+    },
+    {
+      "name": "Bundle",
+      "group": "Core Vocabulary",
+      "answer": "your configuration plus every image it needs, stored as one registry image",
+      "note": "imgpkg copy --to-tar puts the bundle and every image it lists into one file, and after loading it into an internal registry, the pulled images.yml names the internal copies at the same digests. That is why the rendered YAML needs no edits inside the airgap."
+    },
+    {
+      "name": "kapp Application",
+      "group": "Core Vocabulary",
+      "answer": "every object handed to one deploy, tracked together under one name",
+      "note": "kapp records the application in a ConfigMap named after it, so the application name must not match a ConfigMap in your own files. Deleting the application removes every object it owns, including PersistentVolumeClaims that were part of the files."
+    },
+    {
+      "name": "Expected ytt-formatted string",
+      "group": "Common Errors",
+      "answer": "ytt reads a plain # comment as template code; write #! instead",
+      "note": "ytt reads every comment as its own template syntax unless it starts with #!, which marks a note for human readers. For files you copied in and do not control, --ignore-unknown-comments lets ytt skip plain comments."
+    },
+    {
+      "name": "Disallowed label",
+      "group": "Common Errors",
+      "answer": "the app name matches a ConfigMap in your own files",
+      "note": "kapp records each application in a ConfigMap named after it, so an app called web collides with your own ConfigMap called web. Delete the empty record the failed run left with kapp delete, then deploy under a name such as web-app."
+    },
+    {
+      "name": "Timed out waiting",
+      "group": "Common Errors",
+      "answer": "an object never became ready, often because its image would not pull",
+      "note": "kapp waits for every object it applied to report ready, and the lines above the message name the reason, such as ImagePullBackOff. The new objects stay in the cluster, so fix your files and deploy again."
+    },
+    {
+      "name": "Expected to find kind",
+      "group": "Common Errors",
+      "answer": "the cluster has no API for that object type and nobody deployed its definition",
+      "note": "kapp checks every object type against what the cluster serves before it applies anything. Install the add-on that provides the type first, or deploy its CustomResourceDefinition, the file that teaches the cluster a new type, in the same application."
+    },
+    {
+      "name": "Trying to apply empty set of resources",
+      "group": "Common Errors",
+      "answer": "the command before the pipe failed or matched no files",
+      "note": "kapp refuses empty input because deploying nothing would delete the whole application. Run the command before the pipe on its own and read its error before you try again."
+    },
+    {
+      "name": "Starlark Comment",
+      "group": "ytt Features",
+      "answer": "a line starting with #@ that holds ytt template logic",
+      "note": "A comment meant for humans starts with #!, while a plain # comment fails with Expected ytt-formatted string. For vendored files you do not control, --ignore-unknown-comments lets ytt skip plain comments.",
+      "level": "advanced"
+    },
+    {
+      "name": "data-values-inspect",
+      "group": "ytt Features",
+      "answer": "shows the final values after every file and flag has applied",
+      "note": "When several values files and command-line overrides stack, it is easy to lose track of which value took effect. Printing the merged result shows exactly what the templates read, before anything renders or deploys.",
+      "level": "advanced"
+    },
+    {
+      "name": "Schema",
+      "group": "ytt Features",
+      "answer": "names every input value and fixes both its default and its type",
+      "note": "Whatever type a default has in a schema becomes the fixed type every value later supplied for that setting must match. A validation annotation placed beside one entry further narrows what values are allowed there.",
+      "level": "advanced"
+    },
+    {
+      "name": "Library",
+      "group": "ytt Features",
+      "answer": "a self contained directory that renders on its own with its own schema",
+      "note": "Instantiating the same underlying template more than once, each time with its own supplied values, is what a library makes possible. Calling a library from a separate top-level file, rather than editing it directly, keeps the reusable piece untouched.",
+      "level": "advanced"
+    },
+    {
+      "name": "Diff Exit Status",
+      "group": "kapp Mechanics",
+      "answer": "a distinct exit code telling a pipeline whether changes are pending",
+      "note": "With --diff-run and --diff-exit-status, kapp exits 2 when nothing would change and 3 when changes are pending. A pipeline can branch on that code, for example to require a review before any deploy that would change the cluster.",
+      "level": "advanced"
+    },
+    {
+      "name": "versioned annotation",
+      "group": "kapp Mechanics",
+      "answer": "makes a changed ConfigMap or Secret roll its dependent Deployment",
+      "note": "A Deployment restarts its Pods only when its own pod template changes, and a ConfigMap edit does not touch the template. The annotation creates a new object per change and rewrites every reference to it, which forces a rollout.",
+      "level": "advanced"
+    },
+    {
+      "name": "fallback-on-replace",
+      "group": "kapp Mechanics",
+      "answer": "lets a tool delete and recreate an object Kubernetes cannot update in place",
+      "note": "Some fields Kubernetes refuses to change on an existing object, and this annotation lets kapp replace the object instead of failing. On anything stateful that replacement can lose data, so use it only on objects that are safe to recreate.",
+      "level": "advanced"
+    },
+    {
+      "name": "change-group and change-rule",
+      "group": "kapp Mechanics",
+      "answer": "a named group plus a rule ordering one object against that group",
+      "note": "A database migration finishing before an application's new release starts is a typical reason a team uses this pair of annotations. change-group names a group, while change-rule orders some other object against it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Preflight Check",
+      "group": "kapp Mechanics",
+      "answer": "a check run before any real change, confirming the deploy is allowed",
+      "note": "Confirming in advance that an account may make every one of the planned changes is the job the PermissionValidation preflight check performs. CRDUpgradeSafety is the other preflight check available, and it instead guards against an unsafe change to a CustomResourceDefinition.",
+      "level": "advanced"
+    },
+    {
+      "name": "syncPeriod",
+      "group": "Packaging and kapp-controller",
+      "answer": "how often the controller repeats fetch, template and deploy on its own",
+      "note": "The default and the minimum are both 30 seconds, and each repeat puts back manual changes to the deployed objects. To reconcile sooner than the next sync, run kctrl app kick, which also unpauses a paused app.",
+      "level": "advanced"
+    },
+    {
+      "name": "App Custom Resource",
+      "group": "Packaging and kapp-controller",
+      "answer": "a cluster object naming the fetch, template and deploy stages to run",
+      "note": "Naming a ServiceAccount inside its own namespace limits every action that App's deploy may take. syncPeriod, a fixed short interval between runs, decides how often the whole cycle of fetching, templating and deploying repeats on its own.",
+      "level": "advanced"
+    },
+    {
+      "name": "Package",
+      "group": "Packaging and kapp-controller",
+      "answer": "one version of one piece of software, with its own values schema",
+      "note": "Bundled together with the template needed to install it, a Package names an exact version rather than a moving range. Several versions of the same underlying software can sit side by side inside one shared PackageRepository.",
+      "level": "advanced"
+    },
+    {
+      "name": "PackageRepository",
+      "group": "Packaging and kapp-controller",
+      "answer": "points a cluster at a bundle holding many separate packages at once",
+      "note": "Added to kapp-controller-packaging-global, its packages are offered to every namespace; added anywhere else, only to that namespace. Adding a repository to one namespace and installing in another is the usual cause of a Package not found error.",
+      "level": "advanced"
+    },
+    {
+      "name": "PackageInstall",
+      "group": "Packaging and kapp-controller",
+      "answer": "asks for one version of a package and supplies its own values",
+      "note": "Leaving a PackageInstall's service account setting unset creates one bound automatically to a role that allows every verb on every resource, which is a real risk. Naming an account scoped to only what that package needs is the safer way to install one.",
+      "level": "advanced"
+    }
+  ]
+}

@@ -1,0 +1,264 @@
+{
+  "title": "Grafana",
+  "cards": [
+    {
+      "name": "Data Source",
+      "group": "Core Concepts",
+      "answer": "A configured connection to a backend such as Prometheus that answers panel queries",
+      "note": "Grafana stores none of your metrics or logs; it sends each panel's query to the data source and draws the answer. Provisioning it from a file makes the connection reproducible instead of a hand-made database entry."
+    },
+    {
+      "name": "Panel",
+      "group": "Core Concepts",
+      "answer": "One graph, number or table drawn from a query's answer",
+      "note": "Opening a dashboard sends each panel's query for the chosen time range. Every panel runs at least one query, so fewer panels load faster."
+    },
+    {
+      "name": "Dashboard",
+      "group": "Core Concepts",
+      "answer": "A page of panels saved as one JSON document",
+      "note": "Because it is one text document, it can live in version control and go through review. It works best when it answers one question, with the answer at the top."
+    },
+    {
+      "name": "Template Variable",
+      "group": "Core Concepts",
+      "answer": "A dropdown whose selected value goes into every panel query on the dashboard",
+      "note": "One dashboard with an env variable serves every environment. Per-environment copies drift apart the first time someone fixes only one of them."
+    },
+    {
+      "name": "Backing Database",
+      "group": "Core Concepts",
+      "answer": "Stores Grafana's own setup, such as users, folders and UI-built dashboards, not your metrics",
+      "note": "Losing it loses your Grafana setup while the metrics stay safe in the data sources. SQLite is the default, and PostgreSQL or MySQL suits production once several people edit at once."
+    },
+    {
+      "name": "Port 3000",
+      "group": "Getting Started",
+      "answer": "Where Grafana serves its web page unless configured otherwise",
+      "note": "Open http://localhost:3000 after starting a local container to reach the sign-in page. Your browser talks only to this port, never to the data sources behind it."
+    },
+    {
+      "name": "First Sign-In",
+      "group": "Getting Started",
+      "answer": "User admin with password admin, which you change at the first prompt",
+      "note": "Every fresh install starts with the same well-known password, so change it before anyone else reaches the page. If you later lose the new password, grafana cli admin reset-admin-password sets another."
+    },
+    {
+      "name": "/api/health",
+      "group": "Getting Started",
+      "answer": "Reports the running version and whether Grafana's own database answers",
+      "note": "Call it first when something looks wrong, because every other check depends on the server being up. A reply with database ok means the backing database is reachable."
+    },
+    {
+      "name": "Service Account",
+      "group": "Getting Started",
+      "answer": "A non-human identity with its own role that scripts use to call the API",
+      "note": "Each token belongs to that one account, so revoking a leaked token never touches anyone's personal login. Give it the narrowest role that works, and copy the token at once, because Grafana never shows it again."
+    },
+    {
+      "name": "Panel Unit",
+      "group": "Dashboard Habits",
+      "answer": "Set in panel options so axes and tooltips format the numbers",
+      "note": "Put the unit in the options, not in the title, so values read as seconds, bytes or percent. A graph without one leaves people guessing what the numbers mean."
+    },
+    {
+      "name": "Fixed Y Range for Percentages",
+      "group": "Dashboard Habits",
+      "answer": "Pins the scale at 0 to 100 so small changes stay small",
+      "note": "An auto-scaled axis stretches to fit the data, so a steady 2 percent error rate looks like a huge spike. Fixing the range shows the number at its true size."
+    },
+    {
+      "name": "Deployment Annotation",
+      "group": "Dashboard Habits",
+      "answer": "A vertical marker on graphs that shows when a release went out",
+      "note": "It lets you match a step change on a graph to the change that caused it. Without it, people guess whether a jump came from a release or from traffic."
+    },
+    {
+      "name": "One Dashboard per Question",
+      "group": "Dashboard Habits",
+      "answer": "A page built for one job, such as an overview or an incident drill-down",
+      "note": "A dashboard that tries to be the overview, the drill-down and the capacity plan does none of them well. Put the answer at the top and detail panels below in reading order."
+    },
+    {
+      "name": "Alert Rule",
+      "group": "Alerting Concepts",
+      "answer": "Runs a query on a schedule and notifies people when a condition holds",
+      "note": "It works whether or not anyone is looking at a dashboard. Keep each alert in one place, Grafana or Prometheus, so nobody gets paged twice."
+    },
+    {
+      "name": "Threshold Line on a Panel",
+      "group": "Alerting Concepts",
+      "answer": "A red line on a graph that helps viewers but notifies nobody",
+      "note": "It helps someone who is looking at the screen at that moment. Only an alert rule reaches someone who is not looking."
+    },
+    {
+      "name": "Contact Point",
+      "group": "Alerting Concepts",
+      "answer": "A named destination, such as a Slack webhook, that receives alert notifications",
+      "note": "Pass a webhook URL through an environment variable rather than committing it. The contact point decides where a notification goes, while the notification policy decides which alerts reach it."
+    },
+    {
+      "name": "Notification Policy",
+      "group": "Alerting Concepts",
+      "answer": "Decides which alerts go to which contact point, such as a team's chat",
+      "note": "It also groups related alerts into one message and sets how often a message repeats. Keep the whole policy tree in one reviewed file, because provisioning replaces all of it."
+    },
+    {
+      "name": "No Data With a Healthy Source",
+      "group": "Common Failures",
+      "answer": "Usually a stale absolute time range saved in the dashboard",
+      "note": "Someone saved a fixed window while testing, so the panels keep asking for old data. Set the default back to a relative range such as now-6h to now."
+    },
+    {
+      "name": "localhost in a Data Source URL",
+      "group": "Common Failures",
+      "answer": "Inside a container it points back at Grafana, not at Prometheus",
+      "note": "The Grafana server sends the query, so the address must work from where Grafana runs. Use the real address of the data source host, such as http://192.0.2.10:9090."
+    },
+    {
+      "name": "Sign-In Loop",
+      "group": "Common Failures",
+      "answer": "Grafana's configured address, root_url, differs from what the browser uses",
+      "note": "Grafana sets its cookie and redirects for the address it believes users see, so the session never sticks. Behind a proxy, check the scheme too: https in root_url needs the proxy to send X-Forwarded-Proto."
+    },
+    {
+      "name": "Edits to a File-Loaded Dashboard Vanish",
+      "group": "Common Failures",
+      "answer": "Grafana reloads the file and overwrites the copy saved in the UI",
+      "note": "Provisioning loads the dashboard from a file, and the file wins whenever the two disagree. Make the change in the JSON file and send it through review."
+    },
+    {
+      "name": "Expression",
+      "group": "Alerting Concepts",
+      "answer": "A calculation Grafana runs on query results inside an alert rule, such as a threshold",
+      "note": "An expression step carries datasourceUid __expr__ instead of pointing at a real backend. A threshold expression turns a raw number into a yes or no, so point a rule's condition at it.",
+      "level": "advanced"
+    },
+    {
+      "name": "for",
+      "group": "Alerting Concepts",
+      "answer": "How long the condition must hold at every evaluation before the rule fires",
+      "note": "Until then the rule shows pending, and one false evaluation resets the timer. Too short a period turns a brief spike into a page; a value that keeps dipping under the threshold never fires at all.",
+      "level": "advanced"
+    },
+    {
+      "name": "condition",
+      "group": "Alerting Concepts",
+      "answer": "Names the rule step whose result decides whether the rule fires",
+      "note": "Point it at the threshold expression, not the raw query. A raw query step fires whenever its value is above zero, so a rule aimed at it pages even when the number is healthy.",
+      "level": "advanced"
+    },
+    {
+      "name": "access: proxy",
+      "group": "Data Source Provisioning Keys",
+      "answer": "Makes the Grafana server, not the viewer's browser, send each query to the backend",
+      "note": "The old direct mode had browsers call the backend, exposing its URL and credentials to every viewer. Because the server makes the call, the url must be reachable from where Grafana runs, not from your laptop.",
+      "level": "advanced"
+    },
+    {
+      "name": "Data Source UID",
+      "group": "Data Source Provisioning Keys",
+      "answer": "A fixed identifier that dashboards and alert rules use to reference one connection",
+      "note": "Setting it in the file keeps every reference working when you provision the data source again. Left unset, the identifier can change and silently break the dashboards and rules that point at it.",
+      "level": "advanced"
+    },
+    {
+      "name": "editable: false",
+      "group": "Data Source Provisioning Keys",
+      "answer": "Blocks hand edits in the UI to a connection that the file would overwrite anyway",
+      "note": "A click-made change disappears the next time Grafana reads the file, so allowing it only invites confusion. Locking it keeps the file as the single source of truth for that connection.",
+      "level": "advanced"
+    },
+    {
+      "name": "secureJsonData",
+      "group": "Data Source Provisioning Keys",
+      "answer": "Holds secret settings such as passwords, which Grafana encrypts in its database",
+      "note": "Reference an environment variable here instead of writing the secret in the file. Use the unbraced $VAR form, because Grafana expands ${VAR} and then makes a second pass that cuts a password at any dollar sign.",
+      "level": "advanced"
+    },
+    {
+      "name": "Dashboard UID",
+      "group": "Dashboards as Code",
+      "answer": "A stable identifier of 8 to 40 characters for links and alert rules to reference",
+      "note": "The numeric id differs on every Grafana instance, while the uid travels with the JSON. Referencing the uid keeps links, provisioning and alert rules pointing at the same dashboard everywhere.",
+      "level": "advanced"
+    },
+    {
+      "name": "Exported id Set to null",
+      "group": "Dashboards as Code",
+      "answer": "Keeps an imported dashboard from overwriting whichever dashboard holds that number elsewhere",
+      "note": "Each instance assigns its own numeric id, so a stale one in a committed file can match an unrelated dashboard on another instance. Commit exported JSON with id null and let the uid identify the dashboard.",
+      "level": "advanced"
+    },
+    {
+      "name": "allowUiUpdates: false",
+      "group": "Dashboards as Code",
+      "answer": "Makes the UI refuse to save a dashboard that comes from a file",
+      "note": "With true the save works, but Grafana overwrites the database copy with the file the next time it loads it, so the edit vanishes later. Refusing up front sends every change to the JSON file and its review.",
+      "level": "advanced"
+    },
+    {
+      "name": "disableDeletion: false",
+      "group": "Dashboards as Code",
+      "answer": "Removes a dashboard from Grafana when you delete its JSON file from disk",
+      "note": "With true, a dashboard stays in Grafana after its file is gone, so deleted dashboards pile up. False keeps Grafana in step with the directory the provider points at.",
+      "level": "advanced"
+    },
+    {
+      "name": "query",
+      "group": "Template Variable Types",
+      "answer": "Use when the options come from live values in a data source",
+      "note": "A Prometheus variable such as label_values(up, env) lists every value the env label has taken. Setting refresh to 2, on time range change, keeps the list current as someone looks back in time.",
+      "level": "advanced"
+    },
+    {
+      "name": "custom",
+      "group": "Template Variable Types",
+      "answer": "Use for a short, rarely changing list of choices you type by hand",
+      "note": "Nothing comes from a backend, so the list changes only when someone edits the dashboard. That suits a handful of fixed region names, but it goes stale for anything that comes and goes, like hosts.",
+      "level": "advanced"
+    },
+    {
+      "name": "interval",
+      "group": "Template Variable Types",
+      "answer": "Use when viewers pick the step between data points, such as 1m or 1h",
+      "note": "An optional auto choice follows the time range like the built-in $__interval. A coarser step trades detail for speed when a graph covers a long window.",
+      "level": "advanced"
+    },
+    {
+      "name": "datasource",
+      "group": "Template Variable Types",
+      "answer": "Use when the same panels need to run against another connection of the same type",
+      "note": "Every panel follows the chosen connection at once, instead of each panel naming its own. That lets one dashboard serve, for example, a staging and a production Prometheus.",
+      "level": "advanced"
+    },
+    {
+      "name": "sqlite3 .backup",
+      "group": "Backup and Recovery",
+      "answer": "Takes a consistent copy of grafana.db while Grafana keeps writing to it",
+      "note": "A plain cp of a live database can catch a half-written file and give you a backup that does not open. The .backup command copies a consistent snapshot without stopping the service.",
+      "level": "advanced"
+    },
+    {
+      "name": "secret_key",
+      "group": "Backup and Recovery",
+      "answer": "Encrypts stored data source passwords, so it must travel with every database backup",
+      "note": "A restored database without the matching key cannot decrypt its own secrets, so every data source with a password breaks. Keep it with the backup, along with grafana.ini and the provisioning directory.",
+      "level": "advanced"
+    },
+    {
+      "name": "Backup Before Upgrade",
+      "group": "Backup and Recovery",
+      "answer": "The only way to roll back, since new versions migrate the schema forward",
+      "note": "When a new Grafana version starts, it rewrites the database schema, and the old version cannot read the result. Restoring the copy taken just before the upgrade is how you go back.",
+      "level": "advanced"
+    },
+    {
+      "name": "-readonly Integrity Check",
+      "group": "Backup and Recovery",
+      "answer": "Confirms a backup file is sound without risking creating an empty database",
+      "note": "Opened normally, a wrong path makes sqlite3 create a new empty file that then passes the check. Read-only fails with unable to open database instead, and a good backup prints ok.",
+      "level": "advanced"
+    }
+  ]
+}

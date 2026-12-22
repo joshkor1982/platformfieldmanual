@@ -1,0 +1,155 @@
+{
+  "title": "YAML",
+  "one_line": "YAML is a plain text format for settings and other structured data that shows nesting with indentation, so people can read and edit it easily.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Text file",
+          "Parser reads it",
+          "Data in a program"
+        ]
+      },
+      "bullets": [
+        "It holds what JSON, another data format, holds, with less punctuation.",
+        "A parser, the program that reads the file, turns it into data.",
+        "Kubernetes, Docker Compose, Ansible and most build pipelines use it."
+      ]
+    },
+    {
+      "title": "Three Building Blocks",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Single value",
+          "Key: value map",
+          "Dash list"
+        ]
+      },
+      "bullets": [
+        "A single value is text, a number, true or false, or null.",
+        "A map pairs keys with values, one key and colon per line.",
+        "A list puts each item on its own line after a dash."
+      ]
+    },
+    {
+      "title": "Indentation Is Structure",
+      "diagram": {
+        "kind": "stack",
+        "container": "Nesting",
+        "nodes": [
+          "spec:",
+          "containers:",
+          "- name: web"
+        ],
+        "note": "Each level sits further in than its parent, usually two spaces."
+      },
+      "bullets": [
+        "Lines indented under a key belong to that key.",
+        "Indent with spaces only, because a tab is an error.",
+        "Lines at one level must line up exactly with each other."
+      ]
+    },
+    {
+      "title": "The Parser Picks Types",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Unquoted value",
+          "Pattern match",
+          "Type chosen"
+        ]
+      },
+      "bullets": [
+        "Unquoted, 3 becomes a number and true becomes a true-or-false boolean.",
+        "The version 1.10 unquoted becomes the number 1.1.",
+        "Quote a value and it always stays a string, which is text."
+      ]
+    },
+    {
+      "title": "Two Versions Disagree",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "YAML 1.1: yes = true",
+          "YAML 1.2: yes = text"
+        ]
+      },
+      "bullets": [
+        "Older YAML 1.1 rules read yes, no, on and off as booleans.",
+        "So the country code NO can arrive as false.",
+        "kubectl, Helm and Ansible still follow the 1.1 rules for these."
+      ]
+    },
+    {
+      "title": "Long Text",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "| keeps lines",
+          "> joins lines"
+        ]
+      },
+      "bullets": [
+        "A pipe after the key keeps every line break, as scripts need.",
+        "A greater-than sign joins the lines into one long line of text."
+      ]
+    },
+    {
+      "title": "Write Once, Reuse",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "&base names it",
+          "*base repeats it"
+        ]
+      },
+      "bullets": [
+        "An anchor, written &name, labels a block of settings.",
+        "An alias, written *name, repeats that block somewhere else.",
+        "Keep the alias close to its anchor so reviewers can follow it."
+      ]
+    },
+    {
+      "title": "Common Failures",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Tab in indent",
+          "Colon in value",
+          "Duplicate key"
+        ]
+      },
+      "bullets": [
+        "found character '\\t' that cannot start any token means a tab.",
+        "mapping values are not allowed: quote a value that holds a colon.",
+        "A setting silently ignored often means a duplicate key; the last wins."
+      ]
+    }
+  ],
+  "core": {
+    "title": "Syntax at a Glance",
+    "items": [
+      "`name: web` sets the key name to the text web.",
+      "`- 80` on its own line is one item in a list.",
+      "`\"1.10\"` in quotes stays text, never a number.",
+      "`key: |` starts a block that keeps its line breaks.",
+      "`key: >` starts a block folded into one line.",
+      "`#` after a space starts a comment to the end of the line.",
+      "`---` on its own line starts a new document in the file.",
+      "`[]` and `{}` write an empty list and an empty map."
+    ],
+    "note": "Run `yamllint --strict .` to catch these mistakes before a tool reads the file."
+  },
+  "nuggets": [
+    "An API error 'cannot unmarshal bool' means quote that value.",
+    "Write file modes in decimal: 420 means 0644 to every parser.",
+    "Every JSON document is also valid YAML 1.2.",
+    "Use |- for tokens; a plain | adds a trailing newline.",
+    "An anchor must appear before its alias in the file.",
+    "A file that lints clean can still misplace a field."
+  ],
+  "remember": "Quote any value that could be read as a number or boolean."
+}

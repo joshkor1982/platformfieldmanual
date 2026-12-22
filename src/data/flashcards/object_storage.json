@@ -1,0 +1,257 @@
+{
+  "title": "Object Storage",
+  "cards": [
+    {
+      "name": "Bucket",
+      "group": "core concepts",
+      "answer": "A named container for objects, created in one region.",
+      "note": "Bucket names are unique across the whole provider, not only your account, because the name becomes part of the URL. Each bucket is created in one region and holds its objects under keys."
+    },
+    {
+      "name": "Object",
+      "group": "core concepts",
+      "answer": "Bytes plus metadata, stored whole under one key in a bucket.",
+      "note": "You never edit an object in place: changing even its metadata means writing the whole object again. That is the trade object storage makes for huge scale and access from any host that speaks HTTPS."
+    },
+    {
+      "name": "Key",
+      "group": "core concepts",
+      "answer": "The UTF-8 string that names one object inside its bucket.",
+      "note": "Slashes in a key are a naming convention, not directories, because the namespace inside a bucket is flat. Keys are case-sensitive, so Reports/q3.pdf and reports/q3.pdf are two different objects."
+    },
+    {
+      "name": "Prefix",
+      "group": "core concepts",
+      "answer": "A shared beginning that a group of keys has in common.",
+      "note": "Commands such as aws s3 ls and sync, and lifecycle rules, select objects by a prefix like backups/site1/ because there are no real folders. A rename is a copy plus a delete per object, so renaming a million keys means a million copies."
+    },
+    {
+      "name": "aws sts get-caller-identity",
+      "group": "CLI tools",
+      "answer": "Shows which account and user the CLI signs your requests as.",
+      "note": "Run it first when a request returns 403, because a wrong profile looks the same as a missing permission. If it names the wrong user, no policy edit for the intended user helps."
+    },
+    {
+      "name": "aws s3 mb",
+      "group": "CLI tools",
+      "answer": "Creates a new bucket on the store the CLI points at.",
+      "note": "The name must be free across the whole provider, so a common name often fails. Against a store other than AWS, add --endpoint-url with the store's address, as with every aws command."
+    },
+    {
+      "name": "aws s3 cp",
+      "group": "CLI tools",
+      "answer": "Copies one file up to a bucket or down from it, source first.",
+      "note": "End an S3 destination with a slash to keep the file's own name under that prefix. Above 8 MB the CLI splits the transfer into parts on its own."
+    },
+    {
+      "name": "aws s3 ls",
+      "group": "CLI tools",
+      "answer": "Lists your buckets, or the keys under one prefix, current versions only.",
+      "note": "Add --human-readable and --summarize for readable sizes and a total. Old versions and unfinished uploads never appear in it, which is why its total can sit below the bill."
+    },
+    {
+      "name": "aws s3 sync --dryrun",
+      "group": "CLI tools",
+      "answer": "Prints the copies a directory mirror would make, without changing anything.",
+      "note": "sync uploads files that are missing, differ in size or are newer locally, and --delete also removes remote extras. Review the printed list, then run the same command without --dryrun."
+    },
+    {
+      "name": "mc du --versions",
+      "group": "CLI tools",
+      "answer": "Reports the space a bucket uses, counting old copies a listing hides.",
+      "note": "A plain listing shows only current versions, so its total can be far below the real usage of a versioned bucket. mc names each store by a short alias such as lab, written before the bucket name."
+    },
+    {
+      "name": "Multipart upload",
+      "group": "uploads and sharing",
+      "answer": "A large file sent as separate parts that the server joins at the end.",
+      "note": "Parts go in any order and in parallel, and a failed part is retried alone instead of restarting the whole file. That is why large backups and image layers go up this way."
+    },
+    {
+      "name": "Largest plain upload",
+      "group": "uploads and sharing",
+      "answer": "5 GB in one request; anything bigger must go up in parts.",
+      "note": "A plain upload is a single PUT request, and the server refuses a larger body. Sending parts lifts the limit to about 48.8 TiB per object, built from up to 10,000 parts."
+    },
+    {
+      "name": "AWS CLI multipart threshold",
+      "group": "uploads and sharing",
+      "answer": "Above 8 MB the CLI splits a file into parts automatically.",
+      "note": "You need no special command for big files, because aws s3 cp switches on its own. The multipart_threshold setting in the CLI's S3 configuration moves that point."
+    },
+    {
+      "name": "Incomplete multipart upload",
+      "group": "uploads and sharing",
+      "answer": "Leftover parts of a large transfer that was started but never finished.",
+      "note": "They take storage you pay for, yet aws s3 ls never shows them. A lifecycle rule that aborts unfinished uploads after a few days removes them, so give every production bucket one."
+    },
+    {
+      "name": "Versioning",
+      "group": "keeping data",
+      "answer": "Keeps every past copy of a key instead of only the latest one.",
+      "note": "It makes an overwrite or a delete something you can undo, at the cost of storing every old copy until a lifecycle rule expires it. Once enabled, it can be suspended but never fully turned off."
+    },
+    {
+      "name": "Delete marker",
+      "group": "keeping data",
+      "answer": "A placeholder version that makes a key look deleted while the data stays.",
+      "note": "A plain DELETE in a versioned bucket stacks one on top, so a GET returns 404 though every older version remains. Deleting the marker by its own version ID makes the previous version current again."
+    },
+    {
+      "name": "Noncurrent version",
+      "group": "keeping data",
+      "answer": "An old copy kept under a key after a newer write replaced it.",
+      "note": "It still takes storage, yet aws s3 ls and its summarized total never count it. A noncurrent-version expiration rule removes such copies a set number of days after they stop being current."
+    },
+    {
+      "name": "Lifecycle rule",
+      "group": "keeping data",
+      "answer": "Deletes or moves data automatically once it reaches a set age.",
+      "note": "It is what stops a versioned bucket from growing forever, and it runs in the background, so usage drops over days. Applying one replaces the bucket's whole lifecycle configuration, so include every rule you want to keep."
+    },
+    {
+      "name": "Replication",
+      "group": "keeping data",
+      "answer": "Copies new writes from one versioned bucket to another, bad writes included.",
+      "note": "It gives availability and a copy in another place, but a faulty script's bulk overwrite is copied too. That is why replication is not backup, and anything you cannot afford to lose still needs an independent backup."
+    },
+    {
+      "name": "SigV4",
+      "group": "access control",
+      "answer": "Proof, made from your secret key, attached to every request you send.",
+      "note": "SigV4 is short for Signature Version 4: the server repeats the math with its copy of the key and compares. A wrong secret key, or any change in transit, fails with SignatureDoesNotMatch."
+    },
+    {
+      "name": "IAM policy",
+      "group": "access control",
+      "answer": "Allowed actions and resources, attached to a user or a role.",
+      "note": "IAM stands for Identity and Access Management, and the policy applies to whoever it is attached to, so it names no Principal. A new user has no access at all until a policy like this is attached."
+    },
+    {
+      "name": "Bucket policy",
+      "group": "access control",
+      "answer": "Allowed actions and resources, kept on the container and naming each identity it covers.",
+      "note": "Because it lives on the bucket, each statement must name a Principal, the identity it applies to, or the server rejects it. put-bucket-policy replaces the whole existing policy, so send every statement you want to keep."
+    },
+    {
+      "name": "Presigned URL",
+      "group": "access control",
+      "answer": "A temporary link that lets anyone holding it fetch one object.",
+      "note": "Anyone holding it can use it, as often as they like, until it expires, so keep expiries short and never log it. It acts with the signer's permissions when used, so revoking the signer breaks every link it signed."
+    },
+    {
+      "name": "403 AccessDenied you did not expect",
+      "group": "failure modes",
+      "answer": "Confirm which identity signs the request, then read every policy that applies to it.",
+      "note": "A wrong profile, a missing Allow and an explicit Deny in the bucket policy all look the same: a bare 403. Running aws sts get-caller-identity and then aws s3api get-bucket-policy separates them in two commands."
+    },
+    {
+      "name": "SignatureDoesNotMatch",
+      "group": "failure modes",
+      "answer": "Check the secret key for stray whitespace, then any proxy rewriting requests.",
+      "note": "The server recalculated the signature and got a different one, so this is never a permissions problem and no policy edit fixes it. A trailing newline copied along with the secret key is enough to cause it."
+    },
+    {
+      "name": "RequestTimeTooSkewed",
+      "group": "failure modes",
+      "answer": "Fix the client's clock, which is more than 15 minutes off the server's.",
+      "note": "The signature includes the time, so the server refuses a request from a clock that far out. Compare date -u with a trusted clock, then fix chrony or timedatectl rather than any key or policy."
+    },
+    {
+      "name": "BucketAlreadyExists",
+      "group": "failure modes",
+      "answer": "Another account already owns that name, so pick a different one.",
+      "note": "Bucket names are unique across the whole provider, not only your account, because the name becomes part of the URL. A name that includes your organization and environment is far less likely to be taken."
+    },
+    {
+      "name": "Bill larger than aws s3 ls shows",
+      "group": "failure modes",
+      "answer": "Hidden old versions or unfinished uploads are still taking space.",
+      "note": "aws s3 ls counts only current objects, so noncurrent versions and abandoned upload parts never appear in its total. mc du --versions shows the real figure, and lifecycle rules clear both over the following days."
+    },
+    {
+      "name": "ETag",
+      "group": "core concepts",
+      "answer": "The server's identifier for one version of an object's content.",
+      "note": "An If-Match write uses it to refuse overwriting an object that changed since you read it. For a multipart object it is not an MD5 of the content, so never verify integrity by comparing ETags.",
+      "level": "advanced"
+    },
+    {
+      "name": "Conditional write",
+      "group": "uploads and sharing",
+      "answer": "An upload the server refuses unless a stated condition about the key holds.",
+      "note": "Without one, two writers to the same key race and the last write wins, because S3 has no transactions. An If-None-Match header stops the second writer with 412 Precondition Failed instead of a silent overwrite.",
+      "level": "advanced"
+    },
+    {
+      "name": "aws s3api",
+      "group": "CLI tools",
+      "answer": "Any single storage API operation, one to one, with JSON output.",
+      "note": "Reach for it when aws s3 has no command, such as head-object, a conditional put-object, or list-object-versions to find a delete marker. Its JSON output suits scripts and jq better than a person at a terminal.",
+      "level": "advanced"
+    },
+    {
+      "name": "mc alias set",
+      "group": "CLI tools",
+      "answer": "Saves one endpoint and its keys under a short name for later commands.",
+      "note": "Leave the keys off the command line and it prompts for them, which keeps the secret key out of shell history. Every alias and its keys still land in plain text in config.json, so treat that file as a credential.",
+      "level": "advanced"
+    },
+    {
+      "name": "ARN",
+      "group": "access control",
+      "answer": "The name a policy uses to point at a bucket or at its objects.",
+      "note": "Bucket-level actions such as s3:ListBucket take arn:aws:s3:::example-bucket, while object actions such as s3:GetObject take arn:aws:s3:::example-bucket/* or a narrower path. Swapping the two forms is the most common policy mistake, and the only error you see is 403.",
+      "level": "advanced"
+    },
+    {
+      "name": "Block Public Access",
+      "group": "access control",
+      "answer": "Refuses any policy that would make a bucket readable by everyone.",
+      "note": "AWS turns it on for every new bucket, so no bucket becomes public by accident. Making one public means turning it off on purpose, and it also explains a 403 when a policy that would open the bucket is refused.",
+      "level": "advanced"
+    },
+    {
+      "name": "Object Lock",
+      "group": "keeping data",
+      "answer": "Refuses to delete or overwrite a locked version until its retention date.",
+      "note": "You turn it on when you create the bucket, and turning it on also turns on versioning. Use it for audit records and backups that no credential should be able to remove early.",
+      "level": "advanced"
+    },
+    {
+      "name": "Compliance mode",
+      "group": "keeping data",
+      "answer": "Retention that no one, not even the root account, can shorten or bypass.",
+      "note": "Governance mode, the other retention mode, lets an identity with a bypass permission remove a locked version early. Compliance mode suits audit records, but its storage cannot be reclaimed until retention ends, so choose the period with care.",
+      "level": "advanced"
+    },
+    {
+      "name": "InvalidLocationConstraint",
+      "group": "failure modes",
+      "answer": "Send the region the server answers to, with --region or AWS_DEFAULT_REGION.",
+      "note": "Bucket creation sends a LocationConstraint built from the client's configured region, which listing calls never send. That is why aws s3 ls works while aws s3 mb fails against the same RustFS endpoint.",
+      "level": "advanced"
+    },
+    {
+      "name": "DNS error for a bucket-named host",
+      "group": "failure modes",
+      "answer": "Force path-style addressing, so the bucket name moves into the URL path.",
+      "note": "The AWS CLI's auto setting uses virtual-hosted style, so it looks up a name like example-bucket.s3.example.test that only a wildcard DNS record would answer. Many self-hosted servers expect path style, which keeps the bucket in the URL path.",
+      "level": "advanced"
+    },
+    {
+      "name": "Presigned link returns Request has expired",
+      "group": "failure modes",
+      "answer": "Read X-Amz-Date plus X-Amz-Expires, then sign a fresh URL.",
+      "note": "The link is valid from its signing time for the seconds in X-Amz-Expires, and temporary signing credentials can end it sooner. Sign again from an identity that can still read the object, with an expiry that ends before its session does.",
+      "level": "advanced"
+    },
+    {
+      "name": "Uploads fail only after a CLI upgrade",
+      "group": "failure modes",
+      "answer": "Send checksums only when required until the server understands the new headers.",
+      "note": "Current AWS CLI releases add a CRC checksum header to every upload by default, and older self-hosted servers reject headers they do not know. Setting request_checksum_calculation to when_required gives up that integrity check, so verify transfers another way.",
+      "level": "advanced"
+    }
+  ]
+}

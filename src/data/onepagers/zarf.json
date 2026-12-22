@@ -1,0 +1,180 @@
+{
+  "title": "Zarf",
+  "one_line": "Zarf packs everything a Kubernetes app needs into one file on a connected machine, so you can install it on a network with no internet access.",
+  "panels": [
+    {
+      "title": "The Problem",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "App needs image",
+          "Internet pull",
+          "Fails offline"
+        ]
+      },
+      "bullets": [
+        "Kubernetes runs apps and downloads each app's image, its software, when needed.",
+        "An air gap is a network with no route to the internet.",
+        "Behind an air gap, every one of those downloads fails."
+      ]
+    },
+    {
+      "title": "The Zarf Approach",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Build package",
+          "Carry across gap",
+          "Deploy offline"
+        ]
+      },
+      "bullets": [
+        "On the connected side, Zarf downloads everything into one package file.",
+        "Example: one 400 MB file, zarf-package-web-stack-amd64-1.0.0.tar.zst, on a USB drive.",
+        "On the far side, one command installs it without the internet."
+      ]
+    },
+    {
+      "title": "Package Contents",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "zarf.yaml recipe",
+          "Container images",
+          "Helm charts",
+          "Library list"
+        ]
+      },
+      "bullets": [
+        "A file named zarf.yaml lists everything the package must carry.",
+        "Images are the app software; Helm charts say how to install them.",
+        "A bill of materials lists every library inside each image."
+      ]
+    },
+    {
+      "title": "Components",
+      "diagram": {
+        "kind": "stack",
+        "container": "One package",
+        "nodes": [
+          "Component 1",
+          "Component 2",
+          "Optional extra"
+        ],
+        "note": "Components deploy in order; you can skip optional ones."
+      },
+      "bullets": [
+        "A component is a named group of parts inside a package.",
+        "Skipping an optional component at deploy time needs no rebuild."
+      ]
+    },
+    {
+      "title": "Prepare the Cluster Once",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "zarf init",
+          "Local registry",
+          "Zarf Agent"
+        ]
+      },
+      "bullets": [
+        "Init gives the cluster its own image store, called a registry.",
+        "It also installs the Zarf Agent, which points apps at that registry.",
+        "Run init once per cluster, before you deploy any package."
+      ]
+    },
+    {
+      "title": "The Agent Redirects Pulls",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Pod created",
+          "Agent rewrites",
+          "Local pull"
+        ]
+      },
+      "bullets": [
+        "A pod is a running app copy that names the image it needs.",
+        "The agent swaps each internet image address for the local registry.",
+        "So charts work offline unchanged, and no pull leaves the site."
+      ]
+    },
+    {
+      "title": "Sign and Verify",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Sign",
+          "Carry",
+          "Verify",
+          "Deploy"
+        ]
+      },
+      "bullets": [
+        "A signature proves the package arrived exactly as it was built.",
+        "By default, deploy still accepts an unsigned package.",
+        "Add --verify=always to refuse any package that fails the check."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Missing image",
+          "Pod not rewritten",
+          "Wrong CPU type"
+        ]
+      },
+      "bullets": [
+        "Pods stuck in ImagePullBackOff, manifest unknown: the package never held the image.",
+        "Pod image still names ghcr.io: the agent skipped that namespace.",
+        "exec format error: the package targets amd64, but nodes run arm64."
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "code": "zarf init --confirm",
+      "does": "Prepare a cluster"
+    },
+    {
+      "code": "zarf dev lint .",
+      "does": "Check a zarf.yaml"
+    },
+    {
+      "code": "zarf dev find-images .",
+      "does": "List images it needs"
+    },
+    {
+      "code": "zarf package create . --confirm",
+      "does": "Build a package"
+    },
+    {
+      "code": "zarf package inspect images <pkg>",
+      "does": "List a package's images"
+    },
+    {
+      "code": "zarf package deploy <pkg> --confirm",
+      "does": "Install a package"
+    },
+    {
+      "code": "zarf package list",
+      "does": "List installed packages"
+    },
+    {
+      "code": "zarf package verify <pkg> --key cosign.pub",
+      "does": "Check a signature"
+    }
+  ],
+  "nuggets": [
+    "On a connected cluster, plain Helm does the job without Zarf.",
+    "find-images misses images an app pulls only at run time.",
+    "The agent rewrites images only when a pod is created.",
+    "Init marks existing namespaces ignored; deploy into new ones.",
+    "Zarf acts on whichever cluster your kubectl settings point at.",
+    "For a shared multi-team registry, point zarf init at Harbor."
+  ],
+  "remember": "Everything the far side needs must be inside the package you carry."
+}

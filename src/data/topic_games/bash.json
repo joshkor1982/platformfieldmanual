@@ -1,0 +1,662 @@
+{
+  "order": [
+    {
+      "title": "Writing and Running Your First Script",
+      "steps": [
+        "Write #!/usr/bin/env bash as the first line",
+        "Add set -euo pipefail as the second line",
+        "Write the commands the script runs",
+        "Make the file executable with chmod +x script.sh",
+        "Run it with ./script.sh",
+        "Print its exit status with echo $?"
+      ],
+      "why": "The first line picks Bash and the second turns on strict mode before any command runs. The file needs the execute bit before ./script.sh can start it, and $? only holds the script's status once it has finished."
+    },
+    {
+      "title": "Bash Expansion of an Unquoted $dir Before rm Runs",
+      "steps": [
+        "Bash fills in the value of $dir",
+        "The value is split into words on spaces",
+        "Bash matches wildcards such as *.log against file names",
+        "rm runs with the resulting words as its arguments"
+      ],
+      "why": "The command only ever sees what expansion produced. Splitting and wildcard matching come after the value is filled in, so an unquoted $dir holding my files reaches rm as two arguments."
+    },
+    {
+      "title": "Cleaning Up a Script's Temporary Directory",
+      "steps": [
+        "Create a temporary directory with mktemp -d",
+        "Set trap cleanup EXIT right after creating it",
+        "The script does its work in the directory",
+        "The script ends, by success, failure or Ctrl-C",
+        "The trap runs cleanup, which removes the directory"
+      ],
+      "why": "The trap needs the directory's name, so it comes after mktemp, and setting it at once means a failure on the next line still cleans up. EXIT fires however the script ends, except on SIGKILL, which gives the process no chance to react."
+    },
+    {
+      "title": "Parsing Options With getopts",
+      "steps": [
+        "getopts reads the next option from the command line",
+        "A letter followed by a colon takes its value into OPTARG",
+        "The loop assigns each option to a variable in the case statement",
+        "After the loop, shift $((OPTIND - 1)) removes the parsed options",
+        "The remaining arguments are left in \"$@\""
+      ],
+      "why": "OPTIND counts how many arguments getopts has consumed, so shifting by that amount is what leaves the positional arguments behind for the rest of the script.",
+      "level": "advanced"
+    },
+    {
+      "title": "One Failed Attempt Inside retry",
+      "steps": [
+        "retry runs the command with \"$@\"",
+        "The command fails, and retry saves $? into status at once",
+        "retry compares the attempt count with the limit",
+        "Attempts remain, so retry sleeps for the current delay",
+        "retry adds one to the count and doubles the delay",
+        "retry runs the command again"
+      ],
+      "why": "The script saves $? first because any later command, even the limit test, replaces it. The limit check comes before the sleep, so the last failure returns its status at once instead of sleeping for nothing.",
+      "level": "advanced"
+    },
+    {
+      "title": "Running a Script Once as a Kubernetes Job",
+      "steps": [
+        "Create the ops-scripts namespace",
+        "Store the script and its URL list in a ConfigMap in that namespace",
+        "Apply the Job that mounts the ConfigMap and runs bash on the script",
+        "Wait for the Job to reach condition complete",
+        "Read the script's output with kubectl logs"
+      ],
+      "why": "The ConfigMap lives in the namespace and must exist before the Job's pod can mount it. The script's exit status decides whether the Job completes, so you wait for that before reading a finished run's logs.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A File Name With Spaces Becomes Two Arguments",
+      "stages": [
+        {
+          "evidence": "cleanup.sh removes a work directory named \"my files\".\n$ ./cleanup.sh\nrm: cannot remove 'my': No such file or directory\nrm: cannot remove 'files': No such file or directory",
+          "ask": "Choose your first step.",
+          "options": [
+            [
+              "Run shellcheck cleanup.sh",
+              true,
+              "ShellCheck reads the script without running it, names the unquoted variable as SC2086 and points at the exact line, instead of you reading the whole script by eye."
+            ],
+            [
+              "Delete the folder by hand",
+              false,
+              "Deleting it by hand does not explain why the script split one path into two, and the same bug fires again on the next run."
+            ],
+            [
+              "Check the folder exists with ls",
+              false,
+              "The error already says the paths do not exist under those names. The question is why rm received two names instead of one."
+            ],
+            [
+              "Add -f to rm to hide the error",
+              false,
+              "Hiding the error does not fix the split. The next run with a path that holds a space breaks the same way."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ shellcheck cleanup.sh\ncleanup.sh:4:8: note: Double quote to prevent globbing\nand word splitting. [SC2086]",
+          "ask": "What does this finding tell you about $dir?",
+          "options": [
+            [
+              "$dir is unquoted, so its value splits on spaces",
+              true,
+              "An unquoted variable is split on spaces after Bash fills it in, so a value of my files becomes the two words my and files before rm ever sees them."
+            ],
+            [
+              "dir was never set, so rm got no path at all",
+              false,
+              "rm received two paths, my and files, so dir held a value. An unset variable under set -u would stop the script with unbound variable instead."
+            ],
+            [
+              "rm cannot remove any path that contains a space",
+              false,
+              "rm handles a path with spaces fine when it receives it as one argument. The problem is that it never does."
+            ],
+            [
+              "The script has a syntax error on line four",
+              false,
+              "SC2086 is a quoting warning, not a syntax error. A syntax error would stop the script before rm ran at all."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ grep -n 'rm -r' cleanup.sh\n4:rm -r $dir",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Quote it: rm -r -- \"$dir\"",
+              true,
+              "Double quotes stop the splitting, so rm receives the one path exactly as the variable holds it, and -- stops rm from reading a path starting with a dash as a flag."
+            ],
+            [
+              "Rename the variable to dirname",
+              false,
+              "Renaming changes nothing about quoting. The same split happens under the new name."
+            ],
+            [
+              "Rename the folder to my_files",
+              false,
+              "That hides the bug for this one folder only. The next path that holds a space breaks the script the same way."
+            ],
+            [
+              "Switch the script to /bin/sh",
+              false,
+              "Changing shells does not add the missing quotes, and sh has fewer features to fall back on."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Script Works by Hand but Fails in Cron",
+      "stages": [
+        {
+          "evidence": "job.sh runs cleanly from your terminal. Under cron its log shows:\n/opt/scripts/job.sh: line 12: kubectl: command not found",
+          "ask": "Choose the first move.",
+          "options": [
+            [
+              "Log cron's environment with a test crontab line",
+              true,
+              "A temporary line such as * * * * * env > /tmp/cron-env.txt records the PATH, HOME and shell cron gives the job, so you compare facts about cron instead of guessing from your terminal."
+            ],
+            [
+              "Rerun the script from your terminal with bash -x",
+              false,
+              "Your terminal has your PATH and profile, so the script passes there and the trace shows nothing about cron."
+            ],
+            [
+              "Check the kubectl version in your terminal",
+              false,
+              "kubectl runs from your terminal, so it is installed and working. The question is why cron cannot find it."
+            ],
+            [
+              "Add source ~/.bashrc to the crontab line",
+              false,
+              "That may hide the gap, but it loads interactive settings into a scheduled job and never tells you what was missing."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ cat /tmp/cron-env.txt\nHOME=/home/ops\nPATH=/usr/bin:/bin\nSHELL=/bin/sh\n$ command -v kubectl\n/usr/local/bin/kubectl",
+          "ask": "What is the cause?",
+          "options": [
+            [
+              "SHELL=/bin/sh, so cron runs the script with sh",
+              false,
+              "cron runs the crontab line with sh, but a line that runs the script by its path still lets the shebang pick Bash. The error is a missing command, not a syntax error."
+            ],
+            [
+              "The kubectl file is not executable by cron",
+              false,
+              "command -v found it in your shell, and the error is not found, not Permission denied."
+            ],
+            [
+              "PATH lacks /usr/local/bin, where kubectl is",
+              true,
+              "Bash looks up a bare command name only in the folders listed in PATH. Cron's minimal PATH stops at /usr/bin:/bin, and kubectl lives in /usr/local/bin."
+            ],
+            [
+              "cron runs the job as a different user",
+              false,
+              "HOME is the same user's home directory. The difference is the search path."
+            ]
+          ]
+        },
+        {
+          "evidence": "You want the fix to hold under cron, a systemd timer and your terminal alike.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Add /usr/local/bin to PATH in ~/.bashrc",
+              false,
+              "cron reads no shell profile, so that line never runs for the job."
+            ],
+            [
+              "Set SHELL=/bin/bash in the crontab",
+              false,
+              "A Bash started by cron still reads no profile and inherits the same minimal PATH, so kubectl stays missing."
+            ],
+            [
+              "Set PATH near the top of job.sh itself",
+              true,
+              "The script then carries the search path it needs wherever it runs, so it no longer depends on the caller's environment."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Variable Set in a while Loop Loses Its Value After done",
+      "stages": [
+        {
+          "evidence": "$ count=0; printf 'a\\nb\\n' | while read -r l; do\n  count=$((count+1)); done; echo \"$count\"\n0",
+          "ask": "Choose the first thing to check.",
+          "options": [
+            [
+              "echo \"$BASH_SUBSHELL\" inside the loop body",
+              true,
+              "A value of 1 or more inside the loop confirms it is running in a subshell, whose changes to count disappear once the loop ends."
+            ],
+            [
+              "Check whether read -r is spelled correctly",
+              false,
+              "The loop runs and reads both lines correctly; the count is lost only after done, which points at scope, not at read's syntax."
+            ],
+            [
+              "Add set -x and look for a typo in count",
+              false,
+              "Tracing shows count incrementing correctly inside the loop. The value is right during the loop and wrong only after it."
+            ],
+            [
+              "Switch the increment to let count++",
+              false,
+              "A different increment syntax does not change where the loop runs. The same loss happens either way."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ echo \"$BASH_SUBSHELL\"\n0\n$ printf 'a\\nb\\n' | while read -r l; do\n  echo \"$BASH_SUBSHELL\"; done\n1",
+          "ask": "What is the cause?",
+          "options": [
+            [
+              "The piped while loop runs in a subshell",
+              true,
+              "Every stage of a pipeline runs in a subshell, a copy of the shell that starts with a copy of count. Its changes never reach the shell that printed 0 afterward."
+            ],
+            [
+              "read -r is broken in this Bash version",
+              false,
+              "read works correctly inside the loop. The subshell number shows the loop itself is a copy of the shell, not that read failed."
+            ],
+            [
+              "printf buffered and delayed its output",
+              false,
+              "Both lines were read, since the loop body ran twice. Buffering does not explain a lost variable."
+            ],
+            [
+              "count was never set before the loop",
+              false,
+              "count=0 ran before the pipe, in the current shell, and that assignment is not the one being lost."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ count=0; while read -r l; do count=$((count+1)); done \\\n  < <(printf 'a\\nb\\n'); echo \"$count\"\n2",
+          "ask": "What changed, and why does it work now?",
+          "options": [
+            [
+              "No pipe, so the loop runs in this shell",
+              true,
+              "The loop now reads from a redirect, < <(...), instead of being a stage of a pipeline, so it runs in the current shell and its changes to count survive done."
+            ],
+            [
+              "Process substitution reads faster",
+              false,
+              "Speed has nothing to do with it. The fix is about which shell the loop's changes belong to, not timing."
+            ],
+            [
+              "The second printf printed other lines",
+              false,
+              "Both printf calls write the same two lines. What changed is how the loop consumes them."
+            ],
+            [
+              "count was renamed to avoid a clash",
+              false,
+              "The variable name is the same in both versions. Only the way the loop is fed changed."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "A Pipeline Fails With Status 141",
+      "stages": [
+        {
+          "evidence": "$ set -o pipefail\n$ cmd | grep -q pattern; echo \"status=$?\"\nstatus=141",
+          "ask": "The pattern is in the output, but the pipeline still fails. What do you check first?",
+          "options": [
+            [
+              "echo \"${PIPESTATUS[@]}\"",
+              true,
+              "PIPESTATUS holds the exit status of every command in the last pipeline, so it shows which stage failed."
+            ],
+            [
+              "Run cmd alone and check $?",
+              false,
+              "cmd's own exit status does not show what happened to it while piped into grep -q, which is where the 141 comes from."
+            ],
+            [
+              "Check the grep version",
+              false,
+              "Nothing suggests grep is broken. It found the pattern, which is why it exited early."
+            ],
+            [
+              "Remove set -o pipefail",
+              false,
+              "That hides the symptom everywhere in the script, not only here, and removes a check you added on purpose."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ bash -c 'yes | grep -q y; echo \"${PIPESTATUS[@]}\"'\n141 0",
+          "ask": "141 for the writer, 0 for the reader. What happened?",
+          "options": [
+            [
+              "grep -q quit early, so yes got SIGPIPE",
+              true,
+              "grep -q exits as soon as it matches, without reading the rest of the input, which closes its end of the pipe. SIGPIPE kills the command still writing to it, which exits 141."
+            ],
+            [
+              "yes produced no output at all",
+              false,
+              "yes never stops producing output on its own. The broken pipe stopped it, not running out of lines."
+            ],
+            [
+              "grep found no match in the input",
+              false,
+              "grep -q exited 0, which means it found a match. A failed search would exit 1."
+            ],
+            [
+              "The commands ran in the wrong order here",
+              false,
+              "Bash starts every stage of a pipeline at once, connected by pipes, so order is not the issue here."
+            ]
+          ]
+        },
+        {
+          "evidence": "The script runs under set -euo pipefail and contains:\nif systemctl list-units | grep -q nginx; then\n  reload_proxy\nfi",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Capture the output, then test it with [[ ]]",
+              true,
+              "Write units=$(systemctl list-units), then test [[ $units == *nginx* ]]. With the output in a variable, no reader closes a pipe early, so no writer gets SIGPIPE and pipefail has no false failure to report."
+            ],
+            [
+              "Replace grep -q nginx with head -1 | grep nginx",
+              false,
+              "head also stops reading early, so systemctl still gets SIGPIPE and the pipeline still fails with 141."
+            ],
+            [
+              "Add || true after the grep -q test",
+              false,
+              "That hides every failure of the pipeline, including a real one such as systemctl failing to run."
+            ],
+            [
+              "Remove set -o pipefail from the script",
+              false,
+              "That stops this false failure but also hides every real failure in an earlier pipeline stage, across the whole script."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Variable Bash Reads as a Command",
+      "context": "Running ./greet.sh prints ./greet.sh: line 2: name: command not found, then Hello, with no name after it.",
+      "lines": [
+        "#!/usr/bin/env bash",
+        "name = \"world\"",
+        "greeting=\"Hello\"",
+        "echo \"$greeting, $name\"",
+        "echo \"done\"",
+        "exit 0"
+      ],
+      "bad": 1,
+      "why": "With spaces around the equals sign, Bash reads the line as a command called name with the arguments = and world. That command does not exist, so name is never set and expands to nothing.",
+      "fix": "name=\"world\""
+    },
+    {
+      "title": "A Copy That Splits a File Name in Two",
+      "context": "Running ./backup.sh prints cp: cannot stat 'Annual': No such file or directory and cp: cannot stat 'Report.pdf': No such file or directory.",
+      "lines": [
+        "#!/usr/bin/env bash",
+        "set -euo pipefail",
+        "src=\"Annual Report.pdf\"",
+        "backup_dir=\"/srv/backup\"",
+        "mkdir -p \"$backup_dir\"",
+        "cp $src \"$backup_dir/\"",
+        "echo \"copied $src\""
+      ],
+      "bad": 5,
+      "why": "The unquoted $src is split on its space, so cp receives two names, Annual and Report.pdf, and finds neither. Double quotes keep the value as one argument.",
+      "fix": "cp \"$src\" \"$backup_dir/\""
+    },
+    {
+      "title": "A Bash Script With a POSIX sh Shebang",
+      "context": "On a Debian host, ./deploy.sh prod prints ./deploy.sh: 4: [[: not found, then deploys to prod anyway.",
+      "lines": [
+        "#!/bin/sh",
+        "set -eu",
+        "env_name=${1:-staging}",
+        "if [[ $env_name == prod* ]]; then",
+        "  echo \"refusing to deploy to $env_name without approval\" >&2",
+        "  exit 1",
+        "fi",
+        "echo \"deploying to $env_name\""
+      ],
+      "bad": 0,
+      "why": "On Debian /bin/sh is dash, which has no [[ ]] test. The failed test counts as false inside if, so set -e does not stop the script, and the script skips the safety guard.",
+      "fix": "#!/usr/bin/env bash"
+    },
+    {
+      "title": "A Backup Named With No Timestamp",
+      "context": "The script runs under set -euo pipefail. When date fails, the function keeps going and cp writes a backup named app.conf. with no timestamp.",
+      "lines": [
+        "backup_file() {",
+        "  local src=$1",
+        "  local dest_dir=${2:-/var/backups}",
+        "  local stamp=$(date -u +%Y%m%dT%H%M%SZ)",
+        "  cp -- \"$src\" \"$dest_dir/${src##*/}.$stamp\"",
+        "}"
+      ],
+      "bad": 3,
+      "why": "local stamp=$(date ...) returns the exit status of local, which is almost always 0, hiding a failure of date. Declaring stamp first and assigning it on its own keeps the real status of date visible to set -e.",
+      "fix": "  local stamp; stamp=$(date -u +%Y%m%dT%H%M%SZ)",
+      "level": "advanced"
+    },
+    {
+      "title": "An Associative Array That Was Never Declared",
+      "context": "The script stops at line 3 with: http: unbound variable.",
+      "lines": [
+        "#!/usr/bin/env bash",
+        "set -u",
+        "port=([http]=80 [https]=443)",
+        "port[ssh]=22",
+        "for name in \"${!port[@]}\"; do",
+        "  echo \"$name=${port[$name]}\"",
+        "done"
+      ],
+      "bad": 2,
+      "why": "Without declare -A, Bash makes an indexed array and evaluates each bracketed key as arithmetic, so [http] reads a variable named http, which set -u reports as unbound.",
+      "fix": "declare -A port=([http]=80 [https]=443)",
+      "level": "advanced"
+    },
+    {
+      "title": "A getopts String Missing One of Its Own Letters",
+      "context": "The script runs under set -u. Running it with -v -f urls.txt stops with: error: unknown option -v, even though the case statement has a branch for v.",
+      "lines": [
+        "while getopts ':f:t:h' opt; do",
+        "  case $opt in",
+        "    f) url_file=$OPTARG ;;",
+        "    t) timeout=$OPTARG ;;",
+        "    v) verbose=1 ;;",
+        "    h) usage; exit 0 ;;",
+        "    :) die \"option -$OPTARG needs a value\" ;;",
+        "    *) die \"unknown option -$OPTARG\" ;;",
+        "  esac",
+        "done"
+      ],
+      "bad": 0,
+      "why": "getopts accepts only the letters in its option string. v is missing, so in silent mode getopts sets opt to ? and the * branch reports it before the v branch can match.",
+      "fix": "while getopts ':f:t:vh' opt; do",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Give a script execute permission so it can run as ./script.sh.",
+      "base": [
+        "chmod",
+        "+x",
+        "script.sh"
+      ],
+      "flags": [],
+      "extras": [
+        "-x",
+        "+r",
+        "+w"
+      ],
+      "why": "+x adds execute permission, which lets ./script.sh run and its shebang pick the interpreter. Without it the shell refuses with Permission denied and exit status 126."
+    },
+    {
+      "prompt": "Run script.sh from the current folder, then print the exit status it ended with.",
+      "tiles": [
+        "./script.sh;",
+        "echo",
+        "$?"
+      ],
+      "extras": [
+        "$#",
+        "$1",
+        "$@"
+      ],
+      "why": "./ runs the file from the current folder, and $? holds the status of the last command to finish. Zero means the script succeeded."
+    },
+    {
+      "prompt": "Check only the syntax of a script, without running any of it.",
+      "tiles": [
+        "bash",
+        "-n",
+        "script.sh"
+      ],
+      "extras": [
+        "-x",
+        "-v",
+        "-e"
+      ],
+      "why": "-n reads and parses the file and reports the first syntax error with its line number, without executing a single command."
+    },
+    {
+      "prompt": "Run a script and print each command, with its variables filled in, right before it runs.",
+      "tiles": [
+        "bash",
+        "-x",
+        "script.sh"
+      ],
+      "extras": [
+        "-n",
+        "-v",
+        "-e"
+      ],
+      "why": "-x traces the script: Bash prints each command with a + in front, after expansion, so you see the values it used. -v prints lines as written, before expansion."
+    },
+    {
+      "prompt": "Report likely bugs in a script, such as an unquoted variable, without running it.",
+      "base": [
+        "shellcheck",
+        "script.sh"
+      ],
+      "flags": [],
+      "extras": [
+        "bash",
+        "-n",
+        "chmod"
+      ],
+      "why": "ShellCheck reads the script and reports each likely bug with a code, such as SC2086 for an unquoted variable. bash -n checks only the syntax and would miss it."
+    },
+    {
+      "prompt": "Check a script for problems without running it, following any file it loads with source.",
+      "base": [
+        "shellcheck",
+        "script.sh"
+      ],
+      "flags": [
+        "-x"
+      ],
+      "extras": [
+        "-S warning",
+        "--shell=sh",
+        "bash -n"
+      ],
+      "why": "-x follows files loaded with source or ., so ShellCheck checks the variables and functions they define instead of reporting them as missing.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Try strict mode on an existing script without editing it, to see which line would stop it.",
+      "tiles": [
+        "bash",
+        "-euo pipefail",
+        "script.sh"
+      ],
+      "extras": [
+        "-n",
+        "-x",
+        "set"
+      ],
+      "why": "Options given to bash apply to the whole script, so it runs exactly as if set -euo pipefail were its second line, and the first failure shows where strict mode would stop it.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Create a private, unpredictable temporary directory that only you can read.",
+      "base": [
+        "mktemp"
+      ],
+      "flags": [
+        "-d"
+      ],
+      "extras": [
+        "-u",
+        "-t",
+        "/tmp/workdir"
+      ],
+      "why": "-d makes mktemp create a directory instead of a file, with a random name under TMPDIR that no other user can read or guess.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Run every test file in the test directory, printing the captured output of any test that fails.",
+      "base": [
+        "bats",
+        "test/"
+      ],
+      "flags": [
+        "--print-output-on-failure"
+      ],
+      "extras": [
+        "-f",
+        "-T",
+        "--report-formatter junit"
+      ],
+      "why": "run captures each test's combined output in $output, and --print-output-on-failure shows it only for the tests that fail, with no change to the test file.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Run job.sh under a lock so a second scheduled copy exits at once instead of running alongside the first.",
+      "tiles": [
+        "flock",
+        "-n",
+        "/run/lock/job.lock",
+        "/opt/scripts/job.sh"
+      ],
+      "extras": [
+        "-w 30",
+        "-s",
+        "xargs"
+      ],
+      "why": "-n makes flock exit at once when another copy holds the lock instead of waiting. A shared lock (-s) would let two copies hold it together, and -w 30 waits instead of exiting.",
+      "level": "advanced"
+    }
+  ]
+}

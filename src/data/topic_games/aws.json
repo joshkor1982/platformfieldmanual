@@ -1,0 +1,632 @@
+{
+  "order": [
+    {
+      "title": "One API Call That Creates a Virtual Machine",
+      "steps": [
+        "You run aws ec2 run-instances with the dev profile",
+        "The CLI assumes the profile's role and gets temporary keys",
+        "The CLI signs the RunInstances call and sends it to the EC2 endpoint in eu-west-1",
+        "IAM checks whether the role's policies allow the call",
+        "EC2 launches the instance in one Availability Zone"
+      ],
+      "why": "Every command becomes one signed API call, and IAM is asked before anything is created. The instance lands in a single zone, which is why a second zone needs a second instance, not a setting on the first one."
+    },
+    {
+      "title": "Work Through an AccessDenied Error",
+      "steps": [
+        "Read the error and note which action was refused",
+        "Run aws sts get-caller-identity to see your account and role",
+        "Switch to the right profile if the account or role is wrong",
+        "If the identity is right, look for a policy that allows the action",
+        "Ask an administrator to add the missing permission"
+      ],
+      "why": "The wrong account or role is the most common cause, and checking it costs one command that needs no permission. Only once the identity is right is it worth reading policies or asking for a change."
+    },
+    {
+      "title": "Fix an SSH Connection That Times Out",
+      "steps": [
+        "Notice the connection hangs and times out instead of being refused",
+        "Find the instance's security groups with aws ec2 describe-instances",
+        "Read the inbound rules of each security group",
+        "Add an inbound rule for port 22 from your own address",
+        "Try the SSH connection again"
+      ],
+      "why": "A timeout means a network layer dropped the packets before they reached the instance, and a security group with no inbound rule for you is the most likely cause. You find the group, read its rules, add the missing one, then test again."
+    },
+    {
+      "title": "A Private Instance's Path to the Internet",
+      "steps": [
+        "The instance in a private subnet sends a request to an outside address",
+        "The private subnet's route table sends 0.0.0.0/0 traffic to the NAT gateway",
+        "The NAT gateway, which sits in a public subnet, replaces the source with its own public address",
+        "The public subnet's route table sends the packet to the internet gateway",
+        "The reply comes back to the NAT gateway, which hands it to the instance"
+      ],
+      "why": "A private instance has no public address and no route to the internet gateway, so every packet out must pass through a NAT gateway placed in a public subnet. Replies return through the same gateway, which is why nothing outside can open a connection in.",
+      "level": "advanced"
+    },
+    {
+      "title": "Let a CI Pipeline Deploy With No Stored Key",
+      "steps": [
+        "Register GitHub as an OIDC identity provider in the account",
+        "Write a trust policy whose sub condition names one repository and branch",
+        "Create the role with that trust policy",
+        "Attach only the permissions the pipeline needs",
+        "The workflow's action exchanges the job's OIDC token for temporary credentials from that role"
+      ],
+      "why": "The trust policy's sub condition is what stops any other repository or branch from assuming the role, so writing it before creating the role keeps the role scoped from the moment it exists.",
+      "level": "advanced"
+    },
+    {
+      "title": "Recover a Stack Stuck in UPDATE_ROLLBACK_FAILED",
+      "steps": [
+        "Read the stack's recent events to find the resource that failed to roll back",
+        "Fix the cause if you can, such as a missing permission",
+        "Let the rollback continue",
+        "If you cannot fix it, skip the failed resource instead",
+        "Reconcile that resource by hand, since CloudFormation marks a skipped resource complete without changing it"
+      ],
+      "why": "A skipped resource is marked complete without CloudFormation changing it, so the stack's own record no longer matches reality until you reconcile that resource yourself.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Access Denied on a Call That Should Work",
+      "stages": [
+        {
+          "evidence": "aws ec2 run-instances fails with UnauthorizedOperation.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "aws sts get-caller-identity, to confirm who is calling",
+              true,
+              "Confirming the identity first rules out the most common cause: the wrong profile or account, before anything about policies matters."
+            ],
+            [
+              "Attach AdministratorAccess to the role and run it again",
+              false,
+              "Granting broad access skips finding out what is wrong, and may be granting it in the wrong account. It also widens what a mistake can damage."
+            ],
+            [
+              "Recreate the role with the same trust and policies",
+              false,
+              "Nothing points at a broken role. You have not yet checked which identity is calling."
+            ],
+            [
+              "Open a case with AWS Support about the failing call",
+              false,
+              "This is a permissions question the account's own tools answer in one command, not a service outage."
+            ]
+          ]
+        },
+        {
+          "evidence": "get-caller-identity prints account 444455556666. The instance is meant for the dev account, 111122223333.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Run it again with --profile set to the dev profile",
+              true,
+              "The shell is signed in to the wrong account. Picking the dev profile sends the call to 111122223333, where the role is meant to work."
+            ],
+            [
+              "Add ec2:RunInstances to the role in 444455556666",
+              false,
+              "That grants launch rights in the wrong account, and the instance would then be created there instead of in dev."
+            ],
+            [
+              "Ask AWS Support to look at the role in that account",
+              false,
+              "Nothing is wrong with the role. The shell picked the wrong account, and a profile choice fixes that."
+            ],
+            [
+              "Switch the Region to eu-west-2 and run it again",
+              false,
+              "The account is wrong, not the Region. Every Region of 444455556666 is still the wrong account."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "SSH to a New Instance Times Out",
+      "stages": [
+        {
+          "evidence": "ssh to a new instance at 203.0.113.25 hangs for a minute and then reports Connection timed out.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "The inbound rules of the instance's security group",
+              true,
+              "A timeout means a network layer dropped the packets before they reached the instance, and a security group with no rule for you is the most common cause."
+            ],
+            [
+              "The SSH key file permissions on your laptop",
+              false,
+              "A key problem gives Permission denied after the connection opens. A timeout means the packets never reached the instance."
+            ],
+            [
+              "The free disk space on the instance's root volume",
+              false,
+              "A full disk does not drop packets before they reach the instance. A timeout points at the network in front of it."
+            ],
+            [
+              "Reboot the instance from the console and try again",
+              false,
+              "A reboot does not change which traffic the network lets through, so the next attempt times out the same way."
+            ]
+          ]
+        },
+        {
+          "evidence": "The security group allows port 22 only from 10.0.0.0/16. You connect from 203.0.113.10.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Add an inbound rule for port 22 from 203.0.113.10/32",
+              true,
+              "Your address is outside the one range the group allows. A rule for your single address lets you in without opening SSH to anyone else."
+            ],
+            [
+              "Add an inbound rule for port 22 from 0.0.0.0/0",
+              false,
+              "That opens SSH to the whole internet. Allow only the address you connect from."
+            ],
+            [
+              "Add an outbound rule for port 22 to 203.0.113.10/32",
+              false,
+              "Security groups are stateful, so replies need no rule of their own. The missing piece is an inbound rule for your address."
+            ],
+            [
+              "Give the instance a second public IP address",
+              false,
+              "The instance already has a public address. The security group is what drops your packets."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Bill Jumped and Nobody Knows Why",
+      "stages": [
+        {
+          "evidence": "A Budgets alert fires. The monthly bill is much higher than last month.",
+          "ask": "What is the first thing to look at?",
+          "options": [
+            [
+              "Cost per service per day, to find when it began",
+              true,
+              "A daily breakdown by service shows where the step happened, which turns a vague bill increase into one service and one day to investigate."
+            ],
+            [
+              "Turn off every instance in the dev account tonight",
+              false,
+              "That stops work before you know what grew, and the jump may not be compute at all."
+            ],
+            [
+              "Delete the oldest snapshots to save some storage",
+              false,
+              "Snapshots are one possible cause, but deleting before you look may lose backups and still miss the real charge."
+            ],
+            [
+              "Dispute the invoice with AWS as a billing error",
+              false,
+              "The bill has not been broken down yet to see whether the charge is real. Most jumps are real usage."
+            ]
+          ]
+        },
+        {
+          "evidence": "Cost Explorer shows the jump began on the 3rd, under NAT gateway and load balancer charges. A test environment was built on the 3rd, and testing ended a week later.",
+          "ask": "What do you do next?",
+          "options": [
+            [
+              "List the test environment's resources still running",
+              true,
+              "Resources left running bill by the hour even when unused. A NAT gateway and an idle load balancer from the finished test are the likely charge; delete them once confirmed."
+            ],
+            [
+              "Wait for next month's bill to see if it repeats",
+              false,
+              "Idle resources bill every hour, so waiting adds another month of the same charge."
+            ],
+            [
+              "Move the production database to a smaller size",
+              false,
+              "The jump is under NAT gateway and load balancer charges, not the database."
+            ],
+            [
+              "Raise the budget alert threshold so it stops firing",
+              false,
+              "The alert did its job. Raising it hides the charge instead of finding it."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Create Call Fails and a Retry Does Not Help",
+      "stages": [
+        {
+          "evidence": "aws ec2 run-instances for eight c6i.4xlarge instances fails with: You have requested more vCPU capacity than your current vCPU limit of 32 allows for the instance bucket that the specified instance type belongs to. A retry five minutes later fails the same way.",
+          "ask": "What kind of failure is this?",
+          "options": [
+            [
+              "An account quota, a per-Region limit you can ask to raise",
+              true,
+              "The message names your vCPU limit, which is a number set on your account. AWS has hardware; your account is not allowed to use more of it."
+            ],
+            [
+              "A capacity shortage: AWS has no spare hardware in that zone",
+              false,
+              "A shortage reports InsufficientInstanceCapacity and names no limit of yours. This message quotes your own vCPU limit."
+            ],
+            [
+              "API throttling: too many calls per second from this account",
+              false,
+              "Throttling returns a ThrottlingException or a rate-exceeded error and clears when you slow down. One call that fails the same way after five minutes is not a rate problem."
+            ],
+            [
+              "A permissions denial on ec2:RunInstances for this role",
+              false,
+              "A denial returns UnauthorizedOperation. This error got far enough to count vCPUs, so the call was authorized."
+            ]
+          ]
+        },
+        {
+          "evidence": "aws service-quotas get-service-quota --service-code ec2 --quota-code L-1216C47A shows an applied value of 32. The request needs 128 vCPUs on top of 16 already running.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Request an increase for quota L-1216C47A to 144",
+              true,
+              "The quota counts vCPUs across every running On-Demand standard instance, so the new value must cover what already runs plus the new request. Many increases are approved automatically."
+            ],
+            [
+              "Launch the same eight instances in another zone",
+              false,
+              "A quota is per account and per Region, not per zone. The same limit applies in every zone of eu-west-1."
+            ],
+            [
+              "Wait an hour and retry the same run-instances call",
+              false,
+              "A quota is a setting on the account, not a passing shortage. It stays at 32 until someone raises it."
+            ],
+            [
+              "Buy a Reserved Instance for the c6i.4xlarge type",
+              false,
+              "A Reserved Instance lowers the price of a configuration you run. It does not change how many vCPUs the account may run."
+            ]
+          ]
+        },
+        {
+          "evidence": "The quota is now 160. The same call fails with InsufficientInstanceCapacity for c6i.4xlarge in eu-west-1a.",
+          "ask": "What do you do now?",
+          "options": [
+            [
+              "Try another zone or a similar instance type",
+              true,
+              "InsufficientInstanceCapacity means AWS has no spare hardware for that type in that zone right now. Another zone or type draws on different hardware."
+            ],
+            [
+              "Request another quota increase for vCPUs",
+              false,
+              "The quota is already above what you need. A capacity error is about AWS hardware, and no quota change touches it."
+            ],
+            [
+              "Check the role's permissions for RunInstances",
+              false,
+              "The call was authorized and counted; it failed for hardware. Permissions are not part of this error."
+            ],
+            [
+              "Open a billing case about the failed launch",
+              false,
+              "Nothing was charged and nothing about billing caused this. The zone is out of that instance type."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Security Group Rule for the Wrong Address",
+      "context": "You added this inbound rule so you can SSH to the instance from your laptop at 203.0.113.10. ssh still hangs and times out.",
+      "lines": [
+        "[",
+        "  {",
+        "    \"IpProtocol\": \"tcp\",",
+        "    \"FromPort\": 22,",
+        "    \"ToPort\": 22,",
+        "    \"IpRanges\": [{\"CidrIp\": \"198.51.100.10/32\"}]",
+        "  }",
+        "]"
+      ],
+      "bad": 5,
+      "why": "The rule opens port 22 to 198.51.100.10, not to the laptop's address. The security group drops every packet from 203.0.113.10, which shows up as a timeout instead of a refusal.",
+      "fix": "    \"IpRanges\": [{\"CidrIp\": \"203.0.113.10/32\"}]"
+    },
+    {
+      "title": "A Deny Statement That Blocks Too Much",
+      "context": "The role should read objects in example-bucket but never delete them. Every s3:GetObject call now returns AccessDenied.",
+      "lines": [
+        "{",
+        "  \"Version\": \"2012-10-17\",",
+        "  \"Statement\": [",
+        "    {",
+        "      \"Effect\": \"Allow\",",
+        "      \"Action\": \"s3:GetObject\",",
+        "      \"Resource\": \"arn:aws:s3:::example-bucket/*\"",
+        "    },",
+        "    {",
+        "      \"Effect\": \"Deny\",",
+        "      \"Action\": \"s3:*\",",
+        "      \"Resource\": \"arn:aws:s3:::example-bucket/*\"",
+        "    }",
+        "  ]",
+        "}"
+      ],
+      "bad": 10,
+      "why": "A Deny beats every Allow, and s3:* denies every S3 action, reads included. The Deny should name only the delete action it was written to block.",
+      "fix": "      \"Action\": \"s3:DeleteObject\","
+    },
+    {
+      "title": "An Identity Policy That Allows the Wrong Resource Shape",
+      "context": "The policy is meant to let the role read every object in example-bucket, but every s3:GetObject call on an object still returns AccessDenied.",
+      "lines": [
+        "{",
+        "  \"Version\": \"2012-10-17\",",
+        "  \"Statement\": [",
+        "    {",
+        "      \"Effect\": \"Allow\",",
+        "      \"Action\": \"s3:GetObject\",",
+        "      \"Resource\": \"arn:aws:s3:::example-bucket\"",
+        "    }",
+        "  ]",
+        "}"
+      ],
+      "bad": 6,
+      "why": "s3:GetObject acts on objects inside the bucket, not the bucket resource itself. The ARN needs the /* suffix to name the objects; without it, the Allow matches no object, so the default deny applies.",
+      "fix": "      \"Resource\": \"arn:aws:s3:::example-bucket/*\""
+    },
+    {
+      "title": "A Setting That Keeps a Meant-to-Be-Public Bucket Private",
+      "context": "The bucket hosts a public download page. Its public-read bucket policy saved without error, but anonymous requests for every object return AccessDenied.",
+      "lines": [
+        "{",
+        "  \"PublicAccessBlockConfiguration\": {",
+        "    \"BlockPublicAcls\": false,",
+        "    \"IgnorePublicAcls\": false,",
+        "    \"BlockPublicPolicy\": false,",
+        "    \"RestrictPublicBuckets\": true",
+        "  }",
+        "}"
+      ],
+      "bad": 5,
+      "why": "Block Public Access overrides a bucket policy that grants public access. RestrictPublicBuckets set to true leaves the public policy in place but refuses anonymous callers, which is why the policy saved and still does nothing.",
+      "fix": "    \"RestrictPublicBuckets\": false",
+      "level": "advanced"
+    },
+    {
+      "title": "A Retry Setting That Never Gets a Second Try",
+      "context": "The nightly inventory script still fails on the first ThrottlingException it meets, even though the profile sets adaptive retries.",
+      "lines": [
+        "# profile used by the nightly inventory script",
+        "[profile automation]",
+        "retry_mode = adaptive",
+        "max_attempts = 1",
+        "region = eu-west-1",
+        "output = json"
+      ],
+      "bad": 3,
+      "why": "max_attempts counts the first request as one of the attempts. Set to 1, the CLI makes that one request and stops, so adaptive mode never gets a second try to back off and succeed.",
+      "fix": "max_attempts = 10",
+      "level": "advanced"
+    },
+    {
+      "title": "A Trust Policy That Trusts Every Branch",
+      "context": "The deploy role should trust only the main branch of example-org/web. A job on a feature branch assumed it and deployed to production.",
+      "lines": [
+        "{",
+        "  \"Version\": \"2012-10-17\",",
+        "  \"Statement\": [{",
+        "    \"Effect\": \"Allow\",",
+        "    \"Principal\": {\"Federated\": \"<oidc-provider-arn>\"},",
+        "    \"Action\": \"sts:AssumeRoleWithWebIdentity\",",
+        "    \"Condition\": {",
+        "      \"StringLike\": {",
+        "        \"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\",",
+        "        \"token.actions.githubusercontent.com:sub\": \"repo:example-org/web:*\"",
+        "      }",
+        "    }",
+        "  }]",
+        "}"
+      ],
+      "bad": 9,
+      "why": "The sub claim names the repository and the ref a job runs for, such as ref:refs/heads/main. The wildcard after the repository matches every branch, tag and pull request, so any of them can assume the production role.",
+      "fix": "        \"token.actions.githubusercontent.com:sub\": \"repo:example-org/web:ref:refs/heads/main\"",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "A call returns AccessDenied. Confirm which account and role the CLI is calling as.",
+      "base": [
+        "aws",
+        "sts",
+        "get-caller-identity"
+      ],
+      "flags": [],
+      "extras": [
+        "configure list",
+        "iam get-role",
+        "s3 ls"
+      ],
+      "why": "get-caller-identity needs no permission and prints the account and role behind every call. The wrong account is the most common cause of AccessDenied."
+    },
+    {
+      "prompt": "An instance you launched seems missing. List the instances in eu-west-1.",
+      "base": [
+        "aws",
+        "ec2",
+        "describe-instances"
+      ],
+      "flags": [
+        "--region eu-west-1"
+      ],
+      "extras": [
+        "--profile eu-west-1",
+        "describe-regions",
+        "run-instances"
+      ],
+      "why": "Most resources exist in one Region and are invisible from others, so a missing instance is usually in a Region other than the one the CLI is set to."
+    },
+    {
+      "prompt": "SSH to an instance times out. Read the inbound rules of its security group, sg-0123456789abcdef0.",
+      "base": [
+        "aws",
+        "ec2",
+        "describe-security-groups"
+      ],
+      "flags": [
+        "--group-ids sg-0123456789abcdef0"
+      ],
+      "extras": [
+        "describe-instances",
+        "authorize-security-group-ingress",
+        "describe-route-tables"
+      ],
+      "why": "A timeout means a network layer dropped the packets, and a security group with no inbound rule for your address is the most likely cause."
+    },
+    {
+      "prompt": "Read a bucket's policy to see what it grants or denies.",
+      "base": [
+        "aws",
+        "s3api",
+        "get-bucket-policy"
+      ],
+      "flags": [
+        "--bucket example-bucket"
+      ],
+      "extras": [
+        "get-public-access-block",
+        "put-bucket-policy",
+        "get-bucket-acl"
+      ],
+      "why": "S3 evaluates the bucket policy alongside the caller's IAM policy, and this is the one people forget to read when GetObject is denied."
+    },
+    {
+      "prompt": "Keep 30 days of events in the log group /app/web and let older ones expire.",
+      "base": [
+        "aws",
+        "logs",
+        "put-retention-policy"
+      ],
+      "flags": [
+        "--log-group-name /app/web",
+        "--retention-in-days 30"
+      ],
+      "extras": [
+        "describe-log-groups",
+        "delete-log-group",
+        "--follow"
+      ],
+      "why": "Setting retention deletes events older than the period, so export anything you must keep before you run it."
+    },
+    {
+      "prompt": "Find who terminated an instance in the last 90 days.",
+      "base": [
+        "aws",
+        "cloudtrail",
+        "lookup-events"
+      ],
+      "flags": [
+        "--lookup-attributes AttributeKey=EventName,AttributeValue=TerminateInstances",
+        "--max-results 20"
+      ],
+      "extras": [
+        "--lookup-attributes AttributeKey=ResourceName,AttributeValue=<id>",
+        "describe-trails",
+        "get-trail-status"
+      ],
+      "why": "CloudTrail event history keeps 90 days of management events at no charge, and searching by the API action name is how you find who called it.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Decode an EC2 authorization failure message to see which action and resource were denied.",
+      "base": [
+        "aws",
+        "sts",
+        "decode-authorization-message"
+      ],
+      "flags": [
+        "--encoded-message <encoded-message>",
+        "--query DecodedMessage",
+        "--output text"
+      ],
+      "extras": [
+        "--query Arn",
+        "simulate-principal-policy",
+        "get-caller-identity"
+      ],
+      "why": "The encoded message carries the denied action and resource in a form only this call can read back.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Test whether a role's policies allow one action, without trying the real call.",
+      "base": [
+        "aws",
+        "iam",
+        "simulate-principal-policy"
+      ],
+      "flags": [
+        "--policy-source-arn <role-arn>",
+        "--action-names ec2:RunInstances"
+      ],
+      "extras": [
+        "--resource-arns",
+        "decode-authorization-message",
+        "get-role"
+      ],
+      "why": "The simulator evaluates the role's identity policies, its permissions boundary and any SCPs together, though it does not check resource policies or RCPs.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Check the applied value of the vCPU limit for On-Demand standard instances.",
+      "base": [
+        "aws",
+        "service-quotas",
+        "get-service-quota"
+      ],
+      "flags": [
+        "--service-code ec2",
+        "--quota-code L-1216C47A"
+      ],
+      "extras": [
+        "list-service-quotas",
+        "request-service-quota-increase",
+        "describe-instances"
+      ],
+      "why": "Reading the current value first confirms the quota is the limit a create call hit, before asking for more of it.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Read the recent events of a stuck CloudFormation stack to find which resource failed to roll back.",
+      "base": [
+        "aws",
+        "cloudformation",
+        "describe-stack-events"
+      ],
+      "flags": [
+        "--stack-name <stack>",
+        "--max-items 20"
+      ],
+      "extras": [
+        "continue-update-rollback",
+        "delete-stack",
+        "describe-stacks"
+      ],
+      "why": "The resource that failed to roll back is often not the one you changed, so reading events finds the actual blocker before trying to continue.",
+      "level": "advanced"
+    }
+  ]
+}

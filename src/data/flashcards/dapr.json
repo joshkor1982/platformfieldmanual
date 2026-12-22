@@ -1,0 +1,243 @@
+{
+  "title": "Dapr",
+  "cards": [
+    {
+      "name": "Service invocation",
+      "group": "Building blocks",
+      "answer": "Calls another app by its name through both sidecars",
+      "note": "Neither app ever learns the other's real network address, since each call goes out through its own local sidecar first. The sidecars find each other, check certificates and retry along the way."
+    },
+    {
+      "name": "State management",
+      "group": "Building blocks",
+      "answer": "Saves and reads key and value data behind one fixed API",
+      "note": "A component decides where the data lives, so the app code never names a database directly. Code saves key order-1 to statestore, and the component file says Redis."
+    },
+    {
+      "name": "Publish and subscribe",
+      "group": "Building blocks",
+      "answer": "Sends an event to a topic without knowing who listens",
+      "note": "A separate Subscription resource declares who receives each topic, instead of a subscribe call in the app's code. The same event can arrive twice, so a subscriber must handle repeats."
+    },
+    {
+      "name": "Bindings",
+      "group": "Building blocks",
+      "answer": "Lets an outside system trigger your app, or your app call out to it",
+      "note": "An output binding lets code call a webhook, table or cloud queue, and an input binding lets that system trigger the app. Pub/sub connects your own apps to each other; a binding connects one app to the outside."
+    },
+    {
+      "name": "Secrets",
+      "group": "Building blocks",
+      "answer": "Gives code one API for reading a credential from a vault",
+      "note": "A component can also read its own backend password this way instead of storing it in plain text. Moving to a different store later only changes the store name used in the call."
+    },
+    {
+      "name": "Component",
+      "group": "Dapr custom resources",
+      "answer": "A short file that says which backend a building block uses",
+      "note": "App code only ever names a Component's metadata.name, such as statestore, never the backend's hostname. Swap the file to move from Redis to PostgreSQL without code changes."
+    },
+    {
+      "name": "Scopes list",
+      "group": "Dapr custom resources",
+      "answer": "Limits which app IDs may use one particular resource",
+      "note": "The same field appears on a component, a subscription and a resiliency policy with the same meaning each time. Leaving it off means every app in the namespace can use that resource."
+    },
+    {
+      "name": "Subscription",
+      "group": "Dapr custom resources",
+      "answer": "Declares which topic an app receives events from, and on which path",
+      "note": "The sidecar pushes each matching message to a path on the subscribing app instead of the app polling for it. Its topic and pubsub name must match what the publisher used exactly."
+    },
+    {
+      "name": "Resiliency",
+      "group": "Dapr custom resources",
+      "answer": "Sets timeouts and retry limits in configuration, outside app code",
+      "note": "A Resiliency policy attaches to a named target such as an app ID or a component. Changing it needs no rebuild of the app whose calls it protects."
+    },
+    {
+      "name": "daprd",
+      "group": "Sidecar and running",
+      "answer": "Dapr's sidecar process, which listens on localhost for your app's calls",
+      "note": "One runs beside each copy of your app and does the vendor-specific work so your code never has to. Its HTTP port is 3500 by default."
+    },
+    {
+      "name": "App ID",
+      "group": "Sidecar and running",
+      "answer": "The name sidecars use to find and call each other",
+      "note": "On Kubernetes it comes from the dapr.io/app-id annotation. It must stay unique within a namespace, and a typo in it is a common reason a call never reaches its target."
+    },
+    {
+      "name": "Self-hosted mode",
+      "group": "Sidecar and running",
+      "answer": "You start one daprd beside each app instance yourself, with no cluster",
+      "note": "The sidecar runs as a process or container on the same machine or in the same Compose project. The building blocks for state, pub/sub and service calls need no other Dapr service there."
+    },
+    {
+      "name": "Sidecar injector",
+      "group": "Sidecar and running",
+      "answer": "Adds a daprd container to each new pod that carries the Dapr annotations",
+      "note": "It acts only at the moment a pod is created, so a pod created before the annotations were right never changes. Restarting the Deployment creates new pods, which then get a sidecar."
+    },
+    {
+      "name": "The dapr.io/enabled annotation",
+      "group": "Sidecar and running",
+      "answer": "Asks for a sidecar; it must sit on the pod template as the string \"true\"",
+      "note": "On the Deployment's own metadata it does nothing, because pods copy their metadata from the template. An unquoted true is a YAML boolean, which Kubernetes rejects for an annotation."
+    },
+    {
+      "name": "helm upgrade --install dapr dapr/dapr",
+      "group": "Commands",
+      "answer": "Puts the control plane into a cluster, or moves it to a newer version",
+      "note": "You install the control plane once per cluster, and it then adds sidecars to annotated pods. It does not restart your app pods, so they keep their old sidecars until you restart them."
+    },
+    {
+      "name": "dapr status -k",
+      "group": "Commands",
+      "answer": "Prints control plane health and any certificate expiry warning",
+      "note": "Run it regularly to catch a root certificate nearing its one-year expiry before it causes an outage. Sentry also logs the same warning hourly in the last 30 days."
+    },
+    {
+      "name": "curl -s http://localhost:3500/v1.0/metadata",
+      "group": "Commands",
+      "answer": "Lists the components and subscriptions the local sidecar has loaded",
+      "note": "It settles in one call whether a component reached this sidecar at all. On Kubernetes, forward port 3500 from the pod first with kubectl port-forward."
+    },
+    {
+      "name": "kubectl rollout restart deployment",
+      "group": "Commands",
+      "answer": "Replaces each pod so it starts with a fresh sidecar and certificates",
+      "note": "Run it after a control plane upgrade or a certificate renewal, because running pods keep their old sidecar until you replace them. The injector acts only when a pod is created."
+    },
+    {
+      "name": "dapr mtls renew-certificate -k",
+      "group": "Commands",
+      "answer": "Replaces the root that signs every sidecar's identity, before it expires",
+      "note": "Without a root private key you kept yourself, it creates a brand new root, so you must restart every Dapr app afterward. Until both ends of a call restart, calls between them can fail."
+    },
+    {
+      "name": "At-least-once delivery",
+      "group": "Things to know",
+      "answer": "A published event may arrive twice, so handlers must tolerate repeats",
+      "note": "A subscriber that restarts right before acknowledging a message is a common reason the broker redelivers the same message. Dapr changes the client code you write, not this delivery contract."
+    },
+    {
+      "name": "Swapping a component to a new backend",
+      "group": "Things to know",
+      "answer": "Moves future reads and writes but leaves the stored data behind",
+      "note": "Changing the Component file selects a backend; it does not migrate stored state. Compare the features the app uses, move the data and test before you switch."
+    },
+    {
+      "name": "maxRetries left unset",
+      "group": "Things to know",
+      "answer": "Dapr retries the call forever, so always set a limit",
+      "note": "The default is -1, which means unlimited. Against a backend that stays down, the caller keeps trying instead of failing after a bounded number of attempts."
+    },
+    {
+      "name": "Dapr compared to a service mesh",
+      "group": "Things to know",
+      "answer": "Your app calls one on purpose; the other intercepts traffic unchanged",
+      "note": "A mesh secures traffic your app already sends to ordinary addresses, while Dapr is an API your code calls. The two can run together: a mesh for traffic and Dapr for data and events."
+    },
+    {
+      "name": "No daprd container in the pod",
+      "group": "Reading failures",
+      "answer": "The annotations sit on the Deployment's own metadata, not its template",
+      "note": "The injector reads only the annotations of the pod being created, and pods copy them from the template. Move the annotations there and apply, so new pods start with a sidecar."
+    },
+    {
+      "name": "INIT_COMPONENT_FAILURE in the daprd log",
+      "group": "Reading failures",
+      "answer": "A component could not reach or log in to its backend at startup",
+      "note": "The sidecar exits on this error, so the pod shows daprd restarting. The log line names the component and the connection error, such as a hostname that does not resolve."
+    },
+    {
+      "name": "ERR_STATE_STORE_NOT_FOUND on a call",
+      "group": "Reading failures",
+      "answer": "The sidecar loaded no component by that name for this app",
+      "note": "The name in the URL must match metadata.name, the component must sit in the app's namespace, and scopes must include the app ID. The sidecar's /v1.0/metadata endpoint lists what it loaded."
+    },
+    {
+      "name": "Certificate errors after about a year",
+      "group": "Reading failures",
+      "answer": "The root expired; renew it, then restart every Dapr app",
+      "note": "The control plane's self-signed root is valid for one year by default. Sidecars load the new certificates only when their pods restart, so plan the rollout as a trust transition."
+    },
+    {
+      "name": "The sidecar runs but the app never receives calls",
+      "group": "Reading failures",
+      "answer": "The dapr.io/app-port annotation is missing or names the wrong port",
+      "note": "app-port tells the sidecar which port the container listens on, and it is unset by default. Without the right value, invocations and subscription pushes stop at the sidecar."
+    },
+    {
+      "name": "Operator",
+      "group": "Control plane services",
+      "answer": "Watches the Component and other custom resources in the cluster",
+      "note": "The Operator is one of the five control plane services installed once per cluster rather than once per application. The Operator does not add the daprd sidecar to pods; the sidecar injector adds it when each pod is created.",
+      "level": "advanced"
+    },
+    {
+      "name": "Sentry",
+      "group": "Control plane services",
+      "answer": "Issues the short-lived certificates every sidecar uses for mTLS",
+      "note": "Sentry's own self-signed root certificate is valid for one year by default and you must renew it before that date passes. Renewing the root without also restarting every application leaves sidecars trusting a certificate nobody else presents anymore.",
+      "level": "advanced"
+    },
+    {
+      "name": "Placement service",
+      "group": "Control plane services",
+      "answer": "Tracks where actors run, for the actor building block",
+      "note": "A self-hosted lab that only uses state and publish and subscribe can safely leave this service out. It becomes necessary once an application uses actors or workflows, because workflows run on actors.",
+      "level": "advanced"
+    },
+    {
+      "name": "Scheduler service",
+      "group": "Control plane services",
+      "answer": "Stores scheduled jobs for the jobs building block",
+      "note": "Current chart releases run three replicas of it with their own persistent storage, whether or not you turn on high availability. A cluster without enough default storage capacity can fail to deploy it even when nothing uses jobs yet.",
+      "level": "advanced"
+    },
+    {
+      "name": "Consistency",
+      "group": "State and delivery concepts",
+      "answer": "Whether a read can return a value older than the latest write",
+      "note": "The default lets a read come from any replica, so a read right after a write can still return a stale value. Requesting the stronger option on both the write and the read removes that gap only where the component supports it.",
+      "level": "advanced"
+    },
+    {
+      "name": "ETag",
+      "group": "State and delivery concepts",
+      "answer": "A version marker a store returns so a write can check it",
+      "note": "Sending it back with a later write makes that write succeed only if nothing else changed the value first. Skipping it falls back to a default where every write replaces whatever was already there.",
+      "level": "advanced"
+    },
+    {
+      "name": "CloudEvents envelope",
+      "group": "State and delivery concepts",
+      "answer": "The standard structure Dapr wraps every published message inside",
+      "note": "The CloudEvents envelope adds an identifier, a source and a type around the data before the message ever reaches the broker. A publisher or subscriber that cannot handle that structure can ask for the plain body instead through one setting.",
+      "level": "advanced"
+    },
+    {
+      "name": "HotReload",
+      "group": "State and delivery concepts",
+      "answer": "Lets a running sidecar pick up a changed resource with no restart",
+      "note": "HotReload is turned on by default, which is why applying a changed component file usually needs nothing further from you. When a changed resource still does not seem to load, restarting the Deployment is the fallback that always works.",
+      "level": "advanced"
+    },
+    {
+      "name": "A state save returns 409 with possible etag mismatch",
+      "group": "Reading failures",
+      "answer": "Another caller changed the key first, so reread the value and retry",
+      "note": "A write that carries an ETag with first-write concurrency succeeds only while the stored version still matches. Read the value and its new ETag, reapply your change, then write again.",
+      "level": "advanced"
+    },
+    {
+      "name": "A secret read fails as forbidden",
+      "group": "Reading failures",
+      "answer": "The app's ServiceAccount lacks a Role granting get on that resource kind there",
+      "note": "Check with kubectl auth can-i get secrets, run as that service account in that namespace. If the answer is yes, the Secret's name or namespace is wrong instead.",
+      "level": "advanced"
+    }
+  ]
+}

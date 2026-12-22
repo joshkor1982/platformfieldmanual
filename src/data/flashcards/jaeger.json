@@ -1,0 +1,214 @@
+{
+  "title": "Jaeger",
+  "cards": [
+    {
+      "name": "Trace",
+      "group": "Core Concepts",
+      "answer": "The record of one request across every service it touched",
+      "note": "Every span of a trace carries the same trace ID, which is how Jaeger rebuilds one request from spans sent by different services. When a service drops the incoming trace ID, its spans start a new trace and vanish from the waterfall."
+    },
+    {
+      "name": "Span",
+      "group": "Core Concepts",
+      "answer": "One timed unit of work, such as a single call, inside a trace",
+      "note": "A span records its service, operation, start time, duration and tags, plus the parent span that called it. That parent link is what lets the trace page nest each bar under its caller."
+    },
+    {
+      "name": "Trace ID",
+      "group": "Core Concepts",
+      "answer": "The shared value that ties every span of one request together",
+      "note": "Copy it from a log line and paste it into the lookup box to open the trace without a search. It is also the only way to find a trace you saved to archive storage."
+    },
+    {
+      "name": "OTLP",
+      "group": "Core Concepts",
+      "answer": "OpenTelemetry's wire format that apps use to send spans to Jaeger",
+      "note": "It runs over gRPC on one port or over HTTP on another, and the sender must use the matching one. Jaeger 2 accepts it directly, with no translation step."
+    },
+    {
+      "name": "OpenTelemetry SDK",
+      "group": "Core Concepts",
+      "answer": "The library inside each app that records spans and sends them out",
+      "note": "Getting spans out of an app is its job, while Jaeger only receives, stores and shows them. A span that never arrives therefore usually points to the app, not to Jaeger."
+    },
+    {
+      "name": "Port 16686",
+      "group": "Ports",
+      "answer": "Serves the web UI where you search for traces and read them",
+      "note": "Open it in a browser after starting Jaeger. An empty search page there still means Jaeger works; nothing has sent a span yet."
+    },
+    {
+      "name": "Port 4317",
+      "group": "Ports",
+      "answer": "The gRPC entry point where apps send their spans",
+      "note": "An app that sends OTLP over HTTP to it fails with a broken or malformed response. Match the exporter's protocol to the port, or the export never arrives."
+    },
+    {
+      "name": "Port 4318",
+      "group": "Ports",
+      "answer": "The HTTP entry point for spans, such as a test post from curl",
+      "note": "A working receiver answers an empty post with partialSuccess and an empty object. Apps whose exporter speaks HTTP send their spans here."
+    },
+    {
+      "name": "Port 13133",
+      "group": "Ports",
+      "answer": "Reports whether Jaeger is up, for probes and health checks",
+      "note": "A healthy instance answers its status path with healthy set to true. Point a container or Kubernetes health probe here instead of at a receiver port."
+    },
+    {
+      "name": "Port 8888",
+      "group": "Ports",
+      "answer": "Serves Jaeger's own metrics, such as how many spans arrived",
+      "note": "The accepted spans counter there appears only after the first span arrives. A growing counter proves spans reached Jaeger, not that storage kept them."
+    },
+    {
+      "name": "Search Page",
+      "group": "UI Concepts",
+      "answer": "Finds traces by service, operation, tags, duration and time window",
+      "note": "Lookback defaults to the last hour, so a missing older trace often needs only a wider window. An empty result means Jaeger stored nothing that matches, or the filter does not match the stored data."
+    },
+    {
+      "name": "Trace Page",
+      "group": "UI Concepts",
+      "answer": "Draws one trace as a waterfall of bars nested under their callers",
+      "note": "Each bar's length is its duration, so the slowest branch has the longest bars. A service missing from the waterfall usually did not pass the trace ID along, which is an instrumentation fix."
+    },
+    {
+      "name": "Critical Path",
+      "group": "UI Concepts",
+      "answer": "The chain of spans that together set the trace's total duration",
+      "note": "Spans that run in parallel can look slow without adding to the total. Following the highlighted chain finds the span that made the request slow, not every span that overlapped it."
+    },
+    {
+      "name": "Lookback",
+      "group": "UI Concepts",
+      "answer": "The search time window, which covers only the last hour by default",
+      "note": "A trace from yesterday stays hidden until you widen it. If you already have the trace ID, paste it into the lookup box and skip the window."
+    },
+    {
+      "name": "Memory Storage",
+      "group": "Storage Backends",
+      "answer": "Holds spans in RAM only, so a restart loses every trace",
+      "note": "The all-in-one image uses it when started without a config flag, capped at 100,000 traces. Use it for a quick lab check, and expect an empty search page after any restart."
+    },
+    {
+      "name": "Badger",
+      "group": "Storage Backends",
+      "answer": "An embedded store on one node's local disk, with no separate database",
+      "note": "Traces survive a restart and there is nothing else to run, which suits a single edge site that must keep its own recent traces. It cannot scale past one node, so several Jaeger instances need a distributed backend."
+    },
+    {
+      "name": "Distributed Backend",
+      "group": "Storage Backends",
+      "answer": "A shared database such as OpenSearch that several Jaeger instances can use",
+      "note": "Choose one when you run more than one Jaeger instance or keep more data than one disk holds. For Elasticsearch and OpenSearch, scheduled index cleaner and rollover jobs then set how long the backend keeps traces."
+    },
+    {
+      "name": "Kafka",
+      "group": "Storage Backends",
+      "answer": "A buffer that holds spans while storage is down, not a place to search",
+      "note": "Spans wait there instead of being dropped, and Jaeger writes them to storage once it returns. The price is running a Kafka cluster alongside Jaeger."
+    },
+    {
+      "name": "Sampling",
+      "group": "Sampling Concepts",
+      "answer": "Keeping only a share of traces, because storing every one costs too much",
+      "note": "Storage costs grow with every span you keep, so most systems drop many traces on purpose. Nobody can find a dropped trace later."
+    },
+    {
+      "name": "Head-Based Sampling",
+      "group": "Sampling Concepts",
+      "answer": "Decides whether to keep a trace when it starts, usually in the SDK",
+      "note": "The decision is cheap but blind, since it happens before anyone knows whether the request fails or runs slow. A decision made at the start of a trace points you to the SDK or its remote sampling strategy."
+    },
+    {
+      "name": "Tail-Based Sampling",
+      "group": "Sampling Concepts",
+      "answer": "Decides after buffering a trace's spans, so it can keep errors and slow requests",
+      "note": "Jaeger relies on the OpenTelemetry Collector tail sampling processor, which decides when its timer expires. Every span of one trace must reach the same Collector instance, or the policies judge a partial trace."
+    },
+    {
+      "name": "Probabilistic Sampler",
+      "group": "Sampling Concepts",
+      "answer": "Keeps a fixed percentage of traces, chosen at random",
+      "note": "Stored volume rises and falls with traffic, because the same percentage applies to a quiet hour and a busy one. Pick it when you want a representative slice and can absorb spikes in storage."
+    },
+    {
+      "name": "Pipeline",
+      "group": "Core Concepts",
+      "answer": "The chain from receivers through processors to exporters that spans follow",
+      "note": "The exporter at the end of the traces pipeline names the storage backend it writes spans to. To switch storage you change that backend entry, and the pipeline itself stays the same.",
+      "level": "advanced"
+    },
+    {
+      "name": "Collector and Query Roles",
+      "group": "Core Concepts",
+      "answer": "Keep no state, so extra copies can run behind a load balancer",
+      "note": "All trace data lives in the storage backend, so upgrading these roles rolls out a new image and migrates nothing. It is also why Jaeger itself needs no backup, while the backend does.",
+      "level": "advanced"
+    },
+    {
+      "name": "Dependencies View",
+      "group": "UI Concepts",
+      "answer": "A graph of which services call which, built from stored traces",
+      "note": "Memory and Badger compute the links when you open it, but Elasticsearch, OpenSearch and Cassandra need a job such as spark-dependencies to write them. An empty graph while search works usually means that job is not running.",
+      "level": "advanced"
+    },
+    {
+      "name": "Archive Storage",
+      "group": "Storage Backends",
+      "answer": "A second backend with longer retention for traces you save by hand",
+      "note": "Jaeger never archives on its own: you press the archive button on the trace page, which appears only when archiveEnabled is true. You find saved traces again by trace ID, not by search.",
+      "level": "advanced"
+    },
+    {
+      "name": "Remote Storage API",
+      "group": "Storage Backends",
+      "answer": "Lets Jaeger use a backend that runs as its own gRPC server",
+      "note": "It is the route when no built-in driver fits, such as the community PostgreSQL backend. Treat that server as a separate dependency with its own upgrade schedule.",
+      "level": "advanced"
+    },
+    {
+      "name": "Rate Limiting Sampler",
+      "group": "Sampling Concepts",
+      "answer": "Keeps at most a fixed number of traces each second",
+      "note": "A traffic spike produces the same number of kept traces, so storage stays predictable. The trade is that a busy service keeps a smaller share of its requests than a quiet one.",
+      "level": "advanced"
+    },
+    {
+      "name": "Adaptive Sampling",
+      "group": "Sampling Concepts",
+      "answer": "Recalculates each service's sampling rate from traffic to reach a target",
+      "note": "It aims at a set number of traces per second per service and adjusts as traffic changes. It needs a sampling_store backend to record what it has seen, and SDKs fetch the result from port 5778.",
+      "level": "advanced"
+    },
+    {
+      "name": "Receiver",
+      "group": "Collector Framework Components",
+      "answer": "The entry point that accepts spans, such as OTLP on ports 4317 and 4318",
+      "note": "Port 4317 speaks OTLP over gRPC and port 4318 speaks OTLP over HTTP, so an exporter must match both the protocol and the port. Its accepted spans counter on port 8888 shows whether anything reached this instance.",
+      "level": "advanced"
+    },
+    {
+      "name": "Processor",
+      "group": "Collector Framework Components",
+      "answer": "A pipeline step that batches, filters or samples spans in flight",
+      "note": "The tail sampling processor buffers each trace's spans in memory and decides when its timer expires. Spans a processor drops never reach storage, so no search can find them later.",
+      "level": "advanced"
+    },
+    {
+      "name": "Exporter",
+      "group": "Collector Framework Components",
+      "answer": "The pipeline step that sends spans onward, such as into storage",
+      "note": "jaeger_storage_exporter writes spans to a backend by name, and jaeger_query must read that same name or search stays empty. Its sent and failed span counters show whether writes succeed.",
+      "level": "advanced"
+    },
+    {
+      "name": "Extension",
+      "group": "Collector Framework Components",
+      "answer": "A component outside the span flow, such as health checks or the UI",
+      "note": "jaeger_storage defines the backends, and jaeger_query serves the UI and query API from the same process. Neither handles spans in flight, which is why they sit under extensions and not in a pipeline.",
+      "level": "advanced"
+    }
+  ]
+}

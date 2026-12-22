@@ -1,0 +1,677 @@
+{
+  "order": [
+    {
+      "title": "Setting and Clearing a Retained Status Value",
+      "steps": [
+        "sensor-01 publishes online to site-a/sensor-1/status with the retain flag set",
+        "The broker stores online as that topic's last value",
+        "A dashboard subscribes later and receives online at once, with no new publish",
+        "After you retire the sensor, publish an empty payload with -n and -r to the same topic",
+        "The broker deletes the stored value",
+        "The next dashboard that subscribes receives nothing until a new message arrives"
+      ],
+      "why": "A retained message is a one-slot store: the broker can only hand a value to a late subscriber after storing it, and only an empty retained publish removes it, so a retired sensor otherwise looks online forever."
+    },
+    {
+      "title": "A Bridge Surviving a Dropped Link",
+      "steps": [
+        "The bridge's outbound connection to the hub drops",
+        "The site broker keeps queuing QoS 1 and 2 messages for the bridge, up to max_queued_messages",
+        "The bridge reconnects to the hub",
+        "The site broker sends the queued messages"
+      ],
+      "why": "Messages survive the outage only because the broker keeps the bridge session and the queue has room; past max_queued_messages, the broker drops new messages instead of queuing them."
+    },
+    {
+      "title": "Proving a Negative ACL Blocks a Publish",
+      "steps": [
+        "Subscribe as consumer-01 to site-a/+/readings, a filter that also matches another sensor's topic",
+        "Publish as sensor-01 to site-a/sensor-2/readings, a topic its ACL does not allow it to write",
+        "Confirm the subscriber shows nothing",
+        "Treat that absence, not a successful publish, as the proof the ACL works"
+      ],
+      "why": "A positive test, publishing to an allowed topic, passes even with no ACL at all; only a publish the ACL must deny, which then produces nothing, proves the broker enforces the ACL."
+    },
+    {
+      "title": "Opening a Fresh Broker to the Network Safely",
+      "steps": [
+        "Create the password file with the first user, using mosquitto_passwd -c",
+        "Add every other user to the same file without -c",
+        "Write field.conf with listener 8883, allow_anonymous false and the password and ACL file paths",
+        "Run mosquitto --test-config against the configuration",
+        "Restart the broker",
+        "Publish as sensor-01 to a topic it may not write, and confirm the subscriber sees nothing"
+      ],
+      "why": "-c creates the file and overwrites any existing one, so it comes first. You can test the configuration only after you write it, it must pass before a restart, and the negative publish proves anything only once the broker runs the new rules."
+    },
+    {
+      "title": "Checking Bridge Health After a Restart",
+      "steps": [
+        "Restart the site broker",
+        "Subscribe to the bridge's retained state topic, $SYS/broker/connection/+/state",
+        "Read 1 for a link that is up or 0 for one that is down",
+        "If it reads 0, read the Connecting bridge line in the broker log for the specific error"
+      ],
+      "why": "The state topic is retained, so a new subscriber learns the bridge's current state at once instead of waiting for the next change, and the log line is where the specific connection error appears.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Two Devices Disconnect Each Other Over and Over",
+      "stages": [
+        {
+          "evidence": "Two sensors disconnect and reconnect every few seconds,\nat about the same interval, and neither stays connected.\nOne MQTT 5.0 client logs reason code 0x8E, session taken over.",
+          "ask": "Choose your first move.",
+          "options": [
+            [
+              "Read the log for the client ID on each connection",
+              true,
+              "The session-taken-over reason code already points at a session takeover rather than a network drop, and the connection log line names the client ID each connection used."
+            ],
+            [
+              "Check the Wi-Fi link to both devices for packet loss",
+              false,
+              "A flaky link rarely produces disconnects at a matching, repeating interval from two specific devices, and the reason code already points at a session takeover."
+            ],
+            [
+              "Restart the broker to clear out any stuck sessions",
+              false,
+              "Restarting disconnects every client for a moment but does not change why two devices keep taking over the same session."
+            ],
+            [
+              "Raise max_queued_messages on the broker for both",
+              false,
+              "That setting controls how many messages the broker queues for an offline client; it has no effect on which client ID a connection uses."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo grep 'New client connected' /var/log/mosquitto/mosquitto.log | tail -n 4\nNew client connected from 192.0.2.5:51322 as sensor-b2 (p5, c1, k60)\nNew client connected from 192.0.2.9:51400 as sensor-b2 (p5, c1, k60)\nNew client connected from 192.0.2.5:51388 as sensor-b2 (p5, c1, k60)",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "One client ID, sensor-b2, comes from two addresses",
+              true,
+              "Every line names the same client ID from two different source addresses, which is exactly the pattern a shared client ID produces."
+            ],
+            [
+              "Two different client IDs collide on the same topic",
+              false,
+              "The log lines show one client ID, sensor-b2, not two different ones."
+            ],
+            [
+              "The broker logs the same connection twice each time",
+              false,
+              "The source addresses differ between lines, which rules out a single connection logged more than once."
+            ],
+            [
+              "The devices are using the wrong broker address",
+              false,
+              "Both connections reach this broker and this log, so they found the right address; the problem is the shared ID, not where they connected to."
+            ]
+          ]
+        },
+        {
+          "evidence": "On both devices:\n$ grep client_id /etc/sensor-agent/agent.conf\nclient_id = sensor-b2",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Build each client ID from the device's serial number",
+              true,
+              "The broker allows one session per client ID by design, and a fixed string in a shared image gives every device the same ID; the fix belongs in the device, not the broker."
+            ],
+            [
+              "Raise max_inflight_messages on the broker for both",
+              false,
+              "That limits in-flight QoS 1 and 2 messages per client; both devices still claim the same session."
+            ],
+            [
+              "Give each of the two devices its own listener port",
+              false,
+              "The one-session-per-client-ID rule holds across every listener on the broker."
+            ],
+            [
+              "Set a longer keepalive interval on both of the devices",
+              false,
+              "Keepalive controls how soon the broker notices a silent client; it does not stop one device from taking over the other's session."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A New User Gets Not Authorised",
+      "stages": [
+        {
+          "evidence": "consumer-01 was added with mosquitto_passwd an hour ago.\nThe client prints: Connection error: Connection Refused: not authorised.\nOther users connect normally.",
+          "ask": "Choose your first move.",
+          "options": [
+            [
+              "Confirm the user is in the file password_file names",
+              true,
+              "Someone may have added the user to a different file than the one the broker reads, so confirming the right file has the right entry is the direct first check."
+            ],
+            [
+              "Reset the user's password now in case it has a typo",
+              false,
+              "Resetting before confirming which file the broker reads risks fixing the wrong file while the user still fails the same way."
+            ],
+            [
+              "Reboot the broker's host to clear the login error",
+              false,
+              "A reboot does not change whether the broker has reloaded a password file it already read at start, and it drops every connected device."
+            ],
+            [
+              "Grant the user wider permissions in the ACL file",
+              false,
+              "ACL rules govern what a connected client may do; this failure happens at authentication, before any ACL check runs."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo grep '^consumer-01:' /etc/mosquitto/passwd\nconsumer-01:$7$101$...\n$ grep password_file /etc/mosquitto/conf.d/field.conf\npassword_file /etc/mosquitto/passwd",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "The entry is there; the broker has not reread it",
+              true,
+              "The file has the right entry and password_file points at it, so the remaining documented cause is that the broker read the password file at start and has not reread it since."
+            ],
+            [
+              "The password hash in the user's entry is corrupted",
+              false,
+              "The entry is present and in the usual hashed format, which rules out a malformed file."
+            ],
+            [
+              "The broker reads a different password file",
+              false,
+              "password_file names /etc/mosquitto/passwd, the same file that holds the entry, so the broker reads the right file."
+            ],
+            [
+              "The ACL file is missing this user's block",
+              false,
+              "ACL rules affect topic access after a successful connection, not the not-authorised error at connection time."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo mosquitto -c /etc/mosquitto/mosquitto.conf --test-config\n(no errors)\nThe broker runs 2.1.4, and 300 devices are connected to it.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Run systemctl reload mosquitto",
+              true,
+              "A reload rereads the password and ACL files while connected clients stay connected, and the config test already showed the files parse, so the reload does not make the broker quit."
+            ],
+            [
+              "Run systemctl restart mosquitto",
+              false,
+              "A restart also rereads the file, but it disconnects all 300 devices for no reason a reload does not already cover."
+            ],
+            [
+              "Recreate the file with mosquitto_passwd -c",
+              false,
+              "-c overwrites the file, which removes every other user and locks out devices that work now."
+            ],
+            [
+              "Add a consumer-01 block to the ACL file",
+              false,
+              "The ACL decides what a connected user may read or write; this user fails at login, before any ACL rule applies."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Remote Clients Get Connection Refused",
+      "stages": [
+        {
+          "evidence": "Local mosquitto_pub and mosquitto_sub work on the broker host.\nEvery client on another host gets Connection refused.\nThe broker log looks healthy.",
+          "ask": "Choose your first move.",
+          "options": [
+            [
+              "Check which addresses and ports the broker listens on",
+              true,
+              "A refused connection before any protocol exchange usually means nothing is listening on the interface the remote client reaches, which this check confirms directly."
+            ],
+            [
+              "Check the remote client's username and password",
+              false,
+              "Connection refused happens before any authentication exchange, so a wrong password cannot be the cause of a refusal at this stage."
+            ],
+            [
+              "Restart the broker and have the clients retry",
+              false,
+              "A restart with the same configuration binds to the same addresses again, so nothing about a refused connection changes."
+            ],
+            [
+              "Open port 8883 in the host firewall to start with",
+              false,
+              "If nothing listens on 8883, an open firewall port has no socket behind it; check the listener before the firewall."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo ss -tlnp | grep mosquitto\nLISTEN 0 100 127.0.0.1:1883 0.0.0.0:* users:((\"mosquitto\",...))",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "It listens on loopback port 1883 only",
+              true,
+              "127.0.0.1 accepts connections from the same host only, which explains why local tools work and remote clients are refused, and nothing listens on the network for 8883."
+            ],
+            [
+              "It is bound right, and the firewall blocks it",
+              false,
+              "The listening socket itself is loopback-only, which is a configuration fact that exists independently of any firewall rule."
+            ],
+            [
+              "The broker process is not running at all",
+              false,
+              "ss shows a LISTEN socket owned by mosquitto, which means the process is running and listening, only on the wrong interface."
+            ],
+            [
+              "Port 8883 is in use by another program",
+              false,
+              "This output shows mosquitto listening on 1883 on loopback; nothing here shows any conflict on port 8883."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ grep include_dir /etc/mosquitto/mosquitto.conf\ninclude_dir /etc/mosquitto/conf.d\n$ ls /etc/mosquitto/conf.d/\nREADME\n$ ls /etc/mosquitto/\nca_certificates  certs  conf.d  field.conf  mosquitto.conf  passwd  acl",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Move field.conf into conf.d and restart",
+              true,
+              "The main file reads only .conf files in conf.d, so the broker never read field.conf and fell back to its loopback-only default. Once it loads, after a --test-config check, its listener on 8883 binds to the network."
+            ],
+            [
+              "Open port 8883 in the host firewall",
+              false,
+              "Nothing listens on 8883 yet, so an open firewall port leads to no socket at all."
+            ],
+            [
+              "Add listener 1883 and allow_anonymous true",
+              false,
+              "That opens the broker to anyone on the network with no password and no TLS, trading a refusal for an open door."
+            ],
+            [
+              "Point the remote clients at 127.0.0.1",
+              false,
+              "127.0.0.1 is each client's own loopback address, so a remote client would try to reach a broker on itself."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Returning Subscriber Misses Messages",
+      "stages": [
+        {
+          "evidence": "A valve controller keeps a persistent session and subscribes\nat QoS 1 to its command topic. It reconnects after an hour\noffline and applies only the newest commands from that hour.",
+          "ask": "Choose your first move.",
+          "options": [
+            [
+              "Check the broker's limit on messages held per client",
+              true,
+              "The controller got the newest part of the backlog, which means its session survived and the queue filled; max_queued_messages, the per-client limit, decides that."
+            ],
+            [
+              "Check whether the broker discarded the session",
+              false,
+              "A discarded session would deliver nothing from the outage at all, not the newest part of it, so the evidence already answers this."
+            ],
+            [
+              "Republish the missed commands to it by hand",
+              false,
+              "That patches one outage and leaves the cause in place for the next one."
+            ],
+            [
+              "Lower the controller's subscription to QoS 0",
+              false,
+              "The broker does not queue QoS 0 messages for an offline client at all, so the loss would get worse."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ grep -r max_queued_messages /etc/mosquitto/\n/etc/mosquitto/conf.d/field.conf:max_queued_messages 1000\n(The control system sends about 2000 commands per hour.)",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "The queue holds 1000, and about 2000 arrived",
+              true,
+              "Once the queue is full the broker drops new messages, so the controller lost roughly half of the hour's commands."
+            ],
+            [
+              "The limit is unlimited, so it is not the cause",
+              false,
+              "The grep shows a specific limit of 1000, not an unlimited setting."
+            ],
+            [
+              "The controller never asked for a persistent session",
+              false,
+              "It received part of the backlog, which only happens when the broker kept its session and queued for it."
+            ],
+            [
+              "The limit applies only to QoS 0 messages",
+              false,
+              "The setting covers QoS 1 and 2 messages; the broker does not queue QoS 0 for an offline client at all."
+            ]
+          ]
+        },
+        {
+          "evidence": "Every command must be applied, in order.\nThe longest outage the site plans for is two hours.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Raise max_queued_messages to about 4000",
+              true,
+              "Commands need every message, so the queue has to hold the longest planned outage of two hours; add max_queued_bytes as a size bound in case message sizes vary."
+            ],
+            [
+              "Publish the commands as retained messages",
+              false,
+              "A retained message keeps only the newest value per topic, so a returning controller would get one command, not the backlog."
+            ],
+            [
+              "Set queue_qos0_messages true on the broker",
+              false,
+              "The commands already travel at QoS 1, which the broker queues; this setting only affects QoS 0."
+            ],
+            [
+              "Set sys_interval 0 on the broker",
+              false,
+              "That turns off the broker's $SYS counters; it has nothing to do with the per-client queue."
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "fault": [
+    {
+      "title": "An ACL Pattern That Never Matches",
+      "context": "consumer-01 receives every status message, but never a readings message, even though each sensor publishes a reading every ten seconds.",
+      "lines": [
+        "user sensor-01",
+        "topic write site-a/sensor-1/#",
+        "",
+        "user consumer-01",
+        "topic read site-a/#/readings",
+        "topic read site-a/+/status",
+        "topic read $SYS/#"
+      ],
+      "bad": 4,
+      "why": "# is valid only as the last level of a pattern, where it matches that level and everything below. In the middle it makes an invalid pattern that matches no topic, so the broker denies consumer-01 every readings topic.",
+      "fix": "topic read site-a/+/readings"
+    },
+    {
+      "title": "A Listener That Demands Certificates From Password Clients",
+      "context": "Clients that log in with a username and password fail with A TLS error occurred, while a test client that also presents a client certificate connects.",
+      "lines": [
+        "listener 8883",
+        "cafile /etc/mosquitto/certs/ca.pem",
+        "certfile /etc/mosquitto/certs/broker.pem",
+        "keyfile /etc/mosquitto/certs/broker.key",
+        "require_certificate true",
+        "",
+        "allow_anonymous false",
+        "password_file /etc/mosquitto/passwd",
+        "acl_file /etc/mosquitto/acl",
+        "",
+        "max_queued_messages 1000"
+      ],
+      "bad": 4,
+      "why": "require_certificate true makes the broker demand a client certificate during the TLS handshake, before it checks any password. This listener serves password clients, so the setting must be false.",
+      "fix": "require_certificate false"
+    },
+    {
+      "title": "A Bridge Forwarding in the Wrong Direction",
+      "context": "The bridge state topic shows 1, connected, and the hub ACL allows bridge-site-a to write site-a/+/readings, but no site reading ever reaches the hub.",
+      "lines": [
+        "connection hub-bridge",
+        "address hub.example.com:8883",
+        "bridge_cafile /etc/mosquitto/certs/ca.pem",
+        "remote_username bridge-site-a",
+        "remote_password example-password",
+        "topic site-a/+/readings in 1"
+      ],
+      "bad": 5,
+      "why": "out forwards local publishes up to the hub; in brings hub topics down to the site instead. With in set, the bridge connects but never sends anything the site publishes toward the hub.",
+      "fix": "topic site-a/+/readings out 1"
+    },
+    {
+      "title": "A Counter Script That Waits Forever",
+      "context": "The script never prints and never exits, though consumer-01 may read $SYS/# and the same topic works when you type it by hand in single quotes.",
+      "lines": [
+        "#!/usr/bin/env bash",
+        "# Print how many clients are connected right now, then exit.",
+        "set -eo pipefail",
+        "broker=broker.example.com",
+        "mosquitto_sub -h \"${broker}\" -p 8883 --cafile ca.pem \\",
+        "  -u consumer-01 -P \"${MQTT_PASSWORD}\" \\",
+        "  -t $SYS/broker/clients/connected -C 1"
+      ],
+      "bad": 6,
+      "why": "Unquoted, the shell expands $SYS as an empty variable, so the client subscribes to /broker/clients/connected, a topic nobody publishes, and -C 1 waits for a first message that never comes.",
+      "fix": "  -t '$SYS/broker/clients/connected' -C 1"
+    },
+    {
+      "title": "A Healthcheck That Leaks the Broker Password",
+      "context": "docker inspect on the running container shows the broker's test password in plain text to anyone who can run it.",
+      "lines": [
+        "services:",
+        "  mosquitto:",
+        "    image: eclipse-mosquitto:2.1.4-alpine",
+        "    restart: unless-stopped",
+        "    user: \"1883:1883\"",
+        "    ports:",
+        "      - \"8883:8883\"",
+        "    healthcheck:",
+        "      test: [\"CMD\", \"mosquitto_sub\", \"-P\", \"example-password\"]",
+        "      interval: 10s"
+      ],
+      "bad": 8,
+      "why": "A healthcheck that calls mosquitto_sub or mosquitto_pub against this listener puts the test password directly in the container's healthcheck command, where anyone who can inspect the container reads it in plain text. A bare TCP check proves the listener accepts connections without exposing any credential.",
+      "fix": "      test: [\"CMD\", \"nc\", \"-z\", \"localhost\", \"8883\"]",
+      "level": "advanced"
+    },
+    {
+      "title": "A Drop-In File That Stops the Broker From Starting",
+      "context": "On a Debian host, the broker fails to start after someone added this field.conf to /etc/mosquitto/conf.d/. The main mosquitto.conf is the one the package installed.",
+      "lines": [
+        "listener 8883",
+        "cafile /etc/mosquitto/certs/ca.pem",
+        "certfile /etc/mosquitto/certs/broker.pem",
+        "keyfile /etc/mosquitto/certs/broker.key",
+        "require_certificate false",
+        "",
+        "allow_anonymous false",
+        "password_file /etc/mosquitto/passwd",
+        "acl_file /etc/mosquitto/acl",
+        "persistence_location /var/lib/mosquitto/",
+        "max_queued_messages 1000"
+      ],
+      "bad": 9,
+      "why": "The packaged mosquitto.conf already sets persistence_location and then includes every file in conf.d, so this line sets it a second time. A repeated setting is a configuration error, and the broker refuses to start.",
+      "fix": "(delete the line: mosquitto.conf already sets persistence_location)",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "You added a user to the password file; make the broker read it without dropping the 300 connected devices.",
+      "base": [
+        "systemctl",
+        "reload",
+        "mosquitto"
+      ],
+      "flags": [],
+      "extras": [
+        "restart",
+        "stop",
+        "start"
+      ],
+      "why": "reload rereads the password and ACL files while clients that are already connected stay connected, unlike restart."
+    },
+    {
+      "prompt": "Create a new password file named passwd with its first user, sensor-01, and type the password when the tool asks for it.",
+      "base": [
+        "mosquitto_passwd",
+        "passwd",
+        "sensor-01"
+      ],
+      "flags": [
+        "-c"
+      ],
+      "extras": [
+        "-b",
+        "-D",
+        "consumer-01"
+      ],
+      "why": "-c creates the file and overwrites any existing one, so use it only for the first user; with no -b the tool prompts for the password instead of taking it on the command line."
+    },
+    {
+      "prompt": "Add a second user, consumer-01, to the existing file passwd without losing sensor-01, typing the password when asked.",
+      "base": [
+        "mosquitto_passwd",
+        "passwd",
+        "consumer-01"
+      ],
+      "flags": [],
+      "extras": [
+        "-c",
+        "-D",
+        "sensor-01"
+      ],
+      "why": "Without -c the tool adds or updates one user in the file that already exists; -c would overwrite the file and remove sensor-01."
+    },
+    {
+      "prompt": "On a lab broker on your own machine, which takes local clients with no login, watch every sensor's readings under site-a, printing the topic before each message so you can see which sensor sent it.",
+      "base": [
+        "mosquitto_sub"
+      ],
+      "flags": [
+        "-t site-a/+/readings",
+        "-v"
+      ],
+      "extras": [
+        "-t site-a/#/readings",
+        "-r",
+        "-n"
+      ],
+      "why": "+ matches exactly one topic level, the sensor name, while # may only sit at the end of a filter; -v prints the topic next to each payload."
+    },
+    {
+      "prompt": "On a lab broker on your own machine, which takes local clients with no login, publish sensor-1's status as online so that any dashboard that subscribes later sees it at once.",
+      "base": [
+        "mosquitto_pub"
+      ],
+      "flags": [
+        "-t site-a/sensor-1/status",
+        "-m online",
+        "-r"
+      ],
+      "extras": [
+        "-n",
+        "-q 1",
+        "-t site-a/+/status"
+      ],
+      "why": "-r sets the retain flag, so the broker stores online as the topic's last value and hands it to each new subscriber; a publish must name one exact topic, never a wildcard."
+    },
+    {
+      "prompt": "On a lab broker on your own machine, which takes local clients with no login, sensor-1 is retired; remove its stored online status so new dashboards stop showing it.",
+      "base": [
+        "mosquitto_pub"
+      ],
+      "flags": [
+        "-t site-a/sensor-1/status",
+        "-n",
+        "-r"
+      ],
+      "extras": [
+        "-m online",
+        "-q 1",
+        "-t site-a/+/status"
+      ],
+      "why": "-n sends an empty payload, and -r still sets the retain flag, so the broker replaces the stored value with nothing instead of leaving the old one in place."
+    },
+    {
+      "prompt": "After editing field.conf on a 2.1 broker, check it for errors before anything restarts.",
+      "base": [
+        "mosquitto"
+      ],
+      "flags": [
+        "-c /etc/mosquitto/mosquitto.conf",
+        "--test-config"
+      ],
+      "extras": [
+        "-v",
+        "-d",
+        "-p 8883"
+      ],
+      "why": "--test-config reports parse errors against the configuration files without restarting the broker, so you catch a bad edit before anything disconnects."
+    },
+    {
+      "prompt": "Clients report A TLS error occurred; check the broker certificate from the client's side, against the CA and the hostname they use.",
+      "base": [
+        "openssl",
+        "s_client"
+      ],
+      "flags": [
+        "-connect broker.example.com:8883",
+        "-CAfile ca.pem",
+        "-verify_hostname broker.example.com"
+      ],
+      "extras": [
+        "-showcerts",
+        "--cafile ca.pem",
+        "x509"
+      ],
+      "why": "The Verify return code near the end names the failed check: hostname mismatch for a missing SAN, unable to get local issuer certificate for the wrong CA, or certificate has expired.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "A publish returns no error but nothing arrives; run the lab broker in the foreground with every log type, so a Denied PUBLISH line shows.",
+      "base": [
+        "sudo",
+        "mosquitto"
+      ],
+      "flags": [
+        "-c /etc/mosquitto/mosquitto.conf",
+        "-v"
+      ],
+      "extras": [
+        "--test-config",
+        "-d",
+        "systemctl"
+      ],
+      "why": "The broker logs denials at debug level, which the default log settings do not record; -v records every log type, so the denial appears as soon as you repeat the publish.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "After restarting the site broker, check whether its bridge to the hub is up, without looking up the bridge's client ID.",
+      "base": [
+        "mosquitto_sub"
+      ],
+      "flags": [
+        "-h broker.example.com",
+        "-p 8883",
+        "--cafile ca.pem",
+        "-u consumer-01",
+        "-P example-password",
+        "-t '$SYS/broker/connection/+/state'",
+        "-v"
+      ],
+      "extras": [
+        "-t $SYS/broker/connection/+/state",
+        "-r",
+        "-n"
+      ],
+      "why": "The bridge publishes a retained 1 or 0 to its state topic, so a new subscriber sees the current state at once; the + matches the bridge client ID, and the quotes stop the shell from expanding $SYS.",
+      "level": "advanced"
+    }
+  ]
+}

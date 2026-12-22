@@ -1,0 +1,678 @@
+{
+  "order": [
+    {
+      "title": "Changing the SSH Baseline Without Locking Yourself Out",
+      "steps": [
+        "Write the hardening settings to a drop-in file under sshd_config.d",
+        "Check the configuration for errors",
+        "Restart the SSH daemon, which keeps the current session open",
+        "Open a new session with a key and confirm it connects",
+        "Close the session left open from before the restart"
+      ],
+      "why": "The restart does not close an established session, so only a connection made after the restart proves the new settings work. Closing the old session before that proof leaves no way back in if they do not."
+    },
+    {
+      "title": "Rolling Out the Host Firewall Without Losing Access",
+      "steps": [
+        "Disable ufw so two firewall managers do not overwrite each other's rules",
+        "Write the nftables ruleset to /etc/nftables.conf",
+        "Check the file for syntax errors without loading it",
+        "Apply the file to the running kernel",
+        "Confirm the second open session can still connect",
+        "Enable the nftables service so the ruleset loads at every boot"
+      ],
+      "why": "A syntax check before the first load and a live session you keep open through every step stop a mistake in the ruleset from locking you out."
+    },
+    {
+      "title": "Fixing an AppArmor Denial Without Disabling the Profile",
+      "steps": [
+        "Put the profile into complain mode",
+        "Exercise the program so it generates the events the fix needs",
+        "Run aa-logprof, which turns the logged events into rules you approve",
+        "Return the profile to enforce mode"
+      ],
+      "why": "Complain mode logs what the program tried without blocking it, which is what lets aa-logprof build a rule for the real behavior instead of a guess."
+    },
+    {
+      "title": "Finalizing Audit Rules With -e 2",
+      "steps": [
+        "Write the rule files under /etc/audit/rules.d/",
+        "Load the merged rules into the kernel and confirm none failed",
+        "Trigger a test action and confirm it produced the expected record",
+        "Reboot and confirm the rules survive and still fire",
+        "Add the -e 2 file last, so the rules lock only after they prove they work"
+      ],
+      "why": "Once -e 2 locks a rule, you cannot correct it without a reboot, so you add -e 2 last, after the rules show they work.",
+      "level": "advanced"
+    },
+    {
+      "title": "Layered Defenses Against a Stolen SSH Key",
+      "steps": [
+        "The firewall drops the connection from every address outside the management range",
+        "From inside the management range, sshd accepts the stolen key only for members of the allowed group",
+        "A sudo rule without ALL keeps the account from reaching root",
+        "If the attacker finds another way in, mandatory access control confines the compromised service",
+        "auditd records every program the attacker runs as root, tied to the login user ID",
+        "The audit records have already reached a collector the attacker cannot touch"
+      ],
+      "why": "Each control has to stop only what the one before it missed. The last two controls make sure even a full compromise leaves evidence the attacker cannot erase.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Lockout After an SSH Config Change",
+      "stages": [
+        {
+          "evidence": "$ ssh web@host1\nPermission denied (publickey).\n\n(You restarted sshd with a new hardening drop-in an hour ago.\nA second session from before the restart is still open.)",
+          "ask": "Choose what to check first, from the still-open session.",
+          "options": [
+            [
+              "Read the sshd journal for the refused login",
+              true,
+              "sshd logs why it refused each login, so the journal names the cause in one line instead of leaving you to guess which setting changed."
+            ],
+            [
+              "Restart sshd again to reload the drop-in",
+              false,
+              "A restart applies the same configuration again. If the configuration is the problem, restarting it changes nothing."
+            ],
+            [
+              "Reboot the host to clear any stale state",
+              false,
+              "A reboot risks losing the open session too, and it does not explain why the new connection was refused."
+            ],
+            [
+              "Copy the key again with ssh-copy-id",
+              false,
+              "The client offered a key and the server refused it. Copying the same key again does not change the server-side rule that said no."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo journalctl -u ssh --since -30m\nsshd[2041]: User web not allowed because not\n  in any configured AllowGroups",
+          "ask": "Read what this log line means.",
+          "options": [
+            [
+              "web is outside every allowed SSH group",
+              true,
+              "AllowGroups restricts logins to members of the named groups; a correct key from an account outside every allowed group is still refused."
+            ],
+            [
+              "The client's private key does not match",
+              false,
+              "A bad key shows as a failed signature check, not a group refusal, and the server never got that far."
+            ],
+            [
+              "The firewall dropped the incoming connection",
+              false,
+              "A dropped connection never reaches sshd, so sshd would have nothing to log about it."
+            ],
+            [
+              "fail2ban banned the client's address earlier",
+              false,
+              "A ban blocks the connection at the firewall before sshd accepts it, so sshd logs nothing for that attempt."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ id web\nuid=1001(web) gid=1001(web) groups=1001(web)",
+          "ask": "Choose the fix, and how you avoid locking yourself out again.",
+          "options": [
+            [
+              "Add web to ssh-users, then test a new login",
+              true,
+              "AllowGroups refused an account outside ssh-users, so membership is the fix. Confirm it with id, then keep the old session open until a fresh login works, so a second mistake cannot lock you out."
+            ],
+            [
+              "Set AllowGroups to match every group on the host",
+              false,
+              "That removes the restriction the group exists to enforce, for every account, not only this one."
+            ],
+            [
+              "Turn PasswordAuthentication back on as a workaround",
+              false,
+              "That reopens password guessing over the network and still does not add the account to the group the key needs."
+            ],
+            [
+              "Remove the AllowGroups line from the drop-in",
+              false,
+              "That drops the group restriction for the whole host, not only for this account."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Nodes Go NotReady After the Firewall Goes On",
+      "stages": [
+        {
+          "evidence": "$ kubectl get nodes\nworker-3   NotReady   <none>   40d\n\n(The firewall was enabled on worker-3 ten minutes ago.)",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Read the recent firewall drop log on worker-3",
+              true,
+              "The drop log carries the source, destination and port of what was blocked, which tells you whether the firewall is even involved before you change anything."
+            ],
+            [
+              "Delete the node object and let it rejoin",
+              false,
+              "Deleting the node object does not change what the firewall allows, so a rejoined node fails the same way."
+            ],
+            [
+              "Restart the kubelet on worker-3",
+              false,
+              "A restart does not open a port the firewall is dropping, and it throws away the chance to read what was blocked."
+            ],
+            [
+              "Turn the firewall back off on worker-3",
+              false,
+              "Turning the firewall off removes the default deny from the whole node to fix one gap, and you still would not know which rule was missing."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo journalctl -k --since -10m -g nft-drop\nSRC=198.51.100.12 DST=198.51.100.23 PROTO=UDP\n  DPT=8472",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "The ruleset never lets the overlay port 8472/udp in",
+              true,
+              "A CNI plugin that uses a VXLAN overlay needs its own port between nodes, here 8472/udp, and the base ruleset lists only the Kubernetes control plane and kubelet ports."
+            ],
+            [
+              "The management range in the ruleset is wrong",
+              false,
+              "A wrong management range would drop SSH from the admin's own address, not UDP traffic between two node addresses."
+            ],
+            [
+              "The kubelet port 10250 is missing from the ruleset",
+              false,
+              "The drop names UDP to port 8472 between two nodes, not TCP to 10250, so the kubelet rule is not what refused this packet."
+            ],
+            [
+              "kube-proxy on worker-3 crashed and stopped",
+              false,
+              "A crashed process does not generate a firewall drop log entry; the packet reached the firewall and was refused there."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo nft -a list chain inet filter input\n  ...\n  ip saddr 198.51.100.0/24 tcp dport 10250 accept # handle 14\n  limit rate 10/minute log prefix \"nft-drop: \" # handle 15\n  counter packets 912 bytes 70412 drop # handle 16",
+          "ask": "Choose the fix, both right now and in the file.",
+          "options": [
+            [
+              "Insert an accept rule above the drop, then save it to the file",
+              true,
+              "A rule placed after the drop rule never matches, because the drop already fired. The fix has to sit above it in the live chain and in the file that loads at the next boot."
+            ],
+            [
+              "Append an accept rule to the end of the chain, then save it to the file",
+              false,
+              "Appending puts the new rule after the drop rule at the bottom of the chain, so the drop rule discards packets before they reach it, both now and after the next boot."
+            ],
+            [
+              "Set the input chain's default policy to accept for now",
+              false,
+              "That removes the default deny from every port on the host to fix one overlay port."
+            ],
+            [
+              "Stop the nftables service until the overlay works again",
+              false,
+              "Stopping the service on a packaged unit whose stop action flushes the ruleset can also delete the tables the CNI plugin and the runtime created."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Audit Log Fills the Disk",
+      "stages": [
+        {
+          "evidence": "$ df -h /var/log/audit\n/dev/mapper/root  20G  19.6G  98% /var/log/audit\n\n$ sudo auditctl -s\n...lost 184...",
+          "ask": "Choose what to run first.",
+          "options": [
+            [
+              "Count records per audit key with aureport",
+              true,
+              "aureport -k --summary groups records by key, which points at the one rule filling the disk instead of guessing at the whole audit configuration."
+            ],
+            [
+              "Delete the oldest audit log files by hand",
+              false,
+              "Deleting files by hand throws away evidence without finding why the log keeps growing, so it fills again."
+            ],
+            [
+              "Stop auditd until the disk has room again",
+              false,
+              "Stopping auditd ends the recording the audit trail exists to keep, on the whole host, to fix one noisy rule."
+            ],
+            [
+              "Grow the partition that holds the audit log",
+              false,
+              "A bigger partition delays the problem without explaining the growth rate, so it fills again eventually."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo aureport -k --summary\n...\netc_changes   8841\npriv_cmd      12\n\n(A package upgrade ran this morning.)",
+          "ask": "Read what this shows about the cause.",
+          "options": [
+            [
+              "The /etc watch records every file the upgrade wrote",
+              true,
+              "A dir= watch on /etc records every write under the whole tree, and a package upgrade writes many files there in a short time."
+            ],
+            [
+              "Someone is editing files under /etc by hand all morning",
+              false,
+              "A person editing by hand writes a handful of files; thousands of records right after a package upgrade point at the upgrade writing through a broad watch."
+            ],
+            [
+              "The audit backlog limit is set too small for bursts",
+              false,
+              "A small backlog loses records during a burst, which explains the lost count but not the volume; the summary shows one key wrote almost every record."
+            ],
+            [
+              "auditd writes each sudo command to the log twice",
+              false,
+              "priv_cmd, the key for commands run as root, holds only 12 records, so double recording there cannot account for thousands of records."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo auditctl -l | grep etc_changes\n-w /etc -p wa -k etc_changes",
+          "ask": "Choose the fix that keeps the evidence the rule collects.",
+          "options": [
+            [
+              "Narrow the /etc watch to the few files that matter",
+              true,
+              "Narrowing the watch keeps the record of unexpected changes to the files you care about, without recording every file a package manager touches. Keep the size limits in auditd.conf as well, so the log stays bounded."
+            ],
+            [
+              "Remove the /etc watch rule from the rules file",
+              false,
+              "Removing the rule also removes the one thing it is for: catching an unexpected write to a file under /etc."
+            ],
+            [
+              "Delete yesterday's audit logs each morning with cron",
+              false,
+              "Deleting logs on a timer throws away evidence and does nothing about the rate the rule writes records at, so the disk still fills between runs."
+            ],
+            [
+              "Raise the audit log size limit in auditd.conf",
+              false,
+              "A bigger limit in max_log_file buys time without changing the rate the rule writes records at, so the disk still fills eventually."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Container Volume Denied Despite Correct Permissions",
+      "stages": [
+        {
+          "evidence": "$ ls -ld /srv/volumes/reports\ndrwxr-xr-x. 2 root root 4096 Jan 5 09:12 /srv/volumes/reports\n\n(The container still gets Permission denied reading it.)",
+          "ask": "Choose what to check first, before touching file permissions.",
+          "options": [
+            [
+              "Read the recent AVC denials with ausearch",
+              true,
+              "The owner and mode are already correct, which is exactly the pattern mandatory access control produces: a denial the Unix permissions do not explain."
+            ],
+            [
+              "Run chmod 777 on the directory to rule it out",
+              false,
+              "Widening the mode does not change the SELinux label, so the denial stays, and it leaves the directory writable by everyone."
+            ],
+            [
+              "Change the owner to the container's user",
+              false,
+              "root already owns it and the mode lets everyone read it, so the Unix permissions allow the read; a new owner does not touch the label SELinux checks."
+            ],
+            [
+              "Restart the container runtime and retry",
+              false,
+              "A restart does not relabel a file or change the policy; the same denial happens again on the next read."
+            ]
+          ]
+        },
+        {
+          "evidence": "type=AVC msg=audit(...): avc: denied { read } for\n  pid=4021 comm=reports scontext=system_u:system_r:\n  container_t:s0 tcontext=system_u:object_r:var_t:s0",
+          "ask": "Read what this AVC denial means.",
+          "options": [
+            [
+              "The directory has the wrong SELinux label",
+              true,
+              "The container's process runs in container_t, and the path carries the label var_t. The policy has no rule letting container_t read var_t, so the fix is the label, not the process."
+            ],
+            [
+              "The directory has the wrong Unix owner",
+              false,
+              "The denial names a security context, not a Unix user or group, and the owner was already confirmed correct."
+            ],
+            [
+              "The container runs in privileged mode",
+              false,
+              "A privileged container skips this confinement, so it would not produce an AVC denial like this one."
+            ],
+            [
+              "auditd is misconfigured and logging noise",
+              false,
+              "The denial reaching the log is auditd doing its job; a misconfigured auditd would show no record at all."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ ls -Zd /srv/volumes/reports\nsystem_u:object_r:var_t:s0 /srv/volumes/reports\n\n$ sudo semanage fcontext -l | grep /srv/volumes\n(no output)",
+          "ask": "Choose the fix that survives a reboot and a relabel.",
+          "options": [
+            [
+              "Add a semanage fcontext rule, then run restorecon",
+              true,
+              "Writing the labeling rule into policy with semanage fcontext, then applying it with restorecon, keeps the label correct after the next relabel. A label set with chcon alone does not survive one."
+            ],
+            [
+              "Run setenforce 0 until the volume reads",
+              false,
+              "That removes SELinux enforcement from every process on the host to fix one directory's label."
+            ],
+            [
+              "Add another chmod rule for the directory",
+              false,
+              "The mode was never the problem, so adding another mode change leaves the label, and the denial, exactly as it was."
+            ],
+            [
+              "Relabel the directory with chcon -t container_file_t",
+              false,
+              "chcon changes the label on disk but not the labeling rule, so the next restorecon or full relabel puts var_t back and the denial returns."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Sudo Rule That Grants More Than the Role Needs",
+      "context": "The on-call group may restart containerd and nothing else. A member runs sudo systemctl stop ssh, and sudo allows it.",
+      "lines": [
+        "# /etc/sudoers.d/cluster-ops",
+        "Cmnd_Alias CONTAINER_OPS = /usr/bin/systemctl",
+        "%oncall ALL = (root) CONTAINER_OPS",
+        "%cluster-admins ALL = (ALL) ALL",
+        "Defaults logfile = /var/log/sudo.log",
+        "Defaults timestamp_timeout = 5",
+        "Defaults !visiblepw"
+      ],
+      "bad": 1,
+      "why": "A command listed with no arguments matches every argument, so the alias grants every systemctl action as root. Listing the exact arguments limits the rule to the one action the role needs.",
+      "fix": "Cmnd_Alias CONTAINER_OPS = /usr/bin/systemctl restart containerd"
+    },
+    {
+      "title": "A Firewall That Lets SSH In From Anywhere",
+      "context": "The policy allows SSH only from the admin range 192.0.2.0/24, yet the sshd journal shows login attempts from addresses all over the internet.",
+      "lines": [
+        "define mgmt = { 192.0.2.0/24 }",
+        "table inet filter {",
+        "  chain input {",
+        "    type filter hook input priority 0;",
+        "    policy drop;",
+        "    ct state vmap { established : accept,",
+        "      related : accept, invalid : drop }",
+        "    iifname lo accept",
+        "    tcp dport 22 accept",
+        "    counter drop",
+        "  }",
+        "}"
+      ],
+      "bad": 8,
+      "why": "The SSH rule names no source address, so it accepts port 22 from every address and the mgmt range is never used. Limiting the rule to $mgmt keeps bots outside the admin range from reaching sshd at all.",
+      "fix": "    ip saddr $mgmt tcp dport 22 accept"
+    },
+    {
+      "title": "A Password Policy That Accepts a Weak Root Password",
+      "context": "A new administrator sets a root password of eight letters and digits, and pwquality, the password strength checker, accepts it without complaint.",
+      "lines": [
+        "# pwquality.conf: password strength for every local account",
+        "minlen = 6",
+        "minclass = 2",
+        "dictcheck = 1",
+        "usercheck = 1",
+        "enforce_for_root"
+      ],
+      "bad": 1,
+      "why": "Length adds far more guessing cost than character variety, which is why the baseline sets a floor of 14. At 6, a short password passes as long as it mixes two classes.",
+      "fix": "minlen = 14"
+    },
+    {
+      "title": "An SSH Drop-In That Still Takes a Password",
+      "context": "sshd -t passes and sshd -T shows passwordauthentication no, yet a client with no key still gets a password prompt and logs in.",
+      "lines": [
+        "PermitRootLogin no",
+        "PubkeyAuthentication yes",
+        "PasswordAuthentication no",
+        "KbdInteractiveAuthentication yes",
+        "PermitEmptyPasswords no",
+        "AllowGroups ssh-users",
+        "MaxAuthTries 3",
+        "LoginGraceTime 20",
+        "X11Forwarding no",
+        "LogLevel VERBOSE"
+      ],
+      "bad": 3,
+      "why": "Keyboard-interactive authentication hands the prompt to PAM, and PAM asks for the account password. Turning off PasswordAuthentication alone leaves that second door open, so a keys-only baseline sets both to no.",
+      "fix": "KbdInteractiveAuthentication no",
+      "level": "advanced"
+    },
+    {
+      "title": "A Kernel Setting That Still Accepts ICMP Redirects",
+      "context": "After sysctl --system, an interface created after boot still accepts ICMP redirects from other hosts on its subnet.",
+      "lines": [
+        "kernel.kptr_restrict = 2",
+        "kernel.dmesg_restrict = 1",
+        "kernel.yama.ptrace_scope = 1",
+        "net.ipv4.conf.all.accept_redirects = 0",
+        "net.ipv4.conf.default.accept_redirects = 1",
+        "net.ipv4.conf.all.send_redirects = 0",
+        "net.ipv4.conf.default.send_redirects = 0",
+        "net.ipv4.conf.all.accept_source_route = 0"
+      ],
+      "bad": 4,
+      "why": "On a host that does not route traffic, the kernel accepts a redirect if either the all key or the interface's own key is 1. An interface created after boot copies its value from default, so default at 1 reopens redirects there.",
+      "fix": "net.ipv4.conf.default.accept_redirects = 0",
+      "level": "advanced"
+    },
+    {
+      "title": "A Firewall Reload That Cuts Container Traffic",
+      "context": "Every time nft -f reloads this file, containers on the host lose network until Docker and the CNI plugin restart.",
+      "lines": [
+        "table inet filter",
+        "flush ruleset",
+        "define mgmt = { 192.0.2.0/24 }",
+        "table inet filter {",
+        "  chain input {",
+        "    type filter hook input priority 0;",
+        "    policy drop;",
+        "    ct state vmap { established : accept,",
+        "      related : accept, invalid : drop }",
+        "    iifname lo accept",
+        "    ip saddr $mgmt tcp dport 22 accept",
+        "    counter drop",
+        "  }",
+        "}"
+      ],
+      "bad": 1,
+      "why": "flush ruleset deletes every table on the host, including the ones Docker, kube-proxy and the CNI plugin created. Declaring your own table and deleting only it replaces your rules and leaves theirs alone.",
+      "fix": "delete table inet filter",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Check the SSH daemon's configuration for errors before restarting it.",
+      "base": [
+        "sudo",
+        "sshd"
+      ],
+      "flags": [
+        "-t"
+      ],
+      "extras": [
+        "-T",
+        "-D",
+        "-d"
+      ],
+      "why": "-t checks the configuration and exits; it does not start the daemon or print the effective settings."
+    },
+    {
+      "prompt": "List every listening TCP and UDP port on the host, with the program that owns each one.",
+      "tiles": [
+        "sudo",
+        "ss",
+        "-tulpn"
+      ],
+      "extras": [
+        "-tan",
+        "-s",
+        "-x"
+      ],
+      "why": "-t and -u pick TCP and UDP, -l shows only listening sockets, -p names the owning program and -n keeps port numbers as numbers."
+    },
+    {
+      "prompt": "List the audit rules the kernel is enforcing at this moment.",
+      "base": [
+        "sudo",
+        "auditctl"
+      ],
+      "flags": [
+        "-l"
+      ],
+      "extras": [
+        "-s",
+        "-R",
+        "-D"
+      ],
+      "why": "-l lists the loaded rules, so you can confirm the file you wrote matches what the kernel is enforcing."
+    },
+    {
+      "prompt": "Use passwd to lock the root account's password, so no typed password can log in as root.",
+      "tiles": [
+        "sudo",
+        "passwd",
+        "-l",
+        "root"
+      ],
+      "extras": [
+        "-u",
+        "-d",
+        "-e"
+      ],
+      "why": "-l puts a ! in front of the password hash so no password can match. sudo rules and SSH key logins do not read that hash, so they keep working."
+    },
+    {
+      "prompt": "Show which commands the user alice may run with sudo, to check her rule grants no stray ALL.",
+      "tiles": [
+        "sudo",
+        "-l",
+        "-U",
+        "alice"
+      ],
+      "extras": [
+        "-u",
+        "-k",
+        "-v"
+      ],
+      "why": "-l lists sudo rights and -U names whose rights to list. -u would instead name the account a command runs as."
+    },
+    {
+      "prompt": "Check the nftables ruleset file for syntax errors without loading it.",
+      "base": [
+        "sudo",
+        "nft"
+      ],
+      "flags": [
+        "-c",
+        "-f /etc/nftables.conf"
+      ],
+      "extras": [
+        "-a",
+        "-s",
+        "-n"
+      ],
+      "why": "-c checks the file against the syntax and -f names it; nothing in the running ruleset changes until you drop -c."
+    },
+    {
+      "prompt": "Check the sudoers drop-in file cluster-ops for syntax errors without opening an editor.",
+      "base": [
+        "sudo",
+        "visudo"
+      ],
+      "flags": [
+        "-c",
+        "-f /etc/sudoers.d/cluster-ops"
+      ],
+      "extras": [
+        "-s",
+        "-x",
+        "-q"
+      ],
+      "why": "-c checks the file and -f names which one, so visudo never opens an editor and never risks leaving a broken file in place.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Apply every sysctl file in the standard directories at once.",
+      "base": [
+        "sudo",
+        "sysctl"
+      ],
+      "flags": [
+        "--system"
+      ],
+      "extras": [
+        "-p",
+        "-a",
+        "-w"
+      ],
+      "why": "--system applies every file under /etc/sysctl.d, /run/sysctl.d and /usr/lib/sysctl.d in sorted order, instead of one file at a time.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Lock the unused account research in full, password and login both, starting today.",
+      "tiles": [
+        "sudo",
+        "usermod",
+        "-L",
+        "-e 1",
+        "research"
+      ],
+      "extras": [
+        "-s",
+        "-aG",
+        "-U"
+      ],
+      "why": "-L locks the password and -e 1 sets an expiry date in the past, which also blocks a key in authorized_keys from still working.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Write a labeling rule so every file under /srv/volumes gets the container_file_t SELinux type.",
+      "tiles": [
+        "sudo",
+        "semanage",
+        "fcontext",
+        "-a",
+        "-t container_file_t",
+        "\"/srv/volumes(/.*)?\""
+      ],
+      "extras": [
+        "chcon",
+        "-d",
+        "setenforce"
+      ],
+      "why": "The rule lives in policy, so restorecon and a full relabel keep applying it. The quotes stop the shell from expanding the ( and ? in the path pattern.",
+      "level": "advanced"
+    }
+  ]
+}

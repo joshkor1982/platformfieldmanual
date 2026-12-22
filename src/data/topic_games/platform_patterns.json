@@ -1,0 +1,278 @@
+{
+  "order": [
+    {
+      "title": "From a Build to a Running Change, With No Cluster Credential in CI",
+      "steps": [
+        "CI builds and tests the change",
+        "CI publishes the image to the registry",
+        "CI commits the new digest, the image's content fingerprint, to an environment repository",
+        "An agent inside the cluster, such as Argo CD or Flux, notices the change",
+        "The agent pulls the new declaration and applies it"
+      ],
+      "why": "In this order the credential that can change the cluster never leaves it. Every step up to the commit happens outside the cluster, and only the agent already running inside acts on what Git now says."
+    },
+    {
+      "title": "Turning a Symptom Into a Fix",
+      "steps": [
+        "Write down a symptom you can show, such as two digests for one commit",
+        "Match it to the known mistake that shows the same symptom",
+        "Read the fix that mistake points to",
+        "Check the fix's limits against your situation",
+        "Write the fix as an action item with an owner and a date"
+      ],
+      "why": "You start from evidence, not a label, so the review argues about facts. A fix used where its limits say not to makes things worse, and a fix with no owner or date never happens."
+    },
+    {
+      "title": "Finding and Fixing a Second Writer",
+      "steps": [
+        "Notice a setting flips back and forth on every run, with both tools reporting success",
+        "Find the second tool that writes the setting",
+        "Choose one tool to own the resource",
+        "Remove the resource from the other tool's files"
+      ],
+      "why": "Both tools report success while they fight, so you must find the second writer before you can choose an owner. Only then do you know which tool's files to cut the resource from."
+    },
+    {
+      "title": "Retiring a Token Several Services Share",
+      "steps": [
+        "Issue each consuming service its own short-lived credential, beside the shared token",
+        "Switch the services to their own credentials one at a time",
+        "Watch the shared token's use until no service presents it",
+        "Revoke the shared token"
+      ],
+      "why": "This is expand and contract applied to a secret. Revoking the shared token while any service still presents it causes the outage everyone feared, so the new credentials come first and the shared one goes only when its use reaches zero.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Restore Takes Longer Than Anyone Guessed",
+      "stages": [
+        {
+          "evidence": "Backup jobs have reported success every night for a year.\nNobody knows how long a restore would take, and the signing\nkeys are not included in any backup.",
+          "ask": "Which known mistake is this?",
+          "options": [
+            [
+              "A server built by hand that nobody can rebuild",
+              false,
+              "That mistake is about a machine with no written record to rebuild it from. The symptom here is a backup nobody has tried to restore."
+            ],
+            [
+              "Green charts that hide failures users can see",
+              false,
+              "The backup job did run, so its green status is not hollow. The gap is that nobody has tested what the job is for."
+            ],
+            [
+              "A backup job trusted with no test restore",
+              true,
+              "A year of successful jobs with no restore ever run, and keys left out, is this mistake exactly. A finished backup job proves bytes were written, not that recovery works."
+            ],
+            [
+              "Two services writing to the same database",
+              false,
+              "Nothing here involves two components writing the same data. The question is whether a backup can be restored."
+            ]
+          ]
+        },
+        {
+          "evidence": "The team agrees a scheduled restore test is overdue.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Run the backup job every hour instead",
+              false,
+              "More copies of a backup that has never been restored are still unproven, and you still do not know how long a restore takes."
+            ],
+            [
+              "Restore into a spare instance and time it",
+              true,
+              "A timed restore into an isolated instance is the only proof of recovery. Add the signing keys to the backup too, because the recovery unit is incomplete without them."
+            ],
+            [
+              "Add a checksum step to the nightly job",
+              false,
+              "A checksum proves the bytes were written intact. It does not prove the copy is consistent or that a service starts from it."
+            ],
+            [
+              "Copy the backups to a second location",
+              false,
+              "A second copy of an unproven backup is still unproven. It protects against losing the file, not against a restore that fails."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Staging and Production Disagree on What Is Running",
+      "stages": [
+        {
+          "evidence": "Staging and production show different image digests for\nthe same commit, even though both pipelines say they\ndeployed it.",
+          "ask": "Which known mistake is this?",
+          "options": [
+            [
+              "A tag like latest that moves to newer images",
+              false,
+              "A moving tag means one name for different images over time. Here two pipelines made two different digests from the same commit."
+            ],
+            [
+              "Each environment building the same commit again",
+              true,
+              "Two digests for one commit means two builds. A rebuild can differ even from the same source, so what passed in staging is not provably what runs in production."
+            ],
+            [
+              "Two tools fighting over the same setting",
+              false,
+              "That mistake shows as a setting flipping back and forth. Nothing in the symptom involves two tools changing one resource."
+            ],
+            [
+              "A client and a service on different versions",
+              false,
+              "That mistake shows as a tool working for one person and failing for another. The symptom is one commit producing two images."
+            ]
+          ]
+        },
+        {
+          "evidence": "The team wants one build that both environments can\ntrust.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Pin both pipelines to the same base image",
+              false,
+              "A shared base image still leaves each pipeline building its own image on top of it, and the two can still differ."
+            ],
+            [
+              "Compare checksums after each environment builds",
+              false,
+              "Comparing two separate builds only tells you they differ. It does not stop each environment from building its own copy."
+            ],
+            [
+              "Deploy the staging pipeline's output to production",
+              false,
+              "That removes one pipeline but promotes nothing in particular. Production gets whatever staging holds at that moment, tested or not."
+            ],
+            [
+              "Build once, then promote that same digest",
+              true,
+              "A digest is a content fingerprint, so promoting one digest means staging and production run the same bytes. Only configuration differs between them."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Pipeline Secret Can Redeploy Production",
+      "stages": [
+        {
+          "evidence": "A pipeline secret holds a kubeconfig, a cluster credential\nfile, and the deploy step runs kubectl apply against the\nproduction cluster. Anyone who can edit the workflow file\ncan change what runs in production.",
+          "ask": "Which known mistake is this?",
+          "options": [
+            [
+              "A standard path that teams may never leave",
+              false,
+              "Nothing here describes a mandatory route. The problem is where the deploy credential lives."
+            ],
+            [
+              "A pipeline that holds a cluster admin key",
+              true,
+              "A cluster credential sits in CI and pushes changes directly, so anyone who can edit the workflow can change production."
+            ],
+            [
+              "Each environment building its own image",
+              false,
+              "The symptom says nothing about differing digests. It is about who holds a credential that can change the cluster."
+            ],
+            [
+              "One shared token that is used for years",
+              false,
+              "A long-lived secret is part of the risk, but the core fault is that the pipeline can change the cluster at all. Rotating it leaves that reach in place."
+            ]
+          ]
+        },
+        {
+          "evidence": "The team agrees the credential should not live in CI.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Rotate the kubeconfig once every week",
+              false,
+              "A rotated credential still lets anyone who edits the workflow change production between rotations. Rotation shortens the exposure without removing it."
+            ],
+            [
+              "Limit the kubeconfig to one namespace",
+              false,
+              "Narrower scope limits the damage, but anyone who edits the workflow can still change production inside that namespace."
+            ],
+            [
+              "Require two approvals on workflow edits",
+              false,
+              "A second approver guards one route to the credential, but the credential still sits in CI, and any other step in the pipeline can reach it."
+            ],
+            [
+              "Let an agent in the cluster do deploys",
+              true,
+              "With an agent inside the cluster applying what Git says, CI only commits a digest. Delete the credential from CI afterward, and the key that can change the cluster never leaves it."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Teams Keep a Second Pipeline Nobody Mentions",
+      "stages": [
+        {
+          "evidence": "Teams may not leave the golden path, and the platform team\nhears almost no complaints about it. A quiet audit finds\nseveral teams running their own deploy scripts beside it.",
+          "ask": "Which known mistake is this?",
+          "options": [
+            [
+              "Every change waiting in a central team's queue",
+              false,
+              "That mistake is about teams waiting on a central team for each change. Here teams are forbidden to leave the path, and they leave in secret."
+            ],
+            [
+              "A standard path that nobody is allowed to leave",
+              true,
+              "No complaints alongside hidden workarounds is the mark of a mandate, called the golden cage. When leaving is forbidden, teams that struggle go around the path quietly instead of reporting the gap."
+            ],
+            [
+              "A different deploy tool chosen by each team",
+              false,
+              "That mistake is about competing tools chosen team by team. Here there is one mandated path with hidden workarounds beside it."
+            ],
+            [
+              "A platform built before any team asked for it",
+              false,
+              "Low adoption is visible and reported. Here teams use the path in public and keep a second route in private."
+            ]
+          ]
+        },
+        {
+          "evidence": "The platform team wants the complaints a mandate was\nhiding.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Block every deploy that skips the path",
+              false,
+              "A stricter block tightens the mandate, which is the condition that made teams hide their workarounds in the first place."
+            ],
+            [
+              "Audit each team for hidden pipelines",
+              false,
+              "Audits find today's workarounds but leave the reason to hide them, so the next ones go deeper."
+            ],
+            [
+              "Allow exits that keep required checks",
+              true,
+              "Offer the path instead of requiring it, with an escape hatch that keeps required checks. Once leaving is allowed and visible, every exit is a signal about where the path falls short."
+            ],
+            [
+              "Replace the path with a newer tool",
+              false,
+              "A new mandated tool is still a mandate. Changing which path is forbidden to leave does not change that leaving is forbidden."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ]
+}

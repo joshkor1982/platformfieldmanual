@@ -1,0 +1,289 @@
+{
+  "order": [
+    {
+      "title": "Promoting One Build Through the Environments",
+      "steps": [
+        "The pipeline builds the artifact once, named by its digest",
+        "It runs in development minutes after the merge",
+        "It moves to test or QA against a copy that holds still",
+        "It moves to staging for a last rehearsal that matches production",
+        "It moves to production by promotion, with whatever approval the organization requires"
+      ],
+      "why": "Promotion only ever moves the same tested artifact forward by its digest, so rebuilding at any stage would mean the thing that passed earlier tests is not the thing that reaches users."
+    },
+    {
+      "title": "The Steps Before the First Commit",
+      "steps": [
+        "Ask the people who know, and get written answers and waiting times",
+        "Settle the reason, the owner and the decisions to make first",
+        "Propose the scope, cost and schedule, and get it approved",
+        "Prepare by placing orders for slow items and gathering what the platform needs wherever it runs",
+        "Check that every line of the ready-to-build list is true, then start the foundation"
+      ],
+      "why": "Each step depends on the one before it: you cannot settle decisions you have not asked about, propose a scope nobody has agreed to, or place an order before someone approves the proposal that pays for it."
+    },
+    {
+      "title": "The Map: Building a Platform Stop by Stop",
+      "steps": [
+        "Before you start: settle the reason, owner, money and the decisions, then get the proposal approved",
+        "Foundation: build the place to run, machines, a network and names",
+        "Run: stand up a runtime for workloads and storage, so a test image answers a request and keeps a file through a restart",
+        "Trust: add identity, secrets and certificates, so a workload reads a secret with nobody handling it",
+        "Build and ship: connect source code, CI, artifact storage and delivery, so a merge changes what runs and a revert undoes it",
+        "See, recover and guard: add observability, backup and recovery, and guardrails",
+        "Open the door: add templates, documentation and self-service, so a new developer ships without a ticket"
+      ],
+      "why": "Each stop needs what the one before it built: trust needs a running cluster to deliver secrets into, delivery needs a registry the cluster can pull from, and guardrails and the front door only make sense once there is a running, observable platform to guard and open up."
+    },
+    {
+      "title": "Turning On Image Signing Without Breaking Deploys",
+      "steps": [
+        "The pipeline builds each image and pushes it to your own registry",
+        "The pipeline scans the image and fails the build on serious findings",
+        "The pipeline signs each image that passed, by digest",
+        "You confirm that every image now running carries a signature",
+        "You turn on an admission policy that refuses unsigned images"
+      ],
+      "why": "A policy that refuses unsigned images blocks every deploy until signatures exist, so signing must run and cover what is already running before the policy goes on, and you sign only what has already passed the scan.",
+      "level": "advanced"
+    },
+    {
+      "title": "Building the Platform Layer by Layer",
+      "steps": [
+        "Site or account layer first: machines, networks, DNS, cloud accounts",
+        "Host and cluster layer next: the node image, the container runtime, Kubernetes, the pod network",
+        "Cluster services next: ingress, certificates, secret delivery, storage, policy, metrics and log collection",
+        "Platform services next: identity, Git host, CI, registry, GitOps controller, dashboards",
+        "The developer interface next: templates, documentation, self-service",
+        "Applications arrive last, through their own promotion path"
+      ],
+      "why": "A layer may depend only on the layers under it, so each layer goes in once everything beneath it is in place. Building out of order would leave a layer leaning on something that does not exist yet.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Password Is Found in Git",
+      "stages": [
+        {
+          "evidence": "A credential turns up in a pull request diff. The repository\nhas no secrets store, and workloads read passwords from files\ncommitted alongside the code.",
+          "ask": "Choose what you do first.",
+          "options": [
+            [
+              "Build a secrets store, then move this password there",
+              false,
+              "You need the store, but building it takes days or weeks while the exposed password stays valid. Replacing the credential cannot wait on anything else."
+            ],
+            [
+              "Treat the credential as public and replace it now",
+              true,
+              "Everyone with read access, every clone and every fork may already hold it, so replacing it is the one step that cannot wait for anything else to be built."
+            ],
+            [
+              "Rewrite the branch history to remove the commit",
+              false,
+              "Rewriting history does nothing about clones, forks, CI caches and logs that already hold the old commit. The credential stays live until you replace it."
+            ],
+            [
+              "Ask reviewers to watch for secrets in diffs",
+              false,
+              "A reviewer caught this one by luck. The credential is still valid, and nothing changes for the next one."
+            ]
+          ]
+        },
+        {
+          "evidence": "The credential has been rotated. The repository still has\nnowhere else for a secret to live.",
+          "ask": "Choose what you add next.",
+          "options": [
+            [
+              "Secret scanning in the pipeline, and nothing else",
+              false,
+              "A scanner catches the next leak, but teams still have nowhere to put a secret except a file in Git, so the scanner blocks them with no way forward."
+            ],
+            [
+              "Move the password files into a private repository",
+              false,
+              "A private repository still keeps secrets in Git, copied into every clone and readable by everyone with access, and nothing catches the next one."
+            ],
+            [
+              "A stricter pull request review checklist",
+              false,
+              "A checklist depends on a reviewer spotting a secret by eye every time, and it gives the secret no other place to live."
+            ],
+            [
+              "A secrets store, delivery to workloads, and scanning",
+              true,
+              "The store gives secrets a home outside Git, delivery lets workloads read them at run time instead of from a committed file, and scanning catches the next leak before it merges."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Every Team Has Built Its Own Pipeline",
+      "stages": [
+        {
+          "evidence": "Four teams each maintain their own build-and-deploy scripts. A\nfix to team A's pipeline does nothing for teams B, C or D.\nOnboarding a new service means copying whichever team's scripts\nlook closest.",
+          "ask": "Choose what you do first.",
+          "options": [
+            [
+              "Write a style guide every pipeline must follow",
+              false,
+              "A guide still leaves four teams building and maintaining four sets of scripts. They duplicate the same work, now against a shared document."
+            ],
+            [
+              "Mandate the best of the four pipelines for everyone",
+              false,
+              "A pipeline built for one team's services carries that team's assumptions. Forcing it on the others moves the mismatch instead of removing it."
+            ],
+            [
+              "Build a self-service portal for the teams",
+              false,
+              "A portal is a front door, and it helps only once there is a template behind it. Building it first delays the one missing part every team pays for today."
+            ],
+            [
+              "Build a service template with the pipeline inside it",
+              true,
+              "Without a template every team builds its own pipeline from nothing, which is exactly the symptom. One template means one fix helps every service that uses it."
+            ]
+          ]
+        },
+        {
+          "evidence": "Team A agrees to try the new template. Teams B, C and D have\nnot been asked yet.",
+          "ask": "Choose what you do next.",
+          "options": [
+            [
+              "Require all four teams to switch on the same day",
+              false,
+              "A template that has never run a real service is untested. Moving everyone at once multiplies whatever it gets wrong by four."
+            ],
+            [
+              "Move team A first, then bring the others",
+              true,
+              "One real team finds the template's rough edges faster than any design review. Fix them with team A first, so the other teams do not each rediscover the same problems."
+            ],
+            [
+              "Gather every team's needs and redesign it first",
+              false,
+              "Requirements gathered in a meeting are guesses. The template stays untested for weeks longer, and every team keeps paying for its own pipeline meanwhile."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A New Developer Needs a Week to Ship",
+      "stages": [
+        {
+          "evidence": "A new hire's first service reaches production nine days after\nthey start, after four meetings and three access tickets. There\nis no written path and no self-service for a namespace or a\ndatabase.",
+          "ask": "Choose what you measure first.",
+          "options": [
+            [
+              "How many tickets the platform team closes each week",
+              false,
+              "Ticket throughput measures the platform team's effort, not the new hire's wait. It cannot show which of the nine days went where."
+            ],
+            [
+              "Each wait between new account and first deploy",
+              true,
+              "Breaking the nine days down by wait shows which missing part, documentation or self-service, to build first, instead of guessing."
+            ],
+            [
+              "How long the CI pipeline takes for each build",
+              false,
+              "A slow pipeline costs minutes per change. The evidence points at meetings and tickets, so pipeline speed is not where the nine days went."
+            ],
+            [
+              "Whether the new hire is satisfied with onboarding",
+              false,
+              "A satisfaction score does not say which wait was longest, so it does not tell you what to fix first."
+            ]
+          ]
+        },
+        {
+          "evidence": "The breakdown shows three of the nine days went to waiting for\nsomeone to create a namespace and grant database access by\nhand.",
+          "ask": "Choose what you add.",
+          "options": [
+            [
+              "A faster ticketing tool with the same approval steps",
+              false,
+              "A new tool carrying the same manual step does not remove the step, so the wait for a person to act on each ticket remains."
+            ],
+            [
+              "An onboarding buddy who files the tickets for new hires",
+              false,
+              "A buddy knows which tickets to file, but a person still creates the namespace and grants access by hand, so the three-day wait stays."
+            ],
+            [
+              "Self-service for a namespace and a database",
+              true,
+              "The longest wait is for requests a person handles by hand. Letting the developer make exactly those requests without a person removes that wait directly."
+            ],
+            [
+              "A longer architecture walkthrough on day one",
+              false,
+              "The new hire already sat through the meetings. More explanation does not remove the wait for someone to grant access."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Platform Cannot Start From Cold",
+      "stages": [
+        {
+          "evidence": "After a full power loss, the cluster's nodes come back, but\nevery pod waits on an image pull. The registry that serves\nthose images is itself a workload on the same cluster.",
+          "ask": "Choose the missing part this symptom points to.",
+          "options": [
+            [
+              "Run more copies of the registry on the cluster",
+              false,
+              "Every replica is a pod on the same cluster that needs an image pulled from the same registry, so each one waits the same way."
+            ],
+            [
+              "A mirror of upstream images in your own registry",
+              false,
+              "A mirror protects you from a public registry's outage. Here the mirror would live in the registry that cannot start, so it is stuck in the same loop."
+            ],
+            [
+              "A written first-boot order for each part",
+              true,
+              "The cluster needs the registry's images and the registry needs the cluster. Writing down what each part pulls from on day one is what exposes a loop like this before it becomes an outage."
+            ],
+            [
+              "A check that every node rejoined the cluster",
+              false,
+              "The evidence says the nodes came back. Even with every node healthy, no pod can pull while the registry that serves them cannot start."
+            ]
+          ]
+        },
+        {
+          "evidence": "You write the boot order down. It shows the registry needs the\ncluster running to start, and the cluster needs the registry's\nimages to start its pods.",
+          "ask": "Choose how you break the loop.",
+          "options": [
+            [
+              "Boot the nodes again in a different order",
+              false,
+              "Node order does not matter here. Whatever order they boot in, the registry still needs an image from itself to start."
+            ],
+            [
+              "Keep the boot images somewhere off the cluster",
+              true,
+              "A loop breaks only when one part has a source that does not need the other. A copy of the images the cluster needs to boot, kept off the cluster, lets the registry start first."
+            ],
+            [
+              "Raise the time pods wait for an image pull",
+              false,
+              "A longer wait only delays the failure. It gives the registry no way to start before the cluster it runs on can pull images."
+            ],
+            [
+              "Move the registry into its own namespace",
+              false,
+              "A namespace does not change that the registry is a workload on the same cluster that needs its own images to start, so the loop remains."
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

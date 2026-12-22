@@ -1,0 +1,262 @@
+{
+  "title": "Prometheus",
+  "cards": [
+    {
+      "name": "Exporter",
+      "group": "Core Concepts",
+      "answer": "A small program that serves metrics on behalf of a system that cannot expose them",
+      "note": "node_exporter is the common example, turning a Linux host's CPU, memory and disk values into a page Prometheus can scrape. Prometheus always connects out to fetch that page on a fixed interval, since the exporter itself never pushes anything on its own."
+    },
+    {
+      "name": "Scrape",
+      "group": "Core Concepts",
+      "answer": "Prometheus fetching a target's page of current numbers on a fixed interval",
+      "note": "Each target serves a plain text page, usually at /metrics, and Prometheus connects out to read it every 15 seconds or so. Prometheus records a target it cannot reach as up == 0."
+    },
+    {
+      "name": "Time series",
+      "group": "Core Concepts",
+      "answer": "A metric name plus one specific set of labels",
+      "note": "Every distinct combination of a name and its labels gets its own list of timestamped samples, stored separately from every other. Adding a label with too many possible values multiplies the series count fast, the root cause behind most memory problems on a server."
+    },
+    {
+      "name": "Counter",
+      "group": "Core Concepts",
+      "answer": "A value that only climbs and resets to zero on restart",
+      "note": "Requests served is the classic example, and the function rate automatically adjusts for the reset a process restart causes. Reading a counter's raw total alone tells a reader almost nothing useful, since only the speed it changes at matters."
+    },
+    {
+      "name": "Gauge",
+      "group": "Core Concepts",
+      "answer": "A value that can rise and fall freely over time",
+      "note": "Memory currently in use is the classic example, since it can go up or down between any two scrapes. Graphing a gauge directly, with no rate function wrapped around it, is normal and correct, unlike a counter."
+    },
+    {
+      "name": "up",
+      "group": "PromQL Basics",
+      "answer": "1 when the last scrape of a target worked, 0 when it failed",
+      "note": "up{job=\"node\"} == 0 lists every node target that Prometheus could not reach on its last try. Alerting on it catches a dead exporter or host before anyone asks why a graph went flat."
+    },
+    {
+      "name": "rate",
+      "group": "PromQL Basics",
+      "answer": "The per second growth of a counter, adjusted for resets",
+      "note": "rate(http_requests_total[5m]) gives requests per second, averaged over the last five minutes. Make the window at least four times the scrape interval, so it always holds at least two samples."
+    },
+    {
+      "name": "increase",
+      "group": "PromQL Basics",
+      "answer": "The total growth of a counter across the whole window",
+      "note": "increase's result is the rate value multiplied by however many seconds the chosen window covers. Showing that total to a person reading a dashboard panel is increase's normal job, while rate stays the better choice inside a rule."
+    },
+    {
+      "name": "Alerting rule",
+      "group": "Rules and Alertmanager Terms",
+      "answer": "Fires once an expression stays true for a set duration",
+      "note": "While the expression is true but the duration has not passed, the alert only shows as pending. Only a firing alert goes to Alertmanager, which then groups, silences and delivers the notification."
+    },
+    {
+      "name": "for duration",
+      "group": "Rules and Alertmanager Terms",
+      "answer": "How long a rule's expression must stay true before the alert fires",
+      "note": "Until that time passes the alert only shows as pending, so a blip that clears in seconds never pages anyone. Most service alerts use somewhere from 2 to 15 minutes."
+    },
+    {
+      "name": "Alertmanager",
+      "group": "Rules and Alertmanager Terms",
+      "answer": "A separate program that groups, silences and delivers notifications to people",
+      "note": "Prometheus decides when an alert fires, then hands it over and leaves delivery to this program. Its routing tree picks the receiver, such as a chat channel, a pager or email, from the alert's labels."
+    },
+    {
+      "name": "Silence",
+      "group": "Rules and Alertmanager Terms",
+      "answer": "Mutes notifications matching given labels until a set time passes",
+      "note": "A known issue already scheduled for a fix, such as a planned disk replacement, is the normal reason to create a silence. Adding a short comment explaining why it exists saves the next person on call from a confusing, unexplained quiet alert."
+    },
+    {
+      "name": "promtool check config",
+      "group": "Commands",
+      "answer": "Validates prometheus.yml before you reload the server with it",
+      "note": "It catches a typo or an invalid setting, such as a scrape timeout longer than the interval, while the old configuration still runs. Run it before every reload or restart."
+    },
+    {
+      "name": "curl .../-/reload",
+      "group": "Commands",
+      "answer": "Makes the running server reread its configuration without a restart",
+      "note": "It works only when the server started with --web.enable-lifecycle, and that same flag also turns on the /-/quit shutdown endpoint. Let only operators reach the port, since anyone who can reach it can stop the server."
+    },
+    {
+      "name": "promtool check rules",
+      "group": "Commands",
+      "answer": "Checks the syntax of alert and recording definitions without running them",
+      "note": "Running promtool check rules once before reloading the live server catches a typo before it has any real chance to break an alert. The command only checks the file's shape though, never whether an expression inside it is true against real data."
+    },
+    {
+      "name": "promtool test rules",
+      "group": "Commands",
+      "answer": "Feeds fake series through alert definitions and checks the expected outcome",
+      "note": "Feeding a rule file a fake series with a known steady error ratio, then checking it fires when expected, is the normal use. Writing test files outside the server's own rule file pattern matters, or it could try to load a test as a real rule."
+    },
+    {
+      "name": "Cardinality",
+      "group": "Core Concepts",
+      "answer": "The number of unique label combinations one metric name produces",
+      "note": "An unlimited value such as a raw user ID or request ID turns one ordinary metric into millions of distinct series. Running out of server memory is nearly always traced back to cardinality growing far larger than anyone planned for."
+    },
+    {
+      "name": "predict_linear",
+      "group": "PromQL Basics",
+      "answer": "Forecasts where a value is headed based on its recent trend",
+      "note": "Feeding predict_linear a disk space series over the last hour, then asking where it lands four hours ahead, is the classic use. A negative result from that forecast is the clearest early warning that a volume is about to run out of room."
+    },
+    {
+      "name": "A target shows down",
+      "group": "Symptoms and Their Causes",
+      "answer": "Prometheus could not fetch its metrics page; curl that page from the Prometheus host",
+      "note": "The targets API shows the exact lastError from the last attempt. A refused connection means nothing listens on that port, while a timeout points at the network or a firewall."
+    },
+    {
+      "name": "Prometheus is killed for memory after a deploy",
+      "group": "Symptoms and Their Causes",
+      "answer": "A new label multiplied the number of series held in RAM",
+      "note": "Each distinct label combination is a separate series, so a label holding user IDs or raw paths can add millions. Lowering retention does not help, because the head block in memory grows with active series."
+    },
+    {
+      "name": "An alert fires but nobody is notified",
+      "group": "Symptoms and Their Causes",
+      "answer": "An Alertmanager silence matches it, or delivery to the receiver failed",
+      "note": "Check active silences first, since one that matches more alerts than intended is the most common cause. Then read the Alertmanager logs for a delivery error from the receiver."
+    },
+    {
+      "name": "An alert pages on one bad evaluation",
+      "group": "Symptoms and Their Causes",
+      "answer": "Its for duration is missing or shorter than a real incident lasts",
+      "note": "Without a for duration, a single evaluation where the expression is true sends the page. Set it to how long the condition must hold before someone needs to act, usually 2 to 15 minutes."
+    },
+    {
+      "name": "A query for job=\"Api\" returns nothing",
+      "group": "Symptoms and Their Causes",
+      "answer": "Label values are case sensitive, and a selector that matches no series gives an empty result",
+      "note": "job=\"Api\" and job=\"api\" are different values, and Prometheus reports no error for a selector that matches no series. Copy label values from a working query instead of typing them from memory."
+    },
+    {
+      "name": "Histogram",
+      "group": "Core Concepts",
+      "answer": "Counts observations into buckets to estimate percentiles later",
+      "note": "A classic version stores one series per bucket, while a native version keeps the whole distribution in one sample. The function histogram_quantile reads either form, though the classic form needs its le label kept through any aggregation.",
+      "level": "advanced"
+    },
+    {
+      "name": "Summary",
+      "group": "Core Concepts",
+      "answer": "Quantiles computed in the client, which cannot be combined across instances",
+      "note": "The percentile math happens before Prometheus scrapes the value, so averaging the p99 of ten instances gives a number with no meaning. That is the main reason most teams choose a histogram instead.",
+      "level": "advanced"
+    },
+    {
+      "name": "Recording rule",
+      "group": "Rules and Alertmanager Terms",
+      "answer": "Precomputes a query and stores the result as a new series",
+      "note": "Querying that newly stored series afterward is far cheaper for a dashboard than recomputing the original expensive expression every time. A naming convention of level, metric, then operation keeps a whole library of recording rules readable for everyone on a team.",
+      "level": "advanced"
+    },
+    {
+      "name": "irate",
+      "group": "PromQL Basics",
+      "answer": "A fast reacting rate that only looks at the last two samples",
+      "note": "Watching a fast moving counter on an ad hoc graph is where irate earns its keep over rate. One odd sample can make an alert built on irate fire or clear by itself, so alerts must never use it.",
+      "level": "advanced"
+    },
+    {
+      "name": "absent",
+      "group": "PromQL Basics",
+      "answer": "Returns one sample exactly when a selector matches nothing at all",
+      "note": "A metric or an entire target that vanished is what absent is built to detect and alert on. absent returns nothing the moment the selector it watches starts matching something again, which is exactly what an alert needs.",
+      "level": "advanced"
+    },
+    {
+      "name": "histogram_quantile",
+      "group": "PromQL Basics",
+      "answer": "Estimates a percentile from stored bucket counts",
+      "note": "A quantile is a number from 0 to 1, so 0.99 asks for the value that 99 percent of observations fall under. A classic histogram needs its le label kept through every aggregation, or the function has no buckets to interpolate between.",
+      "level": "advanced"
+    },
+    {
+      "name": "Inhibit rule",
+      "group": "Rules and Alertmanager Terms",
+      "answer": "Mutes one alert while a related, more severe alert is firing",
+      "note": "A critical alert sharing the same alertname and job as a warning alert is the usual pairing that triggers an inhibit rule. One real outage sends only a single notification this way, instead of flooding a channel with every warning the same cause triggered.",
+      "level": "advanced"
+    },
+    {
+      "name": "amtool config routes test",
+      "group": "Commands",
+      "answer": "Shows which receiver a given set of alert labels would reach",
+      "note": "Running amtool config routes test against a configuration file sends nothing to Slack, PagerDuty or email. Working through a routing tree by hand to find a mistake is the tedious manual work amtool config routes test replaces.",
+      "level": "advanced"
+    },
+    {
+      "name": "Relabeling",
+      "group": "Scaling Terms",
+      "answer": "Rewrites or drops labels using configured matching rules",
+      "note": "Running before the scrape decides what gets scraped at all, while running after the scrape only touches the stored samples. Checking for a label collision before dropping one matters, since two series differing only in it otherwise silently collapse into one.",
+      "level": "advanced"
+    },
+    {
+      "name": "ServiceMonitor",
+      "group": "Scaling Terms",
+      "answer": "A custom resource telling the Operator which Services to scrape",
+      "note": "Selecting Services by their labels and then by a named port, rather than hand editing a file, is how a ServiceMonitor works. A missing shared release label is the most common reason a target created this way never shows up in the list.",
+      "level": "advanced"
+    },
+    {
+      "name": "Federation",
+      "group": "Scaling Terms",
+      "answer": "Lets one server scrape a chosen set of another server's series",
+      "note": "Pulling only recording rule output across that link, rather than raw series, keeps the cost reasonable on both ends. A summary view spanning several separate Prometheus servers is the normal use for federation, not a substitute for long term storage.",
+      "level": "advanced"
+    },
+    {
+      "name": "Remote write",
+      "group": "Scaling Terms",
+      "answer": "Sends every ingested sample onward to a separate storage backend",
+      "note": "Local storage on the sending server keeps working normally the entire time remote write also runs in parallel. A pending count that keeps climbing while every shard stays maxed out is the sign remote write cannot keep up.",
+      "level": "advanced"
+    },
+    {
+      "name": "Head block",
+      "group": "Scaling Terms",
+      "answer": "Holds the most recent two hours or so of data in RAM",
+      "note": "Active series, not how many days of history are configured, decides how large the head block grows. Lowering a server's retention setting helps free disk space, but it does nothing at all to shrink the head block.",
+      "level": "advanced"
+    },
+    {
+      "name": "promtool tsdb analyze",
+      "group": "Commands",
+      "answer": "Reads the on disk blocks directly to show cardinality sources",
+      "note": "Working even while the server itself is slow or overloaded is the main advantage promtool tsdb analyze has over the ordinary API. Point it at the exact data directory the running server uses, or the reported numbers do not match reality.",
+      "level": "advanced"
+    },
+    {
+      "name": "A latency panel goes blank on an idle service",
+      "group": "Symptoms and Their Causes",
+      "answer": "The window held zero observations, so the percentile function returns NaN",
+      "note": "With no requests in the window there is nothing to estimate a percentile from. That looks like missing data, but the target is up and the series exist.",
+      "level": "advanced"
+    },
+    {
+      "name": "The disk fills though retention did not change",
+      "group": "Symptoms and Their Causes",
+      "answer": "More series or more scrapes now need more space for the same days",
+      "note": "Time based retention keeps a number of days, not a number of bytes, so growth in series fills the volume. Add a size limit at 80 to 85 percent of the volume next to the time limit.",
+      "level": "advanced"
+    },
+    {
+      "name": "Alerts fire later than their for duration allows",
+      "group": "Symptoms and Their Causes",
+      "answer": "A rule group takes longer to evaluate than its own interval",
+      "note": "Rules inside one group run in order, so one slow recording rule delays every rule after it. Split the group or simplify the expression that aggregates a huge raw metric on every run.",
+      "level": "advanced"
+    }
+  ]
+}

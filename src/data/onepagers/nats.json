@@ -1,0 +1,179 @@
+{
+  "title": "NATS",
+  "one_line": "NATS is a small messaging server that passes messages between programs by named subject, and its JetStream layer stores them so readers can catch up later.",
+  "panels": [
+    {
+      "title": "NATS Defined",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Publisher",
+          "Subject name",
+          "Subscribers"
+        ]
+      },
+      "bullets": [
+        "NATS is a server that passes messages between programs.",
+        "Senders publish to a named subject; readers subscribe to subjects.",
+        "One small server binary does all of the routing."
+      ]
+    },
+    {
+      "title": "Subjects and Wildcards",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "site-a.sensor-1.temp",
+          "* matches one token",
+          "> matches the rest"
+        ]
+      },
+      "bullets": [
+        "A subject is a dot-separated name, like site-a.sensor-1.readings.",
+        "Each part between the dots is called a token.",
+        "Wildcards let one subscriber receive many subjects at once."
+      ]
+    },
+    {
+      "title": "Core NATS Stores Nothing",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Publish",
+          "Live subscribers",
+          "Gone if none"
+        ]
+      },
+      "bullets": [
+        "Core NATS delivers only to subscribers connected right now.",
+        "A message with no listener is lost for good.",
+        "That suits readings that a newer one replaces in seconds."
+      ]
+    },
+    {
+      "title": "JetStream Keeps Messages",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Publish",
+          "Stream stores it",
+          "PubAck returned"
+        ]
+      },
+      "bullets": [
+        "JetStream is the storage layer built into the same server.",
+        "A stream saves the messages on chosen subjects to disk.",
+        "A PubAck reply is the only proof the stream stored a message."
+      ]
+    },
+    {
+      "title": "Readers and Progress",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Stream",
+          "Consumer",
+          "Reader works",
+          "Ack sent"
+        ]
+      },
+      "bullets": [
+        "A consumer is the server's record of one reader's position.",
+        "A durable consumer lets a reader restart where it stopped.",
+        "The server redelivers messages not acknowledged in time."
+      ]
+    },
+    {
+      "title": "Handle Duplicates",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Work saved",
+          "Crash before ack",
+          "Redelivered"
+        ]
+      },
+      "bullets": [
+        "Acknowledge only after the reader's work is safely saved.",
+        "A crash before the ack means the message arrives again.",
+        "Store each event's ID so processing twice does no harm."
+      ]
+    },
+    {
+      "title": "Stream Limits",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Discard old: silent",
+          "Discard new: refused"
+        ]
+      },
+      "bullets": [
+        "Give every stream limits, such as 64 MiB and one hour.",
+        "Discard old deletes history and still reports success.",
+        "Discard new refuses publishes, so a full stream is visible."
+      ]
+    },
+    {
+      "title": "Sites That Disconnect",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Site stream",
+          "Leaf link",
+          "Hub copy"
+        ]
+      },
+      "bullets": [
+        "A leaf node is a site server that dials out to a hub.",
+        "A local stream keeps accepting messages while the link is down.",
+        "After reconnecting, compare message IDs on both sides."
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "code": "nats-server -t -c <file>",
+      "does": "Test a config file"
+    },
+    {
+      "code": "nats sub <subject>",
+      "does": "Subscribe and print"
+    },
+    {
+      "code": "nats pub <subject> <payload>",
+      "does": "Core publish, no storage"
+    },
+    {
+      "code": "nats pub --jetstream <subject> <payload>",
+      "does": "Publish, wait for PubAck"
+    },
+    {
+      "code": "nats stream info <name>",
+      "does": "Inspect a stream"
+    },
+    {
+      "code": "nats consumer info <stream> <consumer>",
+      "does": "Inspect reader progress"
+    },
+    {
+      "code": "nats backup stream <stream> <dir>",
+      "does": "Back up a stream"
+    },
+    {
+      "code": "nats backup validate <dir>",
+      "does": "Check a backup"
+    }
+  ],
+  "nuggets": [
+    "A plain publish succeeds even when no stream captures it.",
+    "A publish timeout does not mean the message went unstored.",
+    "The Nats-Msg-Id header drops repeats within two minutes.",
+    "One stream replica gives no protection if that disk dies.",
+    "A replicated stream stops accepting writes without a majority.",
+    "Never stretch one replicated stream across a link that drops.",
+    "Only a validate and a restore prove a backup.",
+    "An empty stream after restart often means a relative store_dir."
+  ],
+  "remember": "A PubAck proves storage and an ack proves the reader finished; neither replaces the other."
+}

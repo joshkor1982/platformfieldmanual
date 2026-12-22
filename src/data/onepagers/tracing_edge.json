@@ -1,0 +1,110 @@
+{
+  "title": "Tracing at the Edge",
+  "one_line": "Tracing at the edge follows work through message brokers and remote sites with weak links, keeping full detail at the site and sending only what matters.",
+  "panels": [
+    {
+      "title": "Tracing Defined",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Request", "Service A", "Service B", "One trace"]
+      },
+      "bullets": [
+        "A trace records one piece of work as it crosses several services.",
+        "Each service adds a span, one timed step, to the same trace.",
+        "Services pass a small ID, the trace context, so spans join up."
+      ]
+    },
+    {
+      "title": "Edge Tracing Gaps",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["Broker in between", "Weak link", "Partner messages"]
+      },
+      "bullets": [
+        "A broker relays messages later, so no live request carries the ID.",
+        "A remote site's link drops for hours and has little bandwidth.",
+        "Messages from other organizations bring IDs you did not create."
+      ]
+    },
+    {
+      "title": "IDs Inside Messages",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Producer", "Message headers", "Consumer"]
+      },
+      "bullets": [
+        "The sender writes trace context into the message's own headers.",
+        "The receiver reads it back and continues the same trace.",
+        "Most brokers have a header field for this; MQTT 3.1.1 does not."
+      ]
+    },
+    {
+      "title": "Parent or Link",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["Parent: one message", "Link: batch, replay", "New trace: partner"]
+      },
+      "bullets": [
+        "A parent joins one message's handling to its sender's trace.",
+        "A link points at another trace without joining it: batches, replays.",
+        "Start a new trace for partner messages, linked, so partners cannot steer sampling."
+      ]
+    },
+    {
+      "title": "Keep Everything Locally",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Services", "Site collector", "Site store"]
+      },
+      "bullets": [
+        "A collector at the site gathers every span from every service.",
+        "A trace store at the site keeps them all, with every detail.",
+        "Operators can debug at the site even while the link is down."
+      ]
+    },
+    {
+      "title": "Send Only What Matters",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["All traces", "Tail sampling", "Allowlist", "Central"]
+      },
+      "bullets": [
+        "Tail sampling waits for a trace's spans, then decides to keep it.",
+        "It keeps errors, slow work and a small capped sample.",
+        "An allowlist strips every unapproved field, so payload stays at the site."
+      ]
+    },
+    {
+      "title": "Survive an Outage",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Link down", "Queue on disk", "Link back", "Drain"]
+      },
+      "bullets": [
+        "When the link drops, outgoing traces wait in a queue on disk.",
+        "Retries continue for temporary errors; a rejected token drops the batch."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["Trace splits", "Every trace slow", "Backlog stuck"]
+      },
+      "bullets": [
+        "Each message starts a new trace: print the consumer's incoming headers.",
+        "Nearly every trace kept as slow: broker wait counts as latency.",
+        "Queue never drains: read the Collector log; Unauthenticated means data dropped."
+      ]
+    }
+  ],
+  "nuggets": [
+    "The header key is traceparent, all lowercase.",
+    "Keep head sampling at 100 percent; sample at the site.",
+    "Export everything only when the link has spare capacity.",
+    "Span names pass the allowlist, so keep payload out of them.",
+    "An allowlist fails closed: new fields stay at the site.",
+    "Queues live in memory unless you point them at disk."
+  ],
+  "remember": "Every span stays at the site, and only sampled, scrubbed traces cross the link."
+}

@@ -1,0 +1,257 @@
+{
+  "title": "Docker",
+  "cards": [
+    {
+      "name": "Container",
+      "group": "Core concepts",
+      "answer": "An image running as an isolated process on the host's shared kernel",
+      "note": "A container shares the host's own kernel directly instead of running a second kernel underneath it. That sharing is exactly why a container starts in milliseconds and costs barely more than the process itself."
+    },
+    {
+      "name": "Image",
+      "group": "Core concepts",
+      "answer": "The read-only package of an app and every file it needs to run",
+      "note": "An image holds read-only layers plus settings that say how to run it. A running container adds one thin writable layer on top, and Docker deletes it when you remove the container."
+    },
+    {
+      "name": "Dockerfile",
+      "group": "Core concepts",
+      "answer": "A recipe of steps that build an image, run top to bottom",
+      "note": "Each step that changes files adds a read-only layer. Putting the steps that change least, such as installing packages, before copying your code keeps a code change from redoing every step."
+    },
+    {
+      "name": "Layer",
+      "group": "Core concepts",
+      "answer": "The read-only set of file changes one build step adds",
+      "note": "Each Dockerfile step that changes files adds one, stacked on the ones before it. Docker reuses a cached one when the step and its input files have not changed, so rebuilds run fast."
+    },
+    {
+      "name": "Registry",
+      "group": "Core concepts",
+      "answer": "The server that stores and shares images, such as Docker Hub",
+      "note": "docker push uploads an image to one and docker pull downloads it. If an image name leaves it out, Docker uses Docker Hub at docker.io."
+    },
+    {
+      "name": "Tag",
+      "group": "Core concepts",
+      "answer": "A version label such as 1.4.2 that the owner can move later",
+      "note": "If a name leaves it out, Docker uses latest. Because the owner can point it at a new image tomorrow, never rely on latest for anything you run in production."
+    },
+    {
+      "name": "Digest",
+      "group": "Core concepts",
+      "answer": "A sha256 fingerprint that always names exactly the same image",
+      "note": "You write it after an at sign, as in nginx@sha256: followed by the hash. Unlike a tag it can never move, so production deployments pin to it."
+    },
+    {
+      "name": "docker ps -a",
+      "group": "Everyday commands",
+      "answer": "Lists every container on the host, stopped and exited ones included",
+      "note": "Plain docker ps shows only running containers. Add -a to find a container that started and then died, along with its Exited status and code."
+    },
+    {
+      "name": "docker logs",
+      "group": "Everyday commands",
+      "answer": "Prints what a container's process wrote to its output",
+      "note": "It is the first thing to read when a container exits at once, because the last lines usually name the cause. Add --since 10m to see only recent output."
+    },
+    {
+      "name": "docker exec -it",
+      "group": "Everyday commands",
+      "answer": "Opens an interactive shell or command inside a running container",
+      "note": "Used as docker exec -it web sh, it starts a new process beside the main one. It works only while the container is running, and only with a shell the image contains."
+    },
+    {
+      "name": "docker build -t",
+      "group": "Everyday commands",
+      "answer": "Builds an image from a Dockerfile and gives it a name and tag",
+      "note": "The final dot in the command names the build context, the folder the build can copy files from. Unchanged steps reuse cached layers, so a rebuild runs fast."
+    },
+    {
+      "name": "docker compose up -d",
+      "group": "Everyday commands",
+      "answer": "Starts every service in compose.yaml in the background, with its network",
+      "note": "Run it again after editing the file, and Compose recreates only the containers whose settings changed. Services in the stack reach each other by service name."
+    },
+    {
+      "name": "docker compose down",
+      "group": "Everyday commands",
+      "answer": "Stops and removes a stack's containers and network but keeps named volumes",
+      "note": "Your data in named volumes survives, so the next up finds it again. Adding --volumes also deletes those volumes, databases included, so use that only on purpose."
+    },
+    {
+      "name": "Published port",
+      "group": "Networks and volumes",
+      "answer": "A host port forwarded into the container, set with -p 8080:80",
+      "note": "The host port comes first and the container port second. EXPOSE in a Dockerfile only documents a port; only -p publishes it so something outside can reach it."
+    },
+    {
+      "name": "Named volume",
+      "group": "Networks and volumes",
+      "answer": "Storage Docker creates and manages that outlives any container",
+      "note": "A named volume survives the container that used it, unlike the writable layer that disappears when you remove a container. Stop any container still writing to it before a file-based backup, or the backup is not consistent."
+    },
+    {
+      "name": "Bind mount",
+      "group": "Networks and volumes",
+      "answer": "Maps a host directory into the container with host permissions",
+      "note": "The container sees exactly what the host has at that path, permissions included, unlike a named volume Docker manages itself. The long mount form reports a typo in the host path instead of silently creating an empty directory."
+    },
+    {
+      "name": "User-defined network",
+      "group": "Networks and volumes",
+      "answer": "Lets containers reach each other by name through embedded DNS",
+      "note": "Docker's embedded DNS server at 127.0.0.11 answers container names on this kind of network, something the default bridge network cannot do. Creating one is the main reason to move containers off that default network."
+    },
+    {
+      "name": "Docker CLI",
+      "group": "Engine pipeline components",
+      "answer": "The command line program that sends requests to the daemon",
+      "note": "The Docker CLI never talks to containerd or runc directly and instead always goes through the daemon first. Every command you type is one more request over that same local socket."
+    },
+    {
+      "name": "Docker daemon",
+      "group": "Engine pipeline components",
+      "answer": "The background process the client talks to over a local socket",
+      "note": "It is the background service the docker command sends every request to, so Cannot connect to the Docker daemon means check systemctl status docker first. Membership in the docker group, which can reach it, equals root."
+    },
+    {
+      "name": "containerd",
+      "group": "Engine pipeline components",
+      "answer": "Manages image pulls and container lifecycles beneath the daemon",
+      "note": "containerd becomes directly visible on a cluster node, where the node agent talks to it without the Docker daemon at all. On an ordinary single host you rarely interact with containerd directly."
+    },
+    {
+      "name": "runc",
+      "group": "Engine pipeline components",
+      "answer": "The low-level runtime that makes the actual kernel calls",
+      "note": "runc is the piece that asks the kernel for namespaces and cgroups and then finally starts the real process. Everything above runc in the pipeline exists only to hand it the right instructions."
+    },
+    {
+      "name": "--restart unless-stopped",
+      "group": "docker run flags",
+      "answer": "Restarts a container on failure and survives a manual stop",
+      "note": "--restart unless-stopped behaves like the always option except that a deliberate stop holds even through a later daemon restart. This is the usual choice for a long-lived service that should recover automatically from a crash.",
+      "level": "advanced"
+    },
+    {
+      "name": "--memory",
+      "group": "docker run flags",
+      "answer": "Sets a hard ceiling the kernel enforces on container memory",
+      "note": "The kernel kills a process that crosses the ceiling rather than slowing it down. Without a limit, one leaking container can push the whole host into memory pressure and take other services down with it.",
+      "level": "advanced"
+    },
+    {
+      "name": "--user",
+      "group": "docker run flags",
+      "answer": "Runs a container's process as a chosen user and group ID",
+      "note": "Setting --user to a nonzero identity instead of the image's own default is a basic step toward not running as root. Files the process writes this way belong to the identity you give --user.",
+      "level": "advanced"
+    },
+    {
+      "name": "--read-only",
+      "group": "docker run flags",
+      "answer": "Mounts a container's root filesystem so nothing can write to it",
+      "note": "You usually add a separate tmpfs scratch mount alongside --read-only for any path a program still needs to write to. Pairing the two is a common hardening pattern for a service with no need to modify its own files.",
+      "level": "advanced"
+    },
+    {
+      "name": "--health-cmd",
+      "group": "docker run flags",
+      "answer": "Adds a check command so status reports healthy or unhealthy",
+      "note": "The command runs inside the container, so it must exist in the image; a slim image may have wget but no curl. docker inspect shows the check's own output under .State.Health.",
+      "level": "advanced"
+    },
+    {
+      "name": "Multi-stage build",
+      "group": "Build and image concepts",
+      "answer": "Compiles a program in one stage and copies only the result",
+      "note": "The large compiler toolchain used in the earlier stage never ships inside the small final image. This pattern is the usual way a compiled language keeps its shipped image small and clean.",
+      "level": "advanced"
+    },
+    {
+      "name": "Build context",
+      "group": "Build and image concepts",
+      "answer": "The directory you hand the build command as its input",
+      "note": "A copy instruction inside the build can only ever read a file that sits somewhere inside this directory. Listing files to ignore keeps the build fast and keeps local clutter and secrets out of the final image.",
+      "level": "advanced"
+    },
+    {
+      "name": "Build secret",
+      "group": "Build and image concepts",
+      "answer": "A value mounted into one build step without entering any layer",
+      "note": "The build mounts the secret at a file path for that single step only and never writes it into a saved layer. A plain build argument, by contrast, stays readable afterward inside the finished image's own history.",
+      "level": "advanced"
+    },
+    {
+      "name": "--platform",
+      "group": "Build and image concepts",
+      "answer": "Picks the target CPU architecture a build or run should use",
+      "note": "An ordinary pull or run otherwise defaults to whatever architecture the current host itself happens to be. Building for a foreign one usually runs under an emulator, which is noticeably slower than a native build.",
+      "level": "advanced"
+    },
+    {
+      "name": "Override file",
+      "group": "Compose concepts",
+      "answer": "A second file merged automatically on top of the main one",
+      "note": "compose.override.yaml suits a purely local change that should never reach a shared production environment. Naming environment specific files, such as compose.prod.yaml, instead is the usual way one definition serves several environments.",
+      "level": "advanced"
+    },
+    {
+      "name": "docker compose run",
+      "group": "Compose concepts",
+      "answer": "Starts a fresh one-off container from a service's own definition",
+      "note": "docker compose run automatically starts whatever that one service depends on first, unless a flag tells it not to. A migration or an administrative client is the usual kind of job run through this command rather than through the normal stack.",
+      "level": "advanced"
+    },
+    {
+      "name": "Compose profile",
+      "group": "Compose concepts",
+      "answer": "A named group of optional services kept out of a normal start",
+      "note": "A debug tool or a one-time job is the usual kind of service placed behind a profile instead of in the normal stack. Targeting one of its services directly also starts whatever that service itself depends on.",
+      "level": "advanced"
+    },
+    {
+      "name": "Orphan container",
+      "group": "Compose concepts",
+      "answer": "A container left running after you remove its service from the file",
+      "note": "Renaming or deleting a service entry in the file does not by itself stop the old container that used to match it. Taking the whole stack down with one particular flag added is what clears containers left behind this way.",
+      "level": "advanced"
+    },
+    {
+      "name": "docker compose up --wait",
+      "group": "Compose concepts",
+      "answer": "Starts a stack and waits until every health check passes",
+      "note": "docker compose up --wait fails the moment one declared health check does not report healthy in time. That failure behavior is exactly what makes the command trustworthy as one step inside an automated deploy script.",
+      "level": "advanced"
+    },
+    {
+      "name": "Rootless mode",
+      "group": "Operate and harden a host",
+      "answer": "Runs the daemon and its containers as an ordinary user",
+      "note": "A user namespace maps container UID 0 to your own host UID and maps other container UIDs onto a range listed in /etc/subuid. A compromise of the daemon or runtime then reaches only an unprivileged host identity instead of root.",
+      "level": "advanced"
+    },
+    {
+      "name": "Docker context",
+      "group": "Operate and harden a host",
+      "answer": "Saves a remote engine's address under one short name",
+      "note": "The CLI sends requests over SSH to a daemon on another host, and a Docker context lets you switch hosts without retyping the address. Because switching contexts changes every terminal at once, a forgotten remote context can send a later prune command to the wrong host.",
+      "level": "advanced"
+    },
+    {
+      "name": "Dropped capabilities",
+      "group": "Operate and harden a host",
+      "answer": "Removes root's separate kernel privileges the process does not need",
+      "note": "Capabilities split root's power into separate privileges, such as binding a port below 1024. Dropping all of them and adding back only what a process needs narrows what a compromise can reach.",
+      "level": "advanced"
+    },
+    {
+      "name": "no-new-privileges",
+      "group": "Operate and harden a host",
+      "answer": "Blocks a process from gaining rights through a setuid binary",
+      "note": "A setuid program such as sudo can normally raise a process to its owner's rights the moment it runs. This setting blocks that path no matter which binaries already exist inside the image.",
+      "level": "advanced"
+    }
+  ]
+}

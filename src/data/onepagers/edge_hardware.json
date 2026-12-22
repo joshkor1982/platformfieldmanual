@@ -1,0 +1,98 @@
+{
+  "title": "Edge Hardware",
+  "one_line": "Edge hardware is a computer that runs at the site where the work happens, such as a sensor pole or a vehicle, instead of in a data center.",
+  "panels": [
+    {
+      "title": "The Edge Defined",
+      "diagram": { "kind": "set", "container": "Life at the Site", "nodes": ["Nobody on site", "Power cuts out", "Link drops", "Heat and dust"] },
+      "bullets": [
+        "Use the edge when data is too big to ship or links drop.",
+        "Nobody is there to press a button or swap a part.",
+        "So every device must recover from failures without a visit."
+      ]
+    },
+    {
+      "title": "Four Kinds of Box",
+      "diagram": { "kind": "set", "container": "Hardware Classes", "nodes": ["Single-board PC", "GPU board", "Mini PC", "Rugged server"] },
+      "bullets": [
+        "A single-board computer, like a Raspberry Pi, bridges sensors cheaply.",
+        "A GPU board, like an NVIDIA Jetson, analyzes video near the camera.",
+        "Mini PCs and rugged servers run site services and small clusters."
+      ]
+    },
+    {
+      "title": "Storage Wears Out",
+      "diagram": { "kind": "flow", "nodes": ["Every write", "Flash wears", "Card fails"] },
+      "bullets": [
+        "Flash memory wears a little with every write it takes.",
+        "A power cut in the middle of a write can corrupt files.",
+        "Put write-heavy work on an SSD, not a memory card."
+      ]
+    },
+    {
+      "title": "Power and Heat",
+      "diagram": { "kind": "stack", "container": "Keep It Running", "nodes": ["Right power supply", "UPS battery", "Watchdog timer", "Auto power-on"], "note": "A weak supply causes random resets and corrupted writes." },
+      "bullets": [
+        "A UPS battery rides out short dips and allows clean shutdowns.",
+        "A watchdog timer reboots the machine when its software hangs.",
+        "A hot chip slows itself down, called throttling, before it fails."
+      ]
+    },
+    {
+      "title": "One Image, Many Boxes",
+      "diagram": { "kind": "flow", "nodes": ["Build image", "Remove IDs", "Flash units", "First-boot file"] },
+      "bullets": [
+        "A golden image is one tested disk image per hardware model.",
+        "Remove unique IDs before capture so cloned units never collide.",
+        "A cloud-init user-data file sets each name, such as edge-01."
+      ]
+    },
+    {
+      "title": "A Second Way In",
+      "diagram": { "kind": "set", "container": "Recovery Paths", "nodes": ["Serial cable", "Management chip", "Cellular modem", "Switched outlet"] },
+      "bullets": [
+        "Remote login over the main link fails when that link breaks.",
+        "A serial console works through broken networks and stuck boots.",
+        "A server's management chip controls power while the OS is down."
+      ]
+    },
+    {
+      "title": "Run Apps on Devices",
+      "diagram": { "kind": "flow", "nodes": ["Device boots", "Joins K3s", "Labels match", "App placed"] },
+      "bullets": [
+        "K3s, a small Kubernetes, runs containers across a site's devices.",
+        "Labels mark GPU boards so video analysis lands only there.",
+        "An x86-only image on an ARM board fails with exec format error."
+      ]
+    },
+    {
+      "title": "Updates That Undo",
+      "diagram": { "kind": "flow", "nodes": ["Write spare slot", "Trial boot", "Health check", "Keep or revert"] },
+      "bullets": [
+        "The device writes an update to its idle copy, then boots it.",
+        "If the health check fails, it boots the old copy unattended.",
+        "Test rollback on a lab unit before you trust it in the field."
+      ]
+    }
+  ],
+  "commands_title": "First Checks",
+  "commands": [
+    { "code": "vcgencmd get_throttled", "does": "Pi power and heat flags" },
+    { "code": "cloud-init status --wait --long", "does": "Confirm first boot applied" },
+    { "code": "sudo nvme smart-log /dev/nvme0", "does": "SSD wear and errors" },
+    { "code": "docker buildx imagetools inspect <image>", "does": "List image architectures" },
+    { "code": "kubectl get nodes --show-labels", "does": "See node labels" },
+    { "code": "kubectl delete node <node-name>", "does": "Free a dead unit's name" }
+  ],
+  "nuggets": [
+    "Given a dependable link, run it in a data center instead.",
+    "Memory cards cannot carry a Kubernetes server's database writes.",
+    "Random resets on a Pi: read vcgencmd get_throttled before software.",
+    "A card that corrupted once fails again; replace it.",
+    "A recovery path must not depend on the main network.",
+    "Never expose remote login on a cellular address; dial out instead.",
+    "An SSD at 80 percent used is a planned swap.",
+    "Wipe a failed unit's storage; it holds the cluster join credentials."
+  ],
+  "remember": "The recovery path cannot depend on the thing that broke."
+}

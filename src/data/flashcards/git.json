@@ -1,0 +1,257 @@
+{
+  "title": "Git",
+  "cards": [
+    {
+      "name": "Working Tree",
+      "group": "Core Ideas",
+      "answer": "The ordinary files on disk that you edit",
+      "note": "It is the first of three places a change lives, before the staging area and the commit history. git status shows which of these files differ from the last commit."
+    },
+    {
+      "name": "Staging Area",
+      "group": "Core Ideas",
+      "answer": "Holds the changes the next commit records, also called the index",
+      "note": "git add copies a change into it, and git commit saves what it holds as one snapshot. Because git commit saves only what you stage, you can commit part of your work and leave the rest."
+    },
+    {
+      "name": "Commit",
+      "group": "Core Ideas",
+      "answer": "A saved snapshot of your files with author, date and message",
+      "note": "Git names each one by a short hash such as 3f9c2ab, and each points back at the one before it. That chain of snapshots is the history you read with git log."
+    },
+    {
+      "name": "Branch",
+      "group": "Core Ideas",
+      "answer": "A movable name that points at one commit",
+      "note": "When you commit on it, the name moves forward to the new commit. Branches cost almost nothing, so make one for each piece of work and merge it back when it is done."
+    },
+    {
+      "name": "HEAD",
+      "group": "Core Ideas",
+      "answer": "Marks the commit you have checked out right now",
+      "note": "HEAD usually points at a branch, so it moves forward each time you commit. Checking out a tag or an old commit by its hash detaches it, and new commits there belong to no branch."
+    },
+    {
+      "name": "Remote",
+      "group": "Core Ideas",
+      "answer": "Another copy of the repository, usually on a server and named origin",
+      "note": "git clone sets up origin for you, pointing at the URL you cloned from. Your commits stay local until you push them, and others' commits reach you only when you fetch or pull."
+    },
+    {
+      "name": ".gitignore",
+      "group": "Core Ideas",
+      "answer": "A file listing paths Git must leave untracked, such as *.log or build/",
+      "note": "Put it in the repository root with one pattern per line and commit it like any other file. A pattern does not affect a file Git already tracks, so untrack that file first with git rm --cached."
+    },
+    {
+      "name": "git clone",
+      "group": "Daily Commands",
+      "answer": "Copies a repository and its full history onto your machine",
+      "note": "It also sets up a remote named origin that points at the URL you copied from. Because every copy holds the full history, most later work needs no network."
+    },
+    {
+      "name": "git status",
+      "group": "Daily Commands",
+      "answer": "Shows which files are changed, staged or not yet tracked",
+      "note": "Run it before and after almost every other command, since it is the cheapest way to see where you are. With -sb it prints the branch and one short line per changed file."
+    },
+    {
+      "name": "git add",
+      "group": "Daily Commands",
+      "answer": "Copies a change into the staging area for the next snapshot",
+      "note": "Name a path to stage one file, or use -A to stage everything including deletions. With -p it walks through each block of changed lines and asks whether to stage it."
+    },
+    {
+      "name": "git commit -m",
+      "group": "Daily Commands",
+      "answer": "Saves the staged changes as a snapshot with a short message",
+      "note": "Only staged changes go in, so run git add first. A good message has a short subject line that says what changed, and a body that says why."
+    },
+    {
+      "name": "git push",
+      "group": "Daily Commands",
+      "answer": "Sends your local commits to the matching branch on the remote",
+      "note": "Commits stay on your machine until you send them. If someone else sent theirs first, Git rejects yours; fetch their work, combine it with yours, then try again."
+    },
+    {
+      "name": "git pull",
+      "group": "Daily Commands",
+      "answer": "Downloads the remote's new commits and combines them into your branch",
+      "note": "It is a fetch followed by a merge or a rebase. With --rebase it replays your local commits on top of the new ones, which keeps the history in a straight line."
+    },
+    {
+      "name": "git fetch",
+      "group": "Daily Commands",
+      "answer": "Downloads others' new commits without changing your own branch",
+      "note": "Afterwards origin/main shows where the remote's branch is, while your own branch stays untouched. It is always safe, so run it before you compare your work with the remote."
+    },
+    {
+      "name": "git log --oneline",
+      "group": "Daily Commands",
+      "answer": "Lists past snapshots one per line, newest first, with short hashes",
+      "note": "Add --graph --all to draw every branch and see where lines of history split and join. Use it to find the hash you need before a revert or a reset."
+    },
+    {
+      "name": "git diff",
+      "group": "Daily Commands",
+      "answer": "Shows the lines you changed but have not staged yet",
+      "note": "Add --staged to see what is staged instead, which is exactly what the next commit contains. Reading it before you commit catches stray debug lines and files you did not mean to change."
+    },
+    {
+      "name": "git switch -c",
+      "group": "Branches and Merging",
+      "answer": "Creates a new branch and moves you onto it in one step",
+      "note": "Without -c, the command moves you to a branch that already exists. Git refuses to move you if uncommitted changes would be overwritten, so commit or stash them first."
+    },
+    {
+      "name": "git merge",
+      "group": "Branches and Merging",
+      "answer": "Joins another branch's commits into the branch you are on",
+      "note": "If your branch gained no commits since the other one split off, Git moves the name forward with no new commit. Otherwise it records a new commit with two parents."
+    },
+    {
+      "name": "Merge Conflict",
+      "group": "Branches and Merging",
+      "answer": "Both branches changed the same lines, so Git stops for you to choose",
+      "note": "Git marks each clash between <<<<<<< and >>>>>>> lines, with ======= between your side and theirs. Edit the file to the result you want, delete the markers, stage it with git add, then continue."
+    },
+    {
+      "name": "Fast-Forward",
+      "group": "Branches and Merging",
+      "answer": "Moving a branch name ahead with no new joining commit",
+      "note": "Git does this when the current branch gained no commits since the other branch started, so nothing needs joining. It is the simplest merge and leaves the history in a straight line."
+    },
+    {
+      "name": "Merge Commit",
+      "group": "Branches and Merging",
+      "answer": "A snapshot with two parents that joins two lines of history",
+      "note": "Git makes one whenever both branches gained their own commits since they split. If the same lines changed on both sides, the merge stops with a conflict before Git records it."
+    },
+    {
+      "name": "Rebase",
+      "group": "Branches and Merging",
+      "answer": "Replays your commits on top of another branch, giving them new hashes",
+      "note": "The result is a straight history with no merge commit. Never do it to commits other people already pulled, since rewriting a shared branch breaks their copies."
+    },
+    {
+      "name": "git restore",
+      "group": "Undo and Recover",
+      "answer": "Throws away edits to a file you have not staged or committed",
+      "note": "Use it when you want a file back the way it was at the last commit. With --staged it unstages the file instead, and your edits stay in the working tree."
+    },
+    {
+      "name": "git stash",
+      "group": "Undo and Recover",
+      "answer": "Puts uncommitted changes aside and leaves a clean working tree",
+      "note": "Use it when you must switch branches in the middle of a task. git stash pop brings the newest set back, and plain git stash skips untracked files unless you add -u."
+    },
+    {
+      "name": "git revert",
+      "group": "Undo and Recover",
+      "answer": "Adds a new commit that cancels an earlier one that is already pushed",
+      "note": "It does not rewrite history, so people who already pulled the bad commit pull one more and nobody needs a force push. Find the hash first with git log --oneline."
+    },
+    {
+      "name": "git reset --hard",
+      "group": "Undo and Recover",
+      "answer": "Moves the branch back and throws away uncommitted edits too",
+      "note": "Use it only on commits you have not pushed, and check git status first, because edits that were never committed cannot come back. A pushed commit calls for a revert instead."
+    },
+    {
+      "name": "git reflog",
+      "group": "Undo and Recover",
+      "answer": "Lists every commit HEAD has pointed at, to find lost work",
+      "note": "A commit lost to a bad reset or a deleted branch usually stays findable here for weeks. Edits you never committed do not appear in it, which is the best reason to commit often."
+    },
+    {
+      "name": "Secret in a Pushed Commit",
+      "group": "Undo and Recover",
+      "answer": "Treat it as public and rotate the credential before cleaning history",
+      "note": "Deleting the file in a new commit does not help, because the old commit still holds the value. Anyone who fetched the branch already has a copy, so rotation comes first."
+    },
+    {
+      "name": "Detached HEAD",
+      "group": "Core Ideas",
+      "answer": "Checked out at a commit with no branch attached",
+      "note": "You reach a detached HEAD by checking out a tag or a raw commit, and new work there belongs to no branch name. Nothing is lost while you stay there, but create a branch before you switch away.",
+      "level": "advanced"
+    },
+    {
+      "name": "Remote-Tracking Branch",
+      "group": "Core Ideas",
+      "answer": "Your local record of where a remote's branch was",
+      "note": "A name such as origin/main updates only when you fetch or push, never on its own. Comparing it with your branch shows how many commits you are ahead or behind the remote.",
+      "level": "advanced"
+    },
+    {
+      "name": "--ff-only",
+      "group": "Branches and Merging",
+      "answer": "Stops with an error unless the merge is a fast-forward",
+      "note": "Pass --ff-only when a branch must never gain a merge commit, so any divergence surfaces immediately instead of silently joining histories. It protects a branch such as main from accidental merge commits during routine updates.",
+      "level": "advanced"
+    },
+    {
+      "name": "--no-ff",
+      "group": "Branches and Merging",
+      "answer": "Creates a merge commit even when a fast-forward is possible",
+      "note": "Without --no-ff, Git moves the branch name forward and records no join at all. Pass --no-ff when you want history to show exactly where a feature branch came in, even though no lines conflicted.",
+      "level": "advanced"
+    },
+    {
+      "name": "Cherry-Pick",
+      "group": "Rewrite History",
+      "answer": "Applies one commit's change as a new commit here",
+      "note": "The copy gets a new hash, so Git never records that the two commits are related to each other. Use it to backport a fix to a release branch or rescue one good commit from a branch you are abandoning.",
+      "level": "advanced"
+    },
+    {
+      "name": "Interactive Rebase",
+      "group": "Rewrite History",
+      "answer": "Opens an editor to pick squash or drop each commit",
+      "note": "An interactive rebase opens an editor with one line per commit, letting you reword a message, stop to edit content, or combine commits with squash or fixup before saving. Fixup discards the later message while squash keeps both for editing together.",
+      "level": "advanced"
+    },
+    {
+      "name": "Squash",
+      "group": "Rewrite History",
+      "answer": "Resets a branch back and records every change as one commit",
+      "note": "Moving the branch to where it left main while keeping changes staged, then committing once, turns a whole branch into a single commit at once. Only do this when every commit on the branch is your own work.",
+      "level": "advanced"
+    },
+    {
+      "name": "Force-With-Lease",
+      "group": "Rewrite History",
+      "answer": "Overwrites a remote branch only if nobody else pushed first",
+      "note": "force-with-lease compares the remote branch against your own remote-tracking branch before overwriting it, unlike a plain force push which overwrites with no warning at all. Use it after a rebase or amend on a branch you own.",
+      "level": "advanced"
+    },
+    {
+      "name": "Annotated Tag",
+      "group": "History and Release Tools",
+      "answer": "A fixed name for one commit that stores a message",
+      "note": "Unlike a branch, an annotated tag never moves when you commit, and unlike a plain name-only tag it records a tagger, a date and can be signed. Use it for releases, since the stored message explains what shipped.",
+      "level": "advanced"
+    },
+    {
+      "name": "Bisect",
+      "group": "History and Release Tools",
+      "answer": "Finds the bad commit by testing the halfway point repeatedly",
+      "note": "You mark one known good commit and one known bad commit, and Git checks out the point between them for you to test. About a thousand commits take roughly ten steps, far fewer than checking each one by hand.",
+      "level": "advanced"
+    },
+    {
+      "name": "Worktree",
+      "group": "History and Release Tools",
+      "answer": "A second checkout of one branch in another directory",
+      "note": "It shares the same repository, so you need no second clone and no stash to switch tasks. Git checks out a branch in only one worktree at a time, so switching to it elsewhere fails until that worktree lets it go.",
+      "level": "advanced"
+    },
+    {
+      "name": "Submodule",
+      "group": "History and Release Tools",
+      "answer": "A pointer from one repository to a commit of another",
+      "note": "A submodule is checked out in a subdirectory and pinned to one exact commit, unlike a worktree which shares the parent repository's own history. Moving it to a newer commit shows up as an ordinary change you commit.",
+      "level": "advanced"
+    }
+  ]
+}

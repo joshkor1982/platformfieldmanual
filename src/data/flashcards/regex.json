@@ -1,0 +1,259 @@
+{
+  "title": "Regex",
+  "cards": [
+    {
+      "name": "The dot",
+      "group": "Matching One Character",
+      "answer": "Matches any one character, usually except a newline",
+      "note": "a.c matches abc, a-c and a9c, but not ac, because the dot needs exactly one character there. To match a real dot, write a backslash before it."
+    },
+    {
+      "name": "[abc]",
+      "group": "Matching One Character",
+      "answer": "Matches exactly one character from the listed set",
+      "note": "gr[ae]y matches gray and grey, and [0-9] matches any one digit by giving a range. However many characters the brackets list, they still match only one position."
+    },
+    {
+      "name": "[^abc]",
+      "group": "Matching One Character",
+      "answer": "Matches any one character that is not in the list",
+      "note": "A caret right after the opening bracket flips the set, so [^0-9] matches any one character that is not a digit. [^\"]* stops at the next quote, which keeps a quoted field from running on."
+    },
+    {
+      "name": "\\d",
+      "group": "Matching One Character",
+      "answer": "Matches one digit, the same idea as [0-9]",
+      "note": "\\d\\d\\d matches a three digit code such as 503. Python also counts digits from other scripts, and GNU grep has no \\d at all, so [0-9] is the safer spelling in a validator or a script."
+    },
+    {
+      "name": "\\w",
+      "group": "Matching One Character",
+      "answer": "Matches one letter, digit or underscore, a word character",
+      "note": "\\w+ matches a whole word such as user_42 and stops at a space, a dot or a dash. In a Unicode-aware engine such as Python, it also matches letters from other alphabets."
+    },
+    {
+      "name": "\\s",
+      "group": "Matching One Character",
+      "answer": "Matches one whitespace character, such as a space or a tab",
+      "note": "key\\s*=\\s*value accepts key=value and key = value, with any amount of spacing around the equals sign. Write \\s+ when at least one space must be there."
+    },
+    {
+      "name": "\\.",
+      "group": "Matching One Character",
+      "answer": "Matches a real dot instead of any character",
+      "note": "A backslash turns a special symbol back into a plain character, so 1\\.2\\.3 matches only the version 1.2.3 and nothing else. Without the backslashes the same pattern also matches 1x2y3."
+    },
+    {
+      "name": "*",
+      "group": "Repeats",
+      "answer": "Zero or more of the item before it, so it also matches nothing",
+      "note": "ab*c matches ac, abc and abbbc alike. Because it can match empty text, a* on its own matches at every position in a line."
+    },
+    {
+      "name": "+",
+      "group": "Repeats",
+      "answer": "One or more of the item before it, so at least one must appear",
+      "note": "[0-9]+ matches 7, 42 and 503, but never an empty string. It is the safer default when an empty match must count as a failure."
+    },
+    {
+      "name": "?",
+      "group": "Repeats",
+      "answer": "Makes the item before it optional, so it appears once or not at all",
+      "note": "colou?r matches both color and colour, and https?:// matches http:// and https:// alike. Placed after another repeat, as in .*?, the same mark means take as little text as possible."
+    },
+    {
+      "name": "{2,5}",
+      "group": "Repeats",
+      "answer": "Between two and five copies of the item before it",
+      "note": "[0-9]{3} matches exactly three digits, and [0-9]{1,3} matches one to three of them. Plain grep reads braces as ordinary characters, so use grep -E for them to work."
+    },
+    {
+      "name": "Greedy repeat",
+      "group": "Repeats",
+      "answer": "Takes as much text as possible, giving characters back only if needed",
+      "note": "In he said \"hi\" to \"her\", the pattern \".*\" matches from the first quote to the last one, so it takes \"hi\" to \"her\". Writing \"[^\"]*\" instead stops at the first closing quote."
+    },
+    {
+      "name": "^",
+      "group": "Anchors and Groups",
+      "answer": "Ties the match to the start of the text or the line",
+      "note": "^ERROR matches lines that begin with ERROR and skips lines that only mention it later. In grep and sed each line counts as its own text, so ^ means the start of a line."
+    },
+    {
+      "name": "$",
+      "group": "Anchors and Groups",
+      "answer": "Ties the match to the end of the text or the line",
+      "note": "\\.log$ matches app.log but not app.log.1, because nothing may follow the match. Together, ^[0-9]+$ accepts a value only when it is digits from start to end."
+    },
+    {
+      "name": "Parentheses",
+      "group": "Anchors and Groups",
+      "answer": "Group part of a pattern and remember the text it matched",
+      "note": "(ab)+ repeats the pair ab, while ab+ repeats only the b. In sed, \\1 in the replacement puts back what the first group captured, which is how two fields swap places."
+    },
+    {
+      "name": "Vertical bar",
+      "group": "Anchors and Groups",
+      "answer": "Matches either the pattern on its left or the one on its right",
+      "note": "ERROR|WARN matches a line holding either word. It splits everything on each side, so wrap the choices in a group, as in ^(ERROR|WARN):, before you anchor them."
+    },
+    {
+      "name": "grep",
+      "group": "Tool One-Liners",
+      "answer": "Prints every line of a file that holds a match for the pattern",
+      "note": "grep 'status=500' app.log prints each line that contains status=500. Put the pattern in single quotes, so the shell passes it on unchanged."
+    },
+    {
+      "name": "grep -E",
+      "group": "Tool One-Liners",
+      "answer": "Turns on extended syntax, so + ? | { } and ( ) act as operators",
+      "note": "Without it, plain grep reads + and | as ordinary characters, so status=[0-9]+ looks for a real plus sign. It is the first thing to try when grep finds nothing on text you can see."
+    },
+    {
+      "name": "grep -v",
+      "group": "Tool One-Liners",
+      "answer": "Prints only the lines that do not match the pattern",
+      "note": "grep -v 'path=/health' hides the health checks that fill a log and leaves the real requests. Combined with -E and '^[[:space:]]*(#|$)', it shows only the live lines of a config file."
+    },
+    {
+      "name": "grep -oE",
+      "group": "Tool One-Liners",
+      "answer": "Prints only the matched text instead of the whole line",
+      "note": "It turns grep from a line filter into an extractor, so its output can be piped into sort and uniq -c to count each value. The E switches to extended syntax, so plus, pipe and braces work as operators."
+    },
+    {
+      "name": "sed 's/old/new/g'",
+      "group": "Tool One-Liners",
+      "answer": "Rewrites each line, swapping every match of the first pattern for the second text",
+      "note": "Without the trailing g, it replaces only the first match on each line. It prints the result and leaves the file alone unless you also pass an in-place flag."
+    },
+    {
+      "name": "A search for 1.2.3 also finds 1x2y3",
+      "group": "Symptoms and Their Causes",
+      "answer": "The dots went in unescaped, so each one matches any character",
+      "note": "Text from a user or a file belongs in a pattern only after the library's escape function runs on it. At the shell, grep -F treats the whole search text as literal."
+    },
+    {
+      "name": "grep 'status=[0-9]+' prints nothing",
+      "group": "Symptoms and Their Causes",
+      "answer": "Basic syntax reads the plus as an ordinary character, so add -E",
+      "note": "Without -E, grep uses basic syntax, where the plus, the pipe, braces and parentheses are ordinary characters. The file holds status=500, but no digit there is followed by a plus sign, so no line matches."
+    },
+    {
+      "name": "A digit check accepts abc123xyz",
+      "group": "Symptoms and Their Causes",
+      "answer": "The pattern has no ^ and $, so extra text around a good value passes",
+      "note": "re.search(r'[0-9]+', value) finds 123 inside the string and calls the whole value good. Use re.fullmatch, or anchor both ends, so the entire value must match."
+    },
+    {
+      "name": "A quoted-field pattern swallows two fields",
+      "group": "Symptoms and Their Causes",
+      "answer": "A greedy .* takes everything up to the final delimiter on the line",
+      "note": "\".*\" against \"hi\" to \"her\" matches the whole span, because .* takes everything and gives back only as far as the last quote. [^\"]* cannot cross a quote, so it stops at the first one."
+    },
+    {
+      "name": "A service hangs on one short input",
+      "group": "Symptoms and Their Causes",
+      "answer": "A nested repeat such as (a+)+ tries every way to split the text",
+      "note": "Each added character can double the work when the match finally fails, so a 30 character field can pin a CPU core. Rewrite the pattern so every character has exactly one way to match, and cap the input length."
+    },
+    {
+      "name": "Lazy quantifier",
+      "group": "Repeats",
+      "answer": "Takes as little text as possible, growing only when later parts need it",
+      "note": "Appending a question mark to a quantifier makes it lazy, so a quoted-field pattern stops at the first closing quote. A negated class usually does the same job better, because it states what the field cannot contain.",
+      "level": "advanced"
+    },
+    {
+      "name": "Word boundary",
+      "group": "Anchors and Groups",
+      "answer": "Matches the position between a \\w character and any other",
+      "note": "What counts as a word character comes from the engine's own backslash w, so the boundary moves between ASCII and Unicode engines. Written inside a character class, the same escape means backspace instead.",
+      "level": "advanced"
+    },
+    {
+      "name": "Backreference",
+      "group": "Anchors and Groups",
+      "answer": "Matches another copy of whatever an earlier group already captured",
+      "note": "Only backtracking engines support it; Go, Rust and ripgrep without -P refuse it at compile time. Before using one, check whether a second pass or a plain string comparison in code can do the job.",
+      "level": "advanced"
+    },
+    {
+      "name": "re.escape",
+      "group": "Engines and Safety",
+      "answer": "Turns arbitrary text into a pattern that matches that text literally",
+      "note": "Use it whenever text from a user, a file or another program goes into a pattern, because escaping by hand misses characters. Each language's escape function writes for its own engine, so the outputs are not interchangeable.",
+      "level": "advanced"
+    },
+    {
+      "name": "sed -n ... p",
+      "group": "Tool One-Liners",
+      "answer": "Prints only the lines where a substitution succeeded",
+      "note": "sed has no -o, so -n stops the default printing of every line and the trailing p prints only where the substitution succeeded. Replacing the whole line with a captured group then prints only that group.",
+      "level": "advanced"
+    },
+    {
+      "name": "Positive lookahead",
+      "group": "Anchors and Groups",
+      "answer": "Checks that text follows here, without consuming any of it",
+      "note": "It lets a pattern require context without putting that context in the match, such as digits that must be followed by USD. Go, Rust and ripgrep without -P refuse every lookaround at compile time.",
+      "level": "advanced"
+    },
+    {
+      "name": "Negative lookahead",
+      "group": "Anchors and Groups",
+      "answer": "Checks that text does not follow here, without consuming any of it",
+      "note": "Next to a greedy quantifier it can pass by accident, because the engine gives back one character and checks again at a spot where the text no longer follows. Adding a word boundary before it denies the engine that shorter match.",
+      "level": "advanced"
+    },
+    {
+      "name": "Lookbehind",
+      "group": "Anchors and Groups",
+      "answer": "Checks that given text sits immediately before this spot, consuming none of it",
+      "note": "Most engines require it to look back a fixed or bounded distance, while JavaScript allows any length. Go and Rust have no lookbehind at all, so ripgrep needs -P to use one.",
+      "level": "advanced"
+    },
+    {
+      "name": "Backtracking engine",
+      "group": "Engines and Safety",
+      "answer": "Tries one path at a time and retries saved choices on failure",
+      "note": "Perl, PCRE2, Python, JavaScript and Java work this way, and the retry loop is what gives them lookarounds and backreferences. The same loop lets some patterns double their search time with every added character.",
+      "level": "advanced"
+    },
+    {
+      "name": "Automata engine",
+      "group": "Engines and Safety",
+      "answer": "Compiles a pattern into a state machine with no backtracking",
+      "note": "Go, Rust and the plain RE2 library all run without backtracking, tracking every possible match state at once instead of retrying a branch. That safety has a cost: automata engines support no backreferences and no lookarounds, and no flag turns either on.",
+      "level": "advanced"
+    },
+    {
+      "name": "Catastrophic backtracking",
+      "group": "Engines and Safety",
+      "answer": "A pattern whose search time doubles with each added character",
+      "note": "It happens when a pattern gives the same text several ways to match and something later fails, as in (a+)+$ against a run of a followed by !. An attacker who controls the input can trigger it on purpose, an attack called ReDoS.",
+      "level": "advanced"
+    },
+    {
+      "name": "^a|b$ approves the string ab",
+      "group": "Symptoms and Their Causes",
+      "answer": "The pipe binds loosest, so each branch keeps only one of the anchors",
+      "note": "The pattern means starts with a, or ends with b, and ab satisfies both halves. Group the alternatives first, as in ^(a|b)$, before you anchor or quantify around them.",
+      "level": "advanced"
+    },
+    {
+      "name": "rg misses a match that grep -r finds",
+      "group": "Symptoms and Their Causes",
+      "answer": "The file is in .gitignore, hidden, or judged binary, so it was skipped",
+      "note": "ripgrep skips all three by default when it walks a directory, though it always searches a file you name. Run it with --debug to see each ignoring line, then add -u, -uu or -uuu as needed.",
+      "level": "advanced"
+    },
+    {
+      "name": "A non-ASCII gate passes a file it should fail",
+      "group": "Symptoms and Their Causes",
+      "answer": "The tool compared bytes, and a multibyte character never equals one byte",
+      "note": "A typographic dash is three bytes in UTF-8, so a byte-oriented pattern never sees it as one character. Prove a gate fails on a known bad file before you trust it.",
+      "level": "advanced"
+    }
+  ]
+}

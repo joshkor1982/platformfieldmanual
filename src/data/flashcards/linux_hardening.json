@@ -1,0 +1,261 @@
+{
+  "title": "Linux Hardening",
+  "cards": [
+    {
+      "name": "ss -tulpn",
+      "group": "firewall concepts",
+      "answer": "Shows every listening TCP and UDP socket and the program behind each one.",
+      "note": "Run it first on a new host to see which services face the network. Each open port you did not expect is a service to stop or a firewall rule to write."
+    },
+    {
+      "name": "one account per person",
+      "group": "accounts and sudo",
+      "answer": "Lets the audit trail name who ran each command, instead of one shared login.",
+      "note": "Nobody logs in as root; each person logs in as themselves and gains root rights through sudo rules. A shared login makes every action look like the same person did it."
+    },
+    {
+      "name": "sshd -t",
+      "group": "SSH hardening settings",
+      "answer": "Checks the SSH server's configuration for mistakes without restarting anything.",
+      "note": "Run it before every restart of the SSH daemon, because a broken file can stop new logins. Keep a second session open as well, so a mistake it misses cannot lock you out."
+    },
+    {
+      "name": "nft list ruleset",
+      "group": "firewall concepts",
+      "answer": "Prints every table and chain the kernel is enforcing at this moment.",
+      "note": "The file on disk is only what loads at boot, so read the live rules to know what filters traffic now. Look for policy drop on input and SSH accepted only from the management range."
+    },
+    {
+      "name": "PasswordAuthentication no",
+      "group": "SSH hardening settings",
+      "answer": "Leaves a key file as the only way to log in over SSH.",
+      "note": "Bots on the internet guess passwords all day, and nobody can guess a key that way. Set KbdInteractiveAuthentication no as well, or PAM can still ask for the password."
+    },
+    {
+      "name": "nftables policy drop",
+      "group": "firewall concepts",
+      "answer": "Denies every packet by default unless an explicit rule allows it.",
+      "note": "Every rule placed beneath policy drop is a named exception to an otherwise total denial. Leaving out the loopback and established connection exceptions breaks the host's own basic services."
+    },
+    {
+      "name": "mandatory access control",
+      "group": "MAC and audit",
+      "answer": "A kernel policy that confines what a program touches, even when it runs as root.",
+      "note": "Ubuntu uses AppArmor and RHEL uses SELinux. A hijacked service stays boxed in to its own files and ports instead of reaching the whole host."
+    },
+    {
+      "name": "AllowGroups",
+      "group": "SSH hardening settings",
+      "answer": "Lets only members of one named set, such as ssh-users, log in over SSH.",
+      "note": "Adding a person becomes a membership change in ssh-users rather than a configuration edit on every host. Add your own account before you restart sshd, or you are the first person refused."
+    },
+    {
+      "name": "sudo -l -U alice",
+      "group": "accounts and sudo",
+      "answer": "Lists every command that person may run as root, so a stray ALL shows up.",
+      "note": "Run it after each change under /etc/sudoers.d/ to confirm the rule grants what you meant. A bare command such as journalctl in the output means the rule allows every argument too."
+    },
+    {
+      "name": "membership in the docker group",
+      "group": "accounts and sudo",
+      "answer": "Gives root-level control of the host, the same as a sudo ALL rule.",
+      "note": "Docker's own documentation says the group grants root-level privileges, because members drive the runtime through its socket. List the members with getent group docker and treat each one as an admin."
+    },
+    {
+      "name": "forwarding logs to a collector",
+      "group": "MAC and audit",
+      "answer": "Keeps a copy of each log line that an intruder with root cannot erase.",
+      "note": "rsyslog sends each line over TLS to another machine as the host logs it. Prove it works by sending a test line with logger and finding that line on the collector."
+    },
+    {
+      "name": "audit user ID",
+      "group": "accounts and sudo",
+      "answer": "The original login name, kept on every record even after sudo or su.",
+      "note": "Running a command through sudo or su never changes the auid recorded against it. That is what ties an action taken as root back to the person who logged in."
+    },
+    {
+      "name": "audit rule key",
+      "group": "MAC and audit",
+      "answer": "A short tag, such as priv_cmd, that ausearch uses to find matching records.",
+      "note": "sudo ausearch -k priv_cmd -ts today -i lists the root commands run today, with names instead of numbers. Searching by tag is far faster than reading every record by hand."
+    },
+    {
+      "name": "sshd -T",
+      "group": "SSH hardening settings",
+      "answer": "Prints every setting the daemon applies, after it reads every included file.",
+      "note": "sshd keeps the first value it reads, so an earlier drop-in can override the file you edited. Pipe it through grep -i with a keyword to read one setting, such as passwordauthentication."
+    },
+    {
+      "name": "nft -c -f /etc/nftables.conf",
+      "group": "firewall concepts",
+      "answer": "Checks a firewall file for syntax errors without loading it into the kernel.",
+      "note": "Run it before every load, because a broken file can leave the host with the wrong rules. Drop the -c to load the file once the check passes."
+    },
+    {
+      "name": "passwd -l on its own",
+      "group": "accounts and sudo",
+      "answer": "Still lets a key in authorized_keys log in; add a past expiry date too.",
+      "note": "passwd -l and usermod -L lock the password only, and SSH key logins never read it. To lock an account outright, also set an expiry date in the past with usermod -e 1."
+    },
+    {
+      "name": "a sudo rule naming a program with no arguments",
+      "group": "accounts and sudo",
+      "answer": "Allows anything after the command, so bare systemctl also permits stop and edit.",
+      "note": "Listing systemctl restart containerd matches only that exact command line. Listing /usr/bin/systemctl alone permits every systemctl action as root."
+    },
+    {
+      "name": "a port published with docker run -p",
+      "group": "firewall concepts",
+      "answer": "Is reachable from every address, whatever the host's input chain says.",
+      "note": "Docker rewrites the packet toward the container before the host's input rules see it, so those rules never apply. Bind the port to one address, as in -p 192.0.2.10:8080:80, to limit who reaches it."
+    },
+    {
+      "name": "fail2ban",
+      "group": "SSH hardening settings",
+      "answer": "Reads failed logins in the log and blocks those source addresses at the firewall.",
+      "note": "Leave your management range in ignoreip in jail.local, or one mistyped password from your own jump host can block you. sudo fail2ban-client set sshd unbanip <address> lifts the block at once."
+    },
+    {
+      "name": "AppArmor complain mode",
+      "group": "MAC and audit",
+      "answer": "Logs what a confined program tries to do without blocking it.",
+      "note": "Put the profile in complain mode, exercise the program, then let aa-logprof turn the logged events into rules you approve. Return the profile to enforce mode afterward so the protection comes back."
+    },
+    {
+      "name": "locked out of SSH",
+      "group": "failure modes",
+      "answer": "Usually means a missing AllowGroups membership, loose key file modes, or a ban.",
+      "note": "sshd -T and the sshd journal, read from a console or a session left open, show which one. Keeping that second session open until a fresh login works is what makes this recoverable."
+    },
+    {
+      "name": "permission denied although file permissions are correct",
+      "group": "failure modes",
+      "answer": "Usually means AppArmor or SELinux is blocking the program, not the Unix mode bits.",
+      "note": "sudo ausearch -m AVC,USER_AVC -ts recent -i confirms that confinement, not the mode bits, is the cause. Fix the label, port or rule rather than switching confinement off."
+    },
+    {
+      "name": "nodes go NotReady after the firewall goes on",
+      "group": "failure modes",
+      "answer": "Usually means the ruleset drops a port the cluster needs, such as the overlay port.",
+      "note": "The kernel drop log names the blocked port, often VXLAN 8472/udp for flannel. Insert the accept rule above the final drop rule, because a rule added after the drop never matches."
+    },
+    {
+      "name": "audit log fills the disk",
+      "group": "failure modes",
+      "answer": "Usually means one noisy rule writes too many records, or the log has no size limit.",
+      "note": "aureport -k --summary shows which rule key wrote the most records, often a broad watch on /etc during package upgrades. Narrow that rule and keep max_log_file and the space actions set in auditd.conf."
+    },
+    {
+      "name": "pam_faillock",
+      "group": "accounts and sudo",
+      "answer": "Blocks an account for a while after too many wrong password attempts.",
+      "note": "By default in /etc/security/faillock.conf, five failures within 15 minutes trigger a 900-second lockout, which then clears itself. sudo faillock --user <user> also clears a legitimate lockout by hand once you confirm and fix the real cause.",
+      "level": "advanced"
+    },
+    {
+      "name": "pam_pwquality",
+      "group": "accounts and sudo",
+      "answer": "Checks a new password against length, variety and dictionary rules.",
+      "note": "Length adds more guessing cost than character variety, so the baseline sets minlen 14 with minclass 2. Leave the credit settings alone; they reward short complex passwords that are easier to guess.",
+      "level": "advanced"
+    },
+    {
+      "name": "a read-only log role for on-call",
+      "group": "accounts and sudo",
+      "answer": "Add them to the systemd-journal group rather than writing a sudo rule.",
+      "note": "Members read the whole system journal with plain journalctl and cannot delete it. A sudo rule naming journalctl alone also permits --vacuum-size, which deletes the logs kept as evidence.",
+      "level": "advanced"
+    },
+    {
+      "name": "sshd socket activation",
+      "group": "SSH hardening settings",
+      "answer": "Means systemd, not the daemon itself, holds the listening port.",
+      "note": "Changing Port or ListenAddress in sshd_config needs systemctl daemon-reload and a restart of ssh.socket before the change takes effect. Skipping that step leaves connections to the new port refused while the old port still answers.",
+      "level": "advanced"
+    },
+    {
+      "name": "ICMP redirects setting",
+      "group": "firewall concepts",
+      "answer": "Stops a neighboring router from quietly rewriting this host's own routes.",
+      "note": "A host that does not route traffic has no reason to let a neighbor change its routes. Set both the all and the default keys to 0, because default is what interfaces created later copy.",
+      "level": "advanced"
+    },
+    {
+      "name": "AVC denial",
+      "group": "MAC and audit",
+      "answer": "A recorded refusal naming exactly which process type and file type collided.",
+      "note": "Read it with ausearch -i, which shows plain names instead of raw numeric identifiers, to see what happened. A dontaudit rule can also keep the kernel from logging a refusal, so a clean search does not prove nothing was refused.",
+      "level": "advanced"
+    },
+    {
+      "name": "loose reverse path filtering",
+      "group": "firewall concepts",
+      "answer": "Drops a packet only when its source address has no route back at all.",
+      "note": "Strict mode, rp_filter set to 1, instead drops legitimate traffic on a multi-homed node with asymmetric routing. Some CNI plugins document their own rp_filter requirement, so check yours before applying.",
+      "level": "advanced"
+    },
+    {
+      "name": "a firewalld node with two network interfaces",
+      "group": "firewall concepts",
+      "answer": "Check which zone holds the cluster interface, since each zone has its own rules.",
+      "note": "firewall-cmd --get-active-zones lists which interface sits in which zone. A cluster interface left in the wrong zone gets a policy the administrator never meant it to have.",
+      "level": "advanced"
+    },
+    {
+      "name": "LUKS header",
+      "group": "disk encryption and time",
+      "answer": "The part of an encrypted volume holding every one of its unlock methods.",
+      "note": "Losing the LUKS header makes the data underneath permanently unreadable, since it holds every key slot. Back up a copy with cryptsetup luksHeaderBackup before you change any slot.",
+      "level": "advanced"
+    },
+    {
+      "name": "generated recovery key",
+      "group": "disk encryption and time",
+      "answer": "A separate unlock method for an encrypted volume that never depends on hardware.",
+      "note": "A recovery key slot that does not depend on the TPM saves a volume after a firmware update breaks that binding. systemd-cryptenroll --recovery-key prints the value once, so store it in a secrets vault.",
+      "level": "advanced"
+    },
+    {
+      "name": "SELinux permissive domain",
+      "group": "MAC and audit",
+      "answer": "Lets every process in one type run unconfined while still logging denials.",
+      "note": "semanage permissive -a relaxes one SELinux type for debugging while the rest of the host stays enforced. A type is not one process, so this change can expose every workload that shares it.",
+      "level": "advanced"
+    },
+    {
+      "name": "-e 2 in the audit rules",
+      "group": "MAC and audit",
+      "answer": "Freezes the loaded watch list in the kernel until the next reboot.",
+      "note": "Once -e 2 loads, neither an attacker with root nor the administrator can remove a rule. Adding -e 2 in 99-finalize.rules before the rest of the ruleset proves stable locks in an unfinished mistake.",
+      "level": "advanced"
+    },
+    {
+      "name": "NTS",
+      "group": "disk encryption and time",
+      "answer": "Authenticates a time server over TLS before trusting any of its timestamps.",
+      "note": "NTS cannot stop an attacker on the path from delaying packets unevenly, which can skew the measurement even on an authenticated link. Configure more than one independent chrony source as well, because authenticating a wrong server never makes it the right one.",
+      "level": "advanced"
+    },
+    {
+      "name": "containers lose network after a firewall reload",
+      "group": "failure modes",
+      "answer": "Usually means a full flush deleted tables the runtime itself had created.",
+      "note": "Two things produce this: a flush ruleset line that wipes every table on the host, or a unit stop action that does the same. Once you fix the real cause, restarting docker, kube-proxy and the CNI plugin restores what the flush deleted.",
+      "level": "advanced"
+    },
+    {
+      "name": "TPM bound to PCR 7",
+      "group": "disk encryption and time",
+      "answer": "Releases an unlock key automatically once the boot's security state matches.",
+      "note": "PCR 7 only measures whether Secure Boot is on and which keys it trusts, not a particular kernel or initrd. A firmware update or a changed Secure Boot setting can invalidate that binding at any moment.",
+      "level": "advanced"
+    },
+    {
+      "name": "boot stops at a disk passphrase prompt",
+      "group": "failure modes",
+      "answer": "Usually means a measured boot value changed since the key was last bound.",
+      "note": "A firmware update, a changed Secure Boot setting, or a newly enrolled Machine Owner Key can each shift the PCR 7 value a TPM binding depends on. Type the stored recovery key first, then re-enroll with systemd-cryptenroll against the new PCR values.",
+      "level": "advanced"
+    }
+  ]
+}

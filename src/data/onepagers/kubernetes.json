@@ -1,0 +1,193 @@
+{
+  "title": "Kubernetes",
+  "one_line": "Kubernetes runs containers across a group of machines and keeps them matching the state you declared, even when a container or a machine fails.",
+  "panels": [
+    {
+      "title": "The Core Idea",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Declare",
+          "Compare",
+          "Act",
+          "Repeat"
+        ]
+      },
+      "bullets": [
+        "You declare a goal, such as Deployment web running 3 copies.",
+        "Controllers, loops inside the cluster, compare that with what runs and fix gaps.",
+        "The kubelet restarts a crashed container; a controller replaces a lost pod."
+      ]
+    },
+    {
+      "title": "The Parts",
+      "diagram": {
+        "kind": "stack",
+        "container": "Cluster",
+        "nodes": [
+          "API server",
+          "Scheduler",
+          "Controllers",
+          "etcd",
+          "kubelet",
+          "Container runtime"
+        ],
+        "note": "Control plane above decides; every node below runs the pods."
+      },
+      "bullets": [
+        "Every request enters the API server, port 6443; etcd stores every object.",
+        "The scheduler picks a node, one worker machine, for each new pod.",
+        "On each node, the kubelet starts containers through a runtime like containerd."
+      ]
+    },
+    {
+      "title": "Workloads",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Deployment",
+          "ReplicaSet",
+          "Pod",
+          "Container"
+        ]
+      },
+      "bullets": [
+        "A Deployment creates a ReplicaSet, which keeps the pod count right.",
+        "A pod is one or more containers sharing a network address.",
+        "Nothing recreates a bare pod, one no controller manages."
+      ]
+    },
+    {
+      "title": "Networking",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Client",
+          "Ingress",
+          "Service",
+          "Ready pods"
+        ]
+      },
+      "bullets": [
+        "A Service is a stable address in front of changing pods.",
+        "It finds pods by label, a name tag, and uses only ready ones.",
+        "An Ingress routes outside web traffic to Services by host name or path."
+      ]
+    },
+    {
+      "title": "Storage",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "StorageClass",
+          "Volume",
+          "Claim",
+          "Pod"
+        ]
+      },
+      "bullets": [
+        "A pod asks for disk through a claim; a StorageClass creates the volume.",
+        "The reclaim policy decides whether the data outlives the claim."
+      ]
+    },
+    {
+      "title": "Config and Access",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "ConfigMap",
+          "Secret",
+          "Namespace",
+          "RBAC"
+        ]
+      },
+      "bullets": [
+        "ConfigMaps and Secrets keep settings out of the image.",
+        "A namespace groups objects to separate teams or apps.",
+        "RBAC, role-based access control, decides who may do what."
+      ]
+    },
+    {
+      "title": "Rollouts and Disruption",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "New pods ready",
+          "Old pods removed"
+        ]
+      },
+      "bullets": [
+        "A rollout replaces pods a few at a time.",
+        "`rollout undo` returns the Deployment to its previous version.",
+        "A drain empties a node, and a PodDisruptionBudget keeps enough pods up."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Pending",
+          "CrashLoopBackOff",
+          "ImagePullBackOff"
+        ]
+      },
+      "bullets": [
+        "Pending: no node fits its requests; describe shows FailedScheduling.",
+        "CrashLoopBackOff: the app keeps exiting; logs --previous shows why.",
+        "ImagePullBackOff: a wrong image name or tag, or registry access denied."
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "code": "kubectl config current-context",
+      "does": "Show the current cluster"
+    },
+    {
+      "code": "kubectl get pods -n <namespace>",
+      "does": "List pods"
+    },
+    {
+      "code": "kubectl describe pod <pod>",
+      "does": "Read its events"
+    },
+    {
+      "code": "kubectl logs <pod> --previous",
+      "does": "Log of the crashed container"
+    },
+    {
+      "code": "kubectl apply -f <file.yaml>",
+      "does": "Create or update"
+    },
+    {
+      "code": "kubectl rollout status deployment/<name>",
+      "does": "Watch a rollout"
+    },
+    {
+      "code": "kubectl rollout undo deployment/<name>",
+      "does": "Roll back"
+    },
+    {
+      "code": "kubectl scale deployment/<name> --replicas=3",
+      "does": "Scale"
+    },
+    {
+      "code": "kubectl auth can-i create deployments",
+      "does": "Check permission"
+    },
+    {
+      "code": "kubectl drain <node> --ignore-daemonsets",
+      "does": "Empty a node"
+    }
+  ],
+  "nuggets": [
+    "Check the current context before every change.",
+    "etcd holds all cluster state, so back it up.",
+    "For a few services on one host, Compose costs far less.",
+    "Scaling to zero leaves a Service with no backends.",
+    "`kubectl replace` drops any field missing from your file.",
+    "Deleting a namespace deletes everything inside it."
+  ],
+  "remember": "Learn the loop: declare, compare, act, repeat."
+}

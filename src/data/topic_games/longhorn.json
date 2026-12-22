@@ -1,0 +1,681 @@
+{
+  "order": [
+    {
+      "title": "A Durable Write in a Longhorn Volume",
+      "steps": [
+        "The application in the pod writes a block to its volume",
+        "The engine, on the same node as the pod, receives the write",
+        "The engine sends the write to every replica",
+        "Each replica, on a different node, writes it to its own disk",
+        "The engine reports the write complete only after every replica has it"
+      ],
+      "why": "Replication is synchronous: the engine cannot report success until the slowest replica already holds the data, which is what keeps every replica an exact copy that can take over when a node fails."
+    },
+    {
+      "title": "From a Claim to Storage a Pod Can Use",
+      "steps": [
+        "A claim (PVC) asks for 1 GiB from the pfm-longhorn StorageClass",
+        "The StorageClass hands the request to Longhorn's driver, driver.longhorn.io",
+        "Longhorn creates a volume and places three replicas on three nodes",
+        "The claim reads Bound",
+        "A pod that mounts the claim starts, and an engine on its node presents the volume"
+      ],
+      "why": "Kubernetes only asks; the StorageClass names the provisioner, Longhorn builds the volume and its replicas, and only a pod that uses the claim causes an engine to start on that pod's node."
+    },
+    {
+      "title": "Draining a Node Without Losing a Replica",
+      "steps": [
+        "List each volume's health and how many replicas it asked for",
+        "Confirm each volume has another healthy replica on a node that stays online",
+        "Drain the node with --ignore-daemonsets",
+        "Do the maintenance and reboot if needed",
+        "Uncordon the node",
+        "Wait for every volume to return to healthy before draining the next node"
+      ],
+      "why": "By default Longhorn blocks a drain that would take a volume's last healthy replica offline, so you find those volumes before you drain, and you wait for health before the next node so no volume ever drops to zero working copies."
+    },
+    {
+      "title": "Proving a Backup Restores Before You Trust It",
+      "steps": [
+        "Write test data to the volume and note its checksum somewhere outside the volume",
+        "Take a backup, which copies a snapshot to the backup target outside the cluster",
+        "Wait until the backup reports that it has finished",
+        "Restore the backup into a new volume",
+        "Compare the restored data's checksum with the one you noted"
+      ],
+      "why": "Only a restore that produces the same bytes proves a backup, and each step needs the one before it: no restore without a finished backup, no comparison without a finished restore."
+    },
+    {
+      "title": "Recovering a Pod After a Storage Node Loses Power",
+      "steps": [
+        "The node holding the writer pod loses power",
+        "Kubernetes marks the node NotReady after about a minute",
+        "After about five minutes Kubernetes marks the node's pods for deletion",
+        "The old pod stays Terminating and the replacement waits in ContainerCreating",
+        "You confirm the node is powered off and force-delete the old pod",
+        "The volume attaches on another node and the replacement pod starts"
+      ],
+      "why": "Kubernetes keeps a ReadWriteOnce volume attached to the failed node because it cannot prove the old pod stopped writing, so the replacement can only attach after someone confirms the node is off and removes the old pod.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A New Claim Stays Pending",
+      "stages": [
+        {
+          "evidence": "A team applies a 20 GiB claim from a Longhorn StorageClass that\nasks for three replicas. Four minutes later:\n\n$ kubectl get pvc reports -n pfm-storage\nNAME      STATUS    VOLUME   CAPACITY   AGE\nreports   Pending                       4m",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Read the claim's events with kubectl describe pvc",
+              true,
+              "The events say why the provisioner has not bound the claim, such as a StorageClass that does not exist or no node that can take a replica, so they point you at the right next check."
+            ],
+            [
+              "Lower the class's replica count so scheduling is easier",
+              false,
+              "That may let the claim bind, but only by giving up the redundancy the team asked for, and you still do not know what blocked it."
+            ],
+            [
+              "Delete the claim and apply the same file again",
+              false,
+              "A new claim from the same class with the same request meets the same obstacle, and you lose the events that would have named it."
+            ],
+            [
+              "Bounce the longhorn-manager pods in longhorn-system",
+              false,
+              "Nothing yet points at the manager; bouncing it destroys no evidence but finds none either, while the claim's events already hold the reason."
+            ]
+          ]
+        },
+        {
+          "evidence": "The events say no node can take a replica. Then:\n\n$ kubectl -n longhorn-system get nodes.longhorn.io\nNAME      READY   ALLOWSCHEDULING   SCHEDULABLE\nworker-1  True    true              false\nworker-2  True    true              false\nworker-3  True    true              false",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "Scheduling is allowed, but no node's disk qualifies",
+              true,
+              "ALLOWSCHEDULING true means nobody turned scheduling off; SCHEDULABLE false on every node means the disks themselves fail Longhorn's check, most often because free space is below the minimum."
+            ],
+            [
+              "Someone turned off replica scheduling on every node",
+              false,
+              "ALLOWSCHEDULING reads true, so policy still allows scheduling; the disks are what fail the check."
+            ],
+            [
+              "The nodes are missing the iSCSI service Longhorn needs",
+              false,
+              "A missing iSCSI client stops a volume from attaching to a pod, not Longhorn from placing a replica on a disk."
+            ],
+            [
+              "The longhorn-manager process has crashed on every node",
+              false,
+              "READY reads True on every node, so each manager is reporting in; SCHEDULABLE is a separate, disk-based answer."
+            ]
+          ]
+        },
+        {
+          "evidence": "Each node's data disk is 100 GiB with 18 GiB free. Longhorn stops\nscheduling replicas on a disk once less than 25% of it is free.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Free space or add disks, then let it bind with three replicas",
+              true,
+              "18 GiB free is below the 25 GiB the minimum demands, so the honest fix is capacity; the replicas then land with the redundancy the claim asked for."
+            ],
+            [
+              "Set numberOfReplicas on the StorageClass to one so it fits",
+              false,
+              "The disks still fail the free-space check, so even one replica has nowhere to go, and you would have thrown away redundancy for nothing."
+            ],
+            [
+              "Lower the free-space minimum from 25 percent to 10 percent",
+              false,
+              "The 25% minimum is the room a rebuild needs after a node failure; lowering it fills the disks now and leaves nowhere to rebuild later."
+            ],
+            [
+              "Delete the oldest claims in the namespace for space",
+              false,
+              "Deleting other people's claims to make room is a destructive guess, and it does nothing about why every disk is short of space."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Node Drain Hangs on a Longhorn Pod",
+      "stages": [
+        {
+          "evidence": "$ kubectl drain worker-2 --ignore-daemonsets\nevicting pod longhorn-system/instance-manager-abcde\nerror when evicting pod: would violate the pod's\n  disruption budget.\n(The drain keeps retrying.)",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "List the volumes with their health, replica count and node",
+              true,
+              "Longhorn blocks the eviction when this node holds the last healthy replica of some volume, so listing each volume's robustness, requested replica count and node shows which volume is the reason."
+            ],
+            [
+              "Set node-drain-policy to always-allow, then drain the node again",
+              false,
+              "That setting lets the drain finish by accepting data loss, which is the outcome the block exists to prevent."
+            ],
+            [
+              "Force-delete the instance-manager pod that the drain is stuck on",
+              false,
+              "That pod runs the replica the policy is protecting; deleting it takes the copy offline without moving it anywhere."
+            ],
+            [
+              "Cancel the drain and reboot the node without draining it",
+              false,
+              "Rebooting takes the last healthy replica offline, which is exactly the outage the drain block is warning you about."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl -n longhorn-system get volumes.longhorn.io -o custom-columns=\\\n    NAME:.metadata.name,ROBUSTNESS:.status.robustness,\\\n    REPLICAS:.spec.numberOfReplicas,NODE:.status.currentNodeID\nNAME      ROBUSTNESS  REPLICAS  NODE\nevidence  healthy     3         worker-1\nreports   healthy     1         worker-2",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "reports asked for one replica, so its only copy is on worker-2",
+              true,
+              "healthy means every requested replica works, and one requested replica means there is no other copy, so draining worker-2 would take the volume's only data offline."
+            ],
+            [
+              "reports is degraded and must finish a rebuild before any drain",
+              false,
+              "ROBUSTNESS reads healthy; the volume has every replica it asked for, and it asked for only one."
+            ],
+            [
+              "evidence is blocking the drain because it has three replicas to move",
+              false,
+              "evidence has three replicas and is healthy, so other nodes keep copies when worker-2 goes down."
+            ],
+            [
+              "worker-2 is out of disk space, so its replicas cannot be moved",
+              false,
+              "This table shows robustness and placement, not disk use, and nothing in it points at a full disk."
+            ]
+          ]
+        },
+        {
+          "evidence": "reports holds a small reporting database. worker-1 and worker-3\neach have room for another replica.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Add a second replica for reports, wait for healthy, then drain",
+              true,
+              "Once another node holds a healthy copy, worker-2 no longer has the last one, so Longhorn lets the drain proceed with no window where the volume has no working copy."
+            ],
+            [
+              "Change node-drain-policy to always-allow for this drain",
+              false,
+              "That finishes the drain by taking the only copy offline, which is the data-loss case the default policy exists to stop."
+            ],
+            [
+              "Delete the reports volume now and restore it after the drain",
+              false,
+              "Deleting the only copy to make a drain easier risks the data for no reason when a second replica fits on the other nodes."
+            ],
+            [
+              "Cordon worker-1 instead so the replicas settle on worker-3",
+              false,
+              "Cordoning another node changes nothing about where reports keeps its only copy."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Backup Target Shows Unavailable",
+      "stages": [
+        {
+          "evidence": "The team moved backups to a self-hosted S3-compatible store.\nNo new backups have appeared since.\n\n$ kubectl -n longhorn-system get backuptargets.longhorn.io\nNAME      URL                             AVAILABLE\ndefault   s3://longhorn-backups@us-east-1/   false",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Read the target's conditions with kubectl describe",
+              true,
+              "kubectl describe backuptargets.longhorn.io default shows the conditions, which carry the reason Longhorn cannot use the target and separate a credential problem from a trust, address or bucket problem before you change anything."
+            ],
+            [
+              "Recreate the credentials Secret with the same values",
+              false,
+              "The same values give the same result, and you have not learned what Longhorn objected to."
+            ],
+            [
+              "Create a new bucket in case someone deleted the old one",
+              false,
+              "A missing bucket is only one possible cause, and a new bucket starts a second backup chain beside the old one."
+            ],
+            [
+              "Test the store's URL with curl from your own laptop",
+              false,
+              "Your laptop may trust certificates and reach networks the nodes cannot; what matters is reachability from inside the cluster."
+            ]
+          ]
+        },
+        {
+          "evidence": "conditions:\n  - type: Unavailable\n    reason: BackupTargetUnavailable\n    message: x509: certificate signed by unknown authority",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "Longhorn does not trust the store's certificate authority",
+              true,
+              "The message is a TLS trust failure: the connection reached the store, but Longhorn has no copy of the private CA that issued its certificate."
+            ],
+            [
+              "The access key or secret key in the Secret is wrong",
+              false,
+              "The store rejects a bad key after the TLS handshake with an access-denied style error; this failed during the handshake."
+            ],
+            [
+              "The bucket named in the target URL does not exist",
+              false,
+              "The store reports a missing bucket after it makes a trusted connection, not as a certificate error."
+            ],
+            [
+              "The poll interval is too short for the store to answer",
+              false,
+              "pollInterval only sets how often Longhorn reads the target again; it cannot cause a certificate error."
+            ]
+          ]
+        },
+        {
+          "evidence": "The store's certificate comes from a private certificate authority.\nThe credentials Secret holds AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY\nand AWS_ENDPOINTS, and nothing else.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Add the CA certificate to the Secret as AWS_CERT",
+              true,
+              "AWS_CERT is the key Longhorn reads to trust a private CA. Afterwards, check that AVAILABLE reads true, which proves the fix took effect."
+            ],
+            [
+              "Switch the backup target to NFS to avoid certificates",
+              false,
+              "That abandons the S3 store and its backup chain instead of adding the one missing trust setting."
+            ],
+            [
+              "Turn off certificate checking for this backup target",
+              false,
+              "That removes the protection the check exists for, so anyone who can intercept the traffic could pose as the store."
+            ],
+            [
+              "Set VIRTUAL_HOSTED_STYLE to true in the same Secret",
+              false,
+              "That key changes how the bucket appears in the address; it has nothing to do with which certificate authority Longhorn trusts."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "A Storage Node's Disk Fills After a Reboot",
+      "stages": [
+        {
+          "evidence": "worker-2 was rebooted for patching last night. This morning\nLonghorn shows its disk unschedulable, and the host logs\nshow No space left on device for system services.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Check which disk /var/lib/longhorn sits on with findmnt",
+              true,
+              "The host's own services are out of space, which suggests replicas are filling the root disk; findmnt shows whether the data path still sits on the dedicated disk after the reboot."
+            ],
+            [
+              "Delete the oldest snapshots on worker-2 to free space",
+              false,
+              "Snapshots may use space, but deleting them first throws away rollback points without checking whether the data path is even on the right disk."
+            ],
+            [
+              "Add a new storage node to the cluster to take the load",
+              false,
+              "A new node frees nothing on worker-2, and the host's system services are failing now."
+            ],
+            [
+              "Lower the free-space minimum so scheduling resumes",
+              false,
+              "That puts more replicas on a disk that is already full and removes the room a rebuild needs."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ findmnt --target /var/lib/longhorn --output TARGET,SOURCE,FSTYPE\nTARGET  SOURCE      FSTYPE\n/       /dev/sda1   ext4",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "The data disk did not mount, so replicas fill the root disk",
+              true,
+              "TARGET is / and SOURCE is the root device, so /var/lib/longhorn is an ordinary directory on the operating system disk instead of the dedicated data disk."
+            ],
+            [
+              "The data disk is mounted but too small for the replicas",
+              false,
+              "If the dedicated disk were mounted, TARGET would be its own mount point, not /."
+            ],
+            [
+              "Rebuild traffic after the reboot is filling the data disk",
+              false,
+              "Rebuilds add data, but they cannot change which device the data path lives on."
+            ],
+            [
+              "The snapshot limit of 250 per volume was reached on worker-2",
+              false,
+              "Reaching the limit stops new snapshots; it does not move the data path to another file system."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ lsblk\nNAME   SIZE  MOUNTPOINT\nsda     40G\n└sda1   40G  /\nsdb    500G\n\nsdb, the data disk, holds an ext4 file system but is mounted nowhere.\nReplicas written since the reboot sit in /var/lib/longhorn on sda1.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Evict the replicas from this disk, then mount sdb persistently",
+              true,
+              "Eviction moves the replicas written to the root disk to other nodes safely, and a mount that comes back at every boot puts each future replica on the disk meant to hold it."
+            ],
+            [
+              "Mount sdb over /var/lib/longhorn and leave the replicas be",
+              false,
+              "Mounting over a directory hides what is already in it, so the replicas written since the reboot vanish from Longhorn's view and their data is stranded on the root disk."
+            ],
+            [
+              "Add a snapshot-cleanup recurring job and leave the mount as it is",
+              false,
+              "Cleanup frees some space on the root disk, but replicas keep landing on the operating system disk and the next fill takes the host down again."
+            ],
+            [
+              "Lower the free-space minimum so scheduling resumes on the root disk",
+              false,
+              "That keeps replicas on a 40 GiB operating system disk that was never meant to hold them."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A StorageClass That Keeps One Copy",
+      "context": "This class is for data that must survive any one node failing. A node died, and every volume made from this class went faulted with no copy left.",
+      "lines": [
+        "apiVersion: storage.k8s.io/v1",
+        "kind: StorageClass",
+        "metadata:",
+        "  name: pfm-longhorn",
+        "provisioner: driver.longhorn.io",
+        "allowVolumeExpansion: true",
+        "reclaimPolicy: Retain",
+        "volumeBindingMode: Immediate",
+        "parameters:",
+        "  numberOfReplicas: \"1\"",
+        "  fsType: \"ext4\""
+      ],
+      "bad": 9,
+      "why": "numberOfReplicas is how many copies Longhorn keeps, each on a separate node. With one copy, losing that node loses the volume; three copies let one node fail while two keep serving and the third rebuilds.",
+      "fix": "  numberOfReplicas: \"3\""
+    },
+    {
+      "title": "A StorageClass That Deletes Data With Its Claim",
+      "context": "This class is for data the team must not lose to a mistaken delete. Someone deleted a claim by accident, and Longhorn deleted its volume and data with it.",
+      "lines": [
+        "apiVersion: storage.k8s.io/v1",
+        "kind: StorageClass",
+        "metadata:",
+        "  name: pfm-longhorn",
+        "provisioner: driver.longhorn.io",
+        "allowVolumeExpansion: true",
+        "reclaimPolicy: Delete",
+        "volumeBindingMode: Immediate",
+        "parameters:",
+        "  numberOfReplicas: \"3\"",
+        "  fsType: \"ext4\""
+      ],
+      "bad": 6,
+      "why": "reclaimPolicy decides what happens to the volume when its claim goes away. Delete removes the Longhorn volume and its data with the claim; Retain keeps the volume so a mistaken delete can be undone, at the cost of cleaning up unused volumes yourself.",
+      "fix": "reclaimPolicy: Retain"
+    },
+    {
+      "title": "A Backup Class That Never Leaves the Cluster",
+      "context": "Snapshots requested through the longhorn-backup class become ready, but nothing new ever reaches the backup target outside the cluster.",
+      "lines": [
+        "apiVersion: snapshot.storage.k8s.io/v1",
+        "kind: VolumeSnapshotClass",
+        "metadata:",
+        "  name: longhorn-backup",
+        "driver: driver.longhorn.io",
+        "deletionPolicy: Delete",
+        "parameters:",
+        "  type: snap"
+      ],
+      "bad": 7,
+      "why": "The type parameter tells Longhorn what a VolumeSnapshot means: snap keeps an in-cluster snapshot inside the replicas, which is lost with them, while bak copies it to the backup target outside the cluster.",
+      "fix": "  type: bak"
+    },
+    {
+      "title": "A Recurring Job That Skips the Volume It Must Protect",
+      "context": "The nightly backup job runs without error, but the attached evidence volume's LAST_BACKUP time never changes. The evidence volume has no recurring job labels and no groups of its own.",
+      "lines": [
+        "apiVersion: longhorn.io/v1beta2",
+        "kind: RecurringJob",
+        "metadata:",
+        "  name: nightly-backup",
+        "  namespace: longhorn-system",
+        "spec:",
+        "  cron: \"0 2 * * *\"",
+        "  task: \"backup\"",
+        "  groups:",
+        "    - production",
+        "  retentionPolicy: count-based",
+        "  retain: 14",
+        "  concurrency: 2"
+      ],
+      "bad": 9,
+      "why": "A volume with no recurring job of its own joins the default group automatically, so a job aimed at default covers it. A job aimed only at production covers only volumes someone put in that group, and nothing reports an error.",
+      "fix": "    - default",
+      "level": "advanced"
+    },
+    {
+      "title": "A Backup Target URL Without a Region",
+      "context": "The values apply cleanly with helm upgrade, the credentials and bucket are correct, and the store ignores regions, but the default backup target never reads AVAILABLE true.",
+      "lines": [
+        "# backup-values.yaml",
+        "# Default backup target for the longhorn release.",
+        "defaultBackupStore:",
+        "  backupTarget: s3://longhorn-backups/",
+        "  backupTargetCredentialSecret: longhorn-backup-credentials",
+        "  pollInterval: 300"
+      ],
+      "bad": 3,
+      "why": "Longhorn reads an S3 target as s3://<bucket>@<region>/<path>. A store that ignores regions still needs a placeholder region in the URL, or the target does not parse into something Longhorn can use.",
+      "fix": "  backupTarget: s3://longhorn-backups@us-east-1/",
+      "level": "advanced"
+    },
+    {
+      "title": "A Deployment That Deadlocks on Its Own Volume",
+      "context": "The writer Deployment mounts one ReadWriteOnce Longhorn claim. After a change to the pod template, the new pod lands on another node and waits in ContainerCreating with a Multi-Attach error, while the old pod keeps running and the rollout never finishes.",
+      "lines": [
+        "apiVersion: apps/v1",
+        "kind: Deployment",
+        "metadata:",
+        "  name: writer",
+        "  namespace: pfm-storage",
+        "spec:",
+        "  replicas: 1",
+        "  strategy:",
+        "    type: RollingUpdate",
+        "  selector:",
+        "    matchLabels:",
+        "      app: writer"
+      ],
+      "bad": 8,
+      "why": "RollingUpdate keeps the old pod until the new one is ready, but a ReadWriteOnce volume attaches to one node at a time, so the new pod can never get it. Recreate stops the old pod first, which frees the volume.",
+      "fix": "    type: Recreate",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Before installing Longhorn, check every node for missing packages and services, without changing anything.",
+      "base": [
+        "./longhornctl",
+        "check",
+        "preflight"
+      ],
+      "flags": [],
+      "extras": [
+        "install",
+        "verify",
+        "status"
+      ],
+      "why": "Most install failures are node failures. check preflight runs a short-lived DaemonSet that reports missing packages and stopped services before any volume depends on them; install preflight would change the nodes."
+    },
+    {
+      "prompt": "The claim named reports in namespace pfm-storage is still Pending. Read its events to learn why.",
+      "base": [
+        "kubectl",
+        "describe",
+        "pvc",
+        "reports"
+      ],
+      "flags": [
+        "-n pfm-storage"
+      ],
+      "extras": [
+        "get",
+        "logs",
+        "pv"
+      ],
+      "why": "describe prints the claim's events, which name what blocked it, such as no node with room for a replica. get only repeats that the claim is Pending, and a Pending claim has no volume yet."
+    },
+    {
+      "prompt": "Drain worker-2 for maintenance through the normal eviction checks, leaving DaemonSet pods such as Longhorn's own in place.",
+      "base": [
+        "kubectl",
+        "drain",
+        "worker-2"
+      ],
+      "flags": [
+        "--ignore-daemonsets"
+      ],
+      "extras": [
+        "--disable-eviction",
+        "--force",
+        "uncordon"
+      ],
+      "why": "Drain evicts through the eviction API, which lets Longhorn block it while the node holds a volume's last healthy replica. --disable-eviction and --force both skip a safety check that this drain needs to keep."
+    },
+    {
+      "prompt": "Print a table of Longhorn's own record of each node, showing whether its disks can take a replica.",
+      "base": [
+        "kubectl",
+        "get",
+        "nodes.longhorn.io"
+      ],
+      "flags": [
+        "-n longhorn-system"
+      ],
+      "extras": [
+        "nodes",
+        "describe",
+        "volumes.longhorn.io"
+      ],
+      "why": "The plain nodes resource only says whether a node runs pods. Longhorn's nodes resource adds ALLOWSCHEDULING and SCHEDULABLE, which say whether its disks can take a replica; describe prints a long report, not a table."
+    },
+    {
+      "prompt": "Print a short table of Longhorn's backup targets with their AVAILABLE column.",
+      "base": [
+        "kubectl",
+        "get",
+        "backuptargets.longhorn.io"
+      ],
+      "flags": [
+        "-n longhorn-system"
+      ],
+      "extras": [
+        "describe",
+        "backups.longhorn.io",
+        "settings.longhorn.io"
+      ],
+      "why": "get prints one line per target, and AVAILABLE answers whether Longhorn can use it. If it reads false, describe on the same resource shows the reason."
+    },
+    {
+      "prompt": "After a reboot, find out which file system /var/lib/longhorn sits on, with its source device.",
+      "base": [
+        "findmnt"
+      ],
+      "flags": [
+        "--target /var/lib/longhorn",
+        "--output TARGET,SOURCE,FSTYPE"
+      ],
+      "extras": [
+        "--fstab",
+        "--verify",
+        "df"
+      ],
+      "why": "--target reports the mount that holds the path. If TARGET reads / instead of the data disk's mount point, the data disk did not mount and replicas are filling the root disk.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "List the replicas of the volume named evidence to see which node each one lives on.",
+      "base": [
+        "kubectl",
+        "get",
+        "replicas.longhorn.io"
+      ],
+      "flags": [
+        "-n longhorn-system",
+        "-l longhornvolume=evidence"
+      ],
+      "extras": [
+        "volumes.longhorn.io",
+        "describe",
+        "-l app=evidence"
+      ],
+      "why": "Longhorn labels each replica with longhornvolume and the volume's name, not with the app's labels, so that selector is how you confirm the copies sit on separate nodes before you drain one.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Attach the nightly-backup recurring job to the volume named evidence alone, without putting it in a group.",
+      "base": [
+        "kubectl",
+        "label",
+        "volumes.longhorn.io",
+        "evidence",
+        "recurring-job.longhorn.io/nightly-backup=enabled"
+      ],
+      "flags": [
+        "-n longhorn-system"
+      ],
+      "extras": [
+        "annotate",
+        "groups",
+        "--overwrite"
+      ],
+      "why": "A recurring job reaches volumes by group or by label; a label on one volume attaches the job to that volume and no other.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "You confirmed the node under the stuck pod writer-7d9f is powered off. Remove the pod so the volume can attach elsewhere.",
+      "base": [
+        "kubectl",
+        "delete",
+        "pod",
+        "writer-7d9f"
+      ],
+      "flags": [
+        "-n pfm-storage",
+        "--force",
+        "--grace-period=0"
+      ],
+      "extras": [
+        "drain",
+        "--cascade=orphan",
+        "--wait=false"
+      ],
+      "why": "Kubernetes keeps a ReadWriteOnce volume on the failed node until it knows the old writer stopped. Forcing the delete tells it so, which is safe only once you know the node is off.",
+      "level": "advanced"
+    }
+  ]
+}
