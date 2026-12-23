@@ -1,7 +1,11 @@
-import re, sys, json, pathlib, ipaddress
+import os, re, sys, json, pathlib, ipaddress
 D = pathlib.Path(sys.argv[1])
 SKIP = {"index", "complete"}
-SENS = None
+# Words this library must not contain are kept out of the repository. Put one pattern per
+# line in scripts/private_words.txt (ignored by git) or name a file in PFM_PRIVATE_WORDS.
+_WORDS = pathlib.Path(os.environ.get("PFM_PRIVATE_WORDS", pathlib.Path(__file__).with_name("private_words.txt")))
+_LIST = [w.strip() for w in _WORDS.read_text().splitlines() if w.strip()] if _WORDS.exists() else []
+SENS = r"\b(" + "|".join(_LIST) + r")\b" if _LIST else None
 TELLS = r"\b(delve|seamless(ly)?|robust|comprehensive|leverag(e|es|ing)|in conclusion|it'?s worth noting|game[- ]changer|unlock|empower|simply|utiliz(e|es|ing)|cutting[- ]edge|plethora|myriad)\b"
 SHIP = r"\b(hull|planet|flight school|the captain|one ship)\b"
 LOWER = {"a","an","the","and","or","of","to","in","on","for","with","at","by","from","vs","as","nor","but","into","per","via","is"}
@@ -38,7 +42,7 @@ for f in sorted(D.glob("*.md")):
     r["checked_date"] = max(ds) if ds else None
     src = re.search(r"## Sources\n(.+)$", t, re.S)
     r["source_links"] = len(re.findall(r"https?://", src.group(1))) if src else 0
-    r["sensitive"] = sorted(set(x.lower() for x in re.findall(SENS, body, re.I)))
+    r["sensitive"] = sorted(set((x if isinstance(x, str) else x[0]).lower() for x in re.findall(SENS, body, re.I))) if SENS else []
     # Inline code holds command and flag names (`restic unlock`), not prose.
     prose = re.sub(r"`[^`\n]*`", "", body)
     r["tells"] = sorted(set(x[0].lower() if isinstance(x, tuple) else x.lower() for x in re.findall(TELLS, prose, re.I)))
