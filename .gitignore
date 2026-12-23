@@ -36,3 +36,6 @@ public/field-manuals/epub/
 test-results/
 playwright-report/
 coverage/
+
+# Local list of words the manuals must not contain; never committed.
+scripts/private_words.txt
