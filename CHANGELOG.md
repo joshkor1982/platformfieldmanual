@@ -37,11 +37,11 @@ This edition adds Builder Labs: 26 labs where you build a working system on a di
 - GitHub and About sit at the right end of the menu, beside the language menu and the theme switch.
 - The red tag under the logo is one width on every page, and Games and the CLI page open with the same title line as the other pages.
 - The red keys under a cover no longer glow red.
-- The rings around the home page logo are redrawn: faint at the back and strong at the front, one twin ring, one ring of fine ticks, and a short red trail behind each moving point. The rings pass behind the logo and stop short of its letters.
+- The home page logo keeps its pulsing stars and drops the rings that turned behind it.
 
 ### Fixed
 
-- Home page on a phone: the rings around the logo no longer run off both edges of the screen.
+- Home page on a phone: the stars around the logo no longer run off both edges of the screen.
 - Manuals: corrections in Secrets, Helm, Kyverno, cert-manager, Kubernetes and Flux found while building the labs.
 
 ## [2.0.0] - 2026-12-22
