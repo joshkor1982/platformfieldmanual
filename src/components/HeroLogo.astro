@@ -26,7 +26,15 @@ const star = (s) => `M0,${-s} Q0,0 ${s},0 Q0,0 0,${s} Q0,0 ${-s},0 Q0,0 0,${-s} 
         <stop offset=".55" stop-color="currentColor" stop-opacity=".45" />
         <stop offset="1" stop-color="currentColor" stop-opacity=".85" />
       </linearGradient>
+      <!-- The rings stop a little short of the logo and pass behind it: this mask
+           hides them over the logo's box, with a soft edge. -->
+      <filter id="pfmSoft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="9" /></filter>
+      <mask id="pfmBehind" maskUnits="userSpaceOnUse" x="-560" y="-320" width="1120" height="640">
+        <rect x="-560" y="-320" width="1120" height="640" fill="#fff" />
+        <rect x="-366" y="-132" width="732" height="264" rx="40" fill="#000" filter="url(#pfmSoft)" />
+      </mask>
     </defs>
+    <g mask="url(#pfmBehind)">
     {ORBITS.map((o) => (
       <g transform={`rotate(${o.turn})`}>
         <ellipse class:list={['ring', o.kind]} rx={o.rx} ry={o.ry} />
@@ -36,6 +44,7 @@ const star = (s) => `M0,${-s} Q0,0 ${s},0 Q0,0 0,${s} Q0,0 ${-s},0 Q0,0 0,${-s} 
         <circle r="6.5" style={`offset-path: path('${path(o)}'); animation-duration: ${o.time}s; animation-delay: ${o.start}s`} />
       </g>
     ))}
+    </g>
     {STARS.map(([x, y, s, delay]) => (
       <g transform={`translate(${x} ${y})`}><path class="star" d={star(s)} style={`animation-delay: ${delay}s`} /></g>
     ))}
