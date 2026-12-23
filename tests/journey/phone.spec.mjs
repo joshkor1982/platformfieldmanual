@@ -33,3 +33,37 @@ test('on a phone, a game page hides the small logo so the game has the screen', 
   await expect(page.locator('.gm-logo.small')).toBeHidden();
   await expect(page.locator('h1')).toBeInViewport();
 });
+
+test('on a phone, a flipped flash card keeps its verdict, its answer and its Learn More key inside the card', async ({ page }) => {
+  await page.goto('/flashcards/ansible/');
+  const start = page.locator('#fcStartBtns button').first();
+  if (await start.isVisible()) await start.tap();
+  for (let card = 1; card <= 6; card++) {
+    await page.locator('.fc-choice').first().tap();
+    await expect(page.locator('#fcCard')).toHaveClass(/is-flipped/);
+    await expect(page.locator('#fcNext')).toBeVisible();
+    const spill = await page.evaluate(() => {
+      const face = document.querySelector('.fc-back').getBoundingClientRect();
+      const parts = [...document.querySelectorAll('.fc-back > *')].filter((el) => !el.hidden && el.offsetParent !== null);
+      return Math.max(...parts.map((el) => { const box = el.getBoundingClientRect(); return Math.max(face.top - box.top, box.bottom - face.bottom); }));
+    });
+    expect(spill, `card ${card} content outside the card, in pixels`).toBeLessThanOrEqual(0);
+    await page.locator('#fcNext').tap();
+    await expect(page.locator('#fcCard')).not.toHaveClass(/is-flipped/);
+  }
+});
+
+test('on a phone, the closing note of a one-pager sits straight with room under it', async ({ page }) => {
+  await page.goto('/onepagers/helm/');
+  const note = page.locator('.op-sticky');
+  await note.scrollIntoViewIfNeeded();
+  expect(await note.evaluate((el) => getComputedStyle(el).transform)).toBe('none');
+  const gap = await page.evaluate(() => {
+    const box = document.querySelector('.op-nuggets').getBoundingClientRect();
+    const tag = document.querySelector('.op-sticky').getBoundingClientRect();
+    return { below: box.bottom - tag.bottom, left: tag.left - box.left, right: box.right - tag.right };
+  });
+  expect(gap.below, 'space under the note').toBeGreaterThanOrEqual(8);
+  expect(gap.left, 'note stays inside its box on the left').toBeGreaterThanOrEqual(0);
+  expect(gap.right, 'note stays inside its box on the right').toBeGreaterThanOrEqual(0);
+});

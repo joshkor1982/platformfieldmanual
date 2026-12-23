@@ -118,10 +118,12 @@ const cards = deck.cards.map((c) => ({ logo: '', note: '', ...c, ...(deck.icon !
       .fc-bar #fcScore { color: var(--fg-strong); font-weight: 600; }
       .fc-bar #fcBest { color: var(--brand-gold); }
       .fc-stage { perspective: 1400px; max-width: 40rem; margin: 0 auto 1.5rem; }
-      .fc-card { position: relative; height: 19rem; transform-style: preserve-3d; transition: transform .55s cubic-bezier(.2,.7,.2,1); }
+      /* Both faces share one grid cell, so the card grows to fit its taller face
+         and a long answer never spills out of it. */
+      .fc-card { position: relative; display: grid; min-height: 19rem; transform-style: preserve-3d; transition: transform .55s cubic-bezier(.2,.7,.2,1); }
       .fc-card.is-flipped { transform: rotateY(180deg); }
       .pfm .tile-icon.fc-logo { width: 32px; height: 32px; background: var(--accent); -webkit-mask: var(--logo) center / contain no-repeat; mask: var(--logo) center / contain no-repeat; }
-      .fc-face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .6rem; padding: 1.5rem; text-align: center; background: var(--bg-raised); border: 2px solid var(--fg-strong); border-radius: 22px 22px 22px 6px; box-shadow: 5px 5px 0 var(--accent); }
+      .fc-face { grid-area: 1 / 1; min-width: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .6rem; padding: 1.5rem; text-align: center; background: var(--bg-raised); border: 2px solid var(--fg-strong); border-radius: 22px 22px 22px 6px; box-shadow: 5px 5px 0 var(--accent); }
       .fc-back { transform: rotateY(180deg); }
       .fc-back h2 { font-size: 1.3rem !important; }
       .fc-face h2 { margin: 0; font-size: 1.7rem; color: var(--fg-strong); }
@@ -146,7 +148,7 @@ const cards = deck.cards.map((c) => ({ logo: '', note: '', ...c, ...(deck.icon !
       .fc-note { margin: .2rem 0 0; font-size: .95rem; line-height: 1.45; color: var(--fg-body); max-width: 34rem; }
       .fc-missed p { margin: .25rem 0 0; color: var(--fg-muted); font-size: .92rem; }
       .fc-choices { display: grid; grid-template-columns: 1fr 1fr; gap: .9rem; max-width: 60rem; margin: 0 auto; }
-      @media (max-width: 760px) { .fc-choices { grid-template-columns: 1fr; } .fc-card { height: 24rem; } }
+      @media (max-width: 760px) { .fc-choices { grid-template-columns: 1fr; } .fc-card { min-height: 20rem; } .fc-face { padding: 1.25rem 1.1rem; } }
       .fc-choice { display: flex; gap: .7rem; align-items: flex-start; text-align: left; font: inherit; color: var(--fg-body); background: var(--bg-page); border: 2px solid var(--fg-strong); border-radius: 16px; padding: .85rem 1rem; cursor: pointer; box-shadow: 3px 3px 0 var(--accent); transition: transform .08s, box-shadow .08s; }
       .fc-choice:hover:not(:disabled), .fc-choice:focus-visible { transform: translate(-1px,-1px); box-shadow: 5px 5px 0 var(--accent); }
       .fc-choice.is-pressed { transform: translate(3px, 3px); box-shadow: none; }
