@@ -12,7 +12,7 @@ Download the [cert-manager PDF](/field-manuals/cert_manager.pdf) for offline use
 
 This manual covers running cert-manager on Kubernetes: installing and upgrading it, issuing certificates from a private CA and from Let's Encrypt, requesting certificates from Ingress and Gateway resources, distributing trust with trust-manager, making applications pick up renewed certificates, rotating a CA issuer, monitoring, backup, running disconnected, and tracing a failed issuance. It assumes you can read a certificate with `openssl`, as taught in the [TLS and Certificates Field Manual](/docs/tls_certificates/), and that you know [Kubernetes](/docs/kubernetes/) and [Helm](/docs/helm/). CA hierarchy design and client certificates belong to the [mTLS and X.509 Field Manual](/docs/mtls_x509/); workload identity at scale belongs to the [SPIRE Field Manual](/docs/spire/). For a first install, start at [Deploy cert-manager](#deploy-cert-manager). For a certificate that will not become Ready, go straight to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
-It was written against **cert-manager 1.21.3**, released 2026-10-23. The 1.21 series (first released 2026-07-08) supports Kubernetes 1.33 to 1.36; the 1.20 series (1.20.5, released 2026-10-28) remains supported for Kubernetes 1.32 to 1.35 until 1.22 ships. It also uses **cmctl 2.6.2** (released 2026-10-27) and **trust-manager 0.26.0** (released 2026-10-27). Every command, field and Helm value was checked against the cert-manager documentation and release notes on 2026-12-12. The private CA examples are a lab starting point; a production CA needs the design work in the mTLS manual. The `$` is the shell prompt; do not type it.
+It was written against **cert-manager 1.21.3**, released 2026-10-23. The 1.21 series (first released 2026-07-08) supports Kubernetes 1.33 to 1.36; the 1.20 series (1.20.5, released 2026-10-28) supported Kubernetes 1.32 to 1.35 and left support when 1.22.0 shipped on 2026-12-17. It also uses **cmctl 2.6.2** (released 2026-10-27) and **trust-manager 0.26.0** (released 2026-10-27). Every command, field and Helm value was checked against the cert-manager documentation and release notes on 2026-12-12. The private CA examples are a lab starting point; a production CA needs the design work in the mTLS manual. The `$` is the shell prompt; do not type it.
 
 ## Purpose and Scope
 
@@ -39,7 +39,7 @@ Five resource types carry the work, and a failure always sits in one of them:
 The output is a Secret of type `kubernetes.io/tls` with three keys: `tls.crt` (the leaf followed by intermediates), `tls.key` (the private key) and, for most issuers, `ca.crt` (the issuing CA). The figure shows how one issuance walks from the Certificate to that Secret.
 
 <figure class="pfm-fig">
-  <img class="fig-l" src="/diagrams/cert_manager-light.svg" alt="How cert-manager issues one certificate. You apply a Certificate and an Issuer or ClusterIssuer. 1: the controller creates a CertificateRequest from the Certificate. 2: the CertificateRequest is signed through the issuer it names: a private CA, an ACME server such as Let's Encrypt, or Vault. For ACME only, the request also creates an Order, and the Order creates one Challenge per name, which the ACME server checks before it signs. 3: the controller writes the private key and the signed certificate into a Secret with the keys tls.crt, tls.key and ca.crt. 4: an Ingress, Gateway or pod mounts that Secret. At two-thirds of the lifetime the controller repeats the chain. A stuck certificate is traced in the same order, stopping at the first resource that reports a problem." width="760" height="376" loading="lazy" />
+  <img class="fig-l" src="/diagrams/cert_manager-light.svg" alt="How cert-manager issues one certificate. You apply a Certificate and an Issuer or ClusterIssuer. 1: the controller creates a CertificateRequest from the Certificate. 2: the CertificateRequest is signed through the issuer it names: a private CA, an ACME server such as Let's Encrypt, or Vault. For ACME only, the request also creates an Order, and the Order creates one Challenge per name, which the ACME server checks before it signs. 3: the controller writes the private key and the signed certificate into a Secret with the keys tls.crt and tls.key, plus ca.crt for issuers that return their CA, which ACME issuers do not. 4: an Ingress, Gateway or pod mounts that Secret. At two-thirds of the lifetime the controller repeats the chain. A stuck certificate is traced in the same order, stopping at the first resource that reports a problem." width="760" height="376" loading="lazy" />
   <img class="fig-d" src="/diagrams/cert_manager-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
   <figcaption>Every issuance passes through the red cards in order, and ACME issuers add an Order and Challenges. When a certificate is stuck, walk the same order and stop at the first resource that reports a problem.</figcaption>
 </figure>
@@ -625,7 +625,7 @@ Do not delete the destination Secret to force renewal: that removes a working ce
 
 ### HTTP-01 Challenge Stays Pending
 
-Symptom: the Challenge reports `Waiting for http-01 challenge propagation`. cert-manager runs a self-check, fetching the token itself, before it asks the CA to validate. In order of likelihood:
+Symptom: the Challenge reports a reason that starts `Waiting for HTTP-01 challenge propagation`, followed by what the self-check got. cert-manager runs a self-check, fetching the token itself, before it asks the CA to validate. In order of likelihood:
 
 1. The solver's Ingress uses the wrong ingress class.
 2. A firewall or load balancer blocks port 80.
@@ -654,7 +654,7 @@ If the outside fetch fails, fix the ingress class, firewall or DNS. If the outsi
 
 ### DNS-01 Challenge Stays Pending
 
-Symptom: the Challenge reports `Waiting for dns-01 challenge propagation`. In order of likelihood: the DNS provider credentials are wrong or lack permission, the solver targets the wrong zone, or the cluster's resolver returns stale or filtered answers.
+Symptom: the Challenge reports a reason that starts `Waiting for DNS-01 challenge propagation`. In order of likelihood: the DNS provider credentials are wrong or lack permission, the solver targets the wrong zone, or the cluster's resolver returns stale or filtered answers.
 
 Find the authoritative name servers for the zone:
 
@@ -696,7 +696,7 @@ Symptom: you added `cert-manager.io/cluster-issuer` or `cert-manager.io/issuer` 
 2. For a Gateway, Gateway API support is not enabled, or cert-manager started before the Gateway API CRDs existed.
 3. The annotation name is misspelled, so cert-manager ignores it.
 
-Read the events on the routing object; cert-manager records an event when it creates a Certificate or rejects the annotations:
+Read the events on the routing object; cert-manager records an event when it creates or updates a Certificate or cannot parse an annotation. A value the API server rejects shows only in the controller log, and a misspelled annotation leaves no trace:
 
 ```console
 $ kubectl describe ingress <ingress-name> -n <namespace>

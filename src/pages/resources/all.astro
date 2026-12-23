@@ -1,0 +1,128 @@
+---
+import GamesLogo from '../../components/GamesLogo.astro';
+import HeadStars from '../../components/HeadStars.astro';
+// Every Cool Resources pick, A to Z, laid out like the All Manuals shelf:
+// a letter row to jump with, then one group of cards per letter.
+import '../../styles/fonts.css';
+import '../../styles/pro.css';
+import SiteNav from '../../components/SiteNav.astro';
+import SiteFooter from '../../components/SiteFooter.astro';
+import PageHead from '../../components/PageHead.astro';
+import CategoryIcon from '../../components/CategoryIcon.astro';
+import { pageLanguage } from '../../lib/i18n.mjs';
+import { PICKS, iconFor } from '../../lib/resources.mjs';
+
+const letterOf = (name: string) => { const c = name.trim().charAt(0).toUpperCase(); return /[A-Z]/.test(c) ? c : '#'; };
+const sorted = [...PICKS].sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+const groups: { letter: string; picks: typeof sorted }[] = [];
+for (const p of sorted) {
+  const letter = letterOf(p.name);
+  const last = groups[groups.length - 1];
+  if (last && last.letter === letter) last.picks.push(p); else groups.push({ letter, picks: [p] });
+}
+const present = new Set(groups.map((g) => g.letter));
+const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+const { lang, t: tr, link } = pageLanguage(Astro.url);
+---
+<!doctype html>
+<html lang={lang} class="pfm" data-theme="light">
+  <head>
+    <PageHead title={tr('Cool Resources') + ', A to Z | Platform Field Manual'} description={tr('Tools, tricks, dashboards, training and communities that make platform engineering and SRE work faster.')} />
+  </head>
+  <body class="pfm">
+    <SiteNav />
+    <main id="main">
+      <div class="page">
+        <GamesLogo word="COOL RESOURCES" />
+        {lang !== 'en' && <p lang={lang} class="band-sub">{tr('This content is in English.')}</p>}
+        <nav class="crumb" aria-label={tr('Breadcrumb')}><a href={link('/')}>Home</a> <span>/</span> <a href={link('/resources/')}>{tr('Cool Resources')}</a> <span>/</span> A to Z</nav>
+        <section class="band" aria-labelledby="allResHeading" style="padding-top: 8px">
+          <div class="band-head">
+            <h1 id="allResHeading">{tr('Cool Resources')}</h1>
+            <span class="rule" aria-hidden="true"></span>
+            <HeadStars />
+          </div>
+          <nav class="az-jump" aria-label={tr('Jump to a letter')}>
+            {alphabet.map((l) => present.has(l)
+              ? <a href={`#letter-${l}`}>{l}</a>
+              : <span aria-hidden="true">{l}</span>)}
+          </nav>
+          {groups.map((g) => (
+            <div class="az-group" id={`letter-${g.letter === '#' ? 'num' : g.letter}`}>
+              <div class="az-head">
+                <h3>{g.letter}</h3>
+                <span class="rule" aria-hidden="true"></span>
+                <HeadStars small />
+              </div>
+              <div class="pick-grid">
+                {g.picks.map((p) => (
+                  <a class="pick" href={link(`/resources/${p.areaKey}/${p.slug}/`)}>
+                    <CategoryIcon name={iconFor(p)} />
+                    <span class="pick-text">
+                      <span class="pick-name">{p.name}</span>
+                      <span lang="en" class="pick-what">{p.what}</span>
+                    </span>
+                  </a>
+                ))}
+              </div>
+            </div>
+          ))}
+        </section>
+      </div>
+    </main>
+    <SiteFooter />
+    <script>
+      // Tell the styles how tall the pinned header and key row are, at any width.
+      const nav = document.querySelector<HTMLElement>('.topnav');
+      const keys = document.querySelector<HTMLElement>('.az-jump');
+      if (nav && keys) {
+        const measure = () => {
+          const pinned = getComputedStyle(nav).position === 'sticky';
+          const root = document.documentElement.style;
+          root.setProperty('--nav-h', `${pinned ? nav.offsetHeight : 0}px`);
+          root.setProperty('--keys-h', `${keys.offsetHeight}px`);
+        };
+        measure();
+        const sizes = new ResizeObserver(measure);
+        sizes.observe(nav);
+        sizes.observe(keys);
+      }
+    </script>
+  </body>
+</html>
+
+<style>
+  .az-jump {
+    display: flex; flex-wrap: wrap; gap: 10px 8px;
+    position: sticky; top: var(--nav-h, 58px); z-index: 20;
+    margin: -6px -12px 16px; padding: 10px 12px 14px;
+    background: var(--bg-page); border-bottom: 1px solid var(--line-soft);
+  }
+  .az-jump a, .az-jump span {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 34px; height: 34px; padding: 0; border-radius: 8px;
+    font-family: var(--font-display); font-weight: 600; font-size: 15px;
+  }
+  .az-jump a { text-decoration: none; }
+  .az-jump a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .az-jump span { color: var(--fg-muted); opacity: .45; border: 1px solid var(--line-color); }
+  .az-group { scroll-margin-top: calc(var(--nav-h, 58px) + var(--keys-h, 59px) + 18px); margin-bottom: 34px; }
+  .az-head { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+  .az-head h3 { margin: 0; font-family: var(--font-display); font-size: 28px; color: var(--accent); min-width: 1.2em; }
+  .az-head .rule { flex: 1; height: 2px; background: var(--line-color); }
+  /* Phones: the site header scrolls away, and the keys become one row to swipe. */
+  @media (max-width: 760px) {
+    :global(.pfm .topnav) { position: static; }
+    .az-jump { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+    .az-jump::-webkit-scrollbar { display: none; }
+    .az-jump a, .az-jump span { flex: none; }
+  }
+  .pick-grid { display: grid; gap: 20px 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); margin-bottom: 28px; }
+  .pick { display: flex; align-items: flex-start; gap: 14px; padding: 14px 18px; text-decoration: none; }
+  .pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .pick-name { font-family: var(--font-display); font-size: 16px; color: var(--fg-strong); }
+  .pick :global(.tile-icon) { flex: none; width: 28px; height: 28px; margin: 1px 0 0; }
+  .pick :global(.tile-icon svg) { width: 26px; height: 26px; }
+  .pick-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .pick-what { font-size: 13.5px; color: var(--fg-muted); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+</style>

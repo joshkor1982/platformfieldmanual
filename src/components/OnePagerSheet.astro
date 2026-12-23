@@ -87,7 +87,7 @@ const star = (r) => `M0,${-r} Q0,0 ${r},0 Q0,0 0,${r} Q0,0 ${-r},0 Q0,0 0,${-r} 
     </div>
     <p class="op-sticky"><svg viewBox="-10 -10 20 20" aria-hidden="true"><path d={star(10)} /></svg><span set:html={rich(sheet.remember)} /></p>
   </footer>
-  <p class="op-sign" aria-hidden="true"><i></i><span>Platform Field Manual</span><svg viewBox="-10 -10 20 20"><path d={star(10)} /></svg><span>The Whole Subject on One Page</span><i></i></p>
+  <p class="op-sign" aria-hidden="true"><i></i><svg viewBox="-10 -10 20 20"><path d={star(10)} /></svg><span>Platform Field Manual</span><svg viewBox="-10 -10 20 20"><path d={star(10)} /></svg><i></i></p>
 </article>
 <script>
   // Fit each sheet to its page: size it a step at a time until its content
@@ -106,6 +106,25 @@ const star = (r) => `M0,${-r} Q0,0 ${r},0 Q0,0 0,${r} Q0,0 ${-r},0 Q0,0 0,${-r} 
       while (!over() && zoom < 1.5) set(zoom += 0.02);
       set(zoom -= 0.02);
     }
+    center(sheet);
+  };
+  // The red note sits midway between where the text really ends and the
+  // box's right edge. The text's edge differs on every sheet, so measure it.
+  const center = (sheet) => {
+    const box = sheet.querySelector('.op-nuggets'), note = box?.querySelector('.op-sticky'), text = box?.querySelector(':scope > div');
+    if (!box || !note || !text) return;
+    note.style.setProperty('--nudge', '0px');
+    let edge = 0;
+    for (const item of text.querySelectorAll('h2, li')) {
+      const range = document.createRange();
+      range.selectNodeContents(item);
+      for (const rect of range.getClientRects()) edge = Math.max(edge, rect.right);
+    }
+    const zoom = parseFloat(getComputedStyle(sheet).zoom) || 1;
+    const at = note.getBoundingClientRect(), inner = box.getBoundingClientRect().right - box.clientLeft * zoom;
+    // The note's offset shadow (3px) counts as part of it on the right.
+    const left = at.left - edge, right = inner - at.right - 3 * zoom;
+    note.style.setProperty('--nudge', `${((right - left) / 2 / zoom).toFixed(1)}px`);
   };
   const sheets = document.querySelectorAll('.op-sheet.op-visual');
   const seen = new IntersectionObserver((entries) => {
@@ -217,8 +236,6 @@ const star = (r) => `M0,${-r} Q0,0 ${r},0 Q0,0 0,${r} Q0,0 ${-r},0 Q0,0 0,${-r} 
   .op-brand { display: flex; align-items: center; gap: .9rem; margin-bottom: .7rem; }
   .op-mark img { height: 30px; width: auto; display: block; }
   .op-mark-d { display: none !important; }
-  :root[data-theme='dark'] .op-mark-l { display: none; }
-  :root[data-theme='dark'] .op-mark-d { display: block !important; }
   .op-brandline { font-family: var(--font-display); font-size: .74rem; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--brand-gold); padding-left: .9rem; border-left: 3px solid var(--accent); }
   .op-stars { margin-left: auto; width: 120px; height: 44px; fill: var(--accent); }
   .op-visual .op-head { border-bottom: 0; padding-bottom: .2rem; align-items: center; }
@@ -231,11 +248,11 @@ const star = (r) => `M0,${-r} Q0,0 ${r},0 Q0,0 0,${r} Q0,0 ${-r},0 Q0,0 0,${-r} 
   .op-visual .op-panel { border-bottom: 0; padding: .85rem 0 .35rem; }
   .op-visual h2 { color: var(--fg-strong); font-size: .92rem; letter-spacing: .08em; }
   .op-visual .op-panel h2::after, .op-visual .op-wide h2::after { content: ''; flex: 1; height: 2px; border-radius: 2px; background: linear-gradient(90deg, var(--accent), transparent); opacity: .55; }
-  .op-visual .op-node { border-radius: 9px 9px 9px 3px; border: 1.5px solid var(--fg-strong); padding: .18rem .6rem; box-shadow: 2px 2px 0 var(--accent); }
+  .op-visual .op-node { border-radius: 9px 9px 9px 3px; border: 1.75px solid var(--fg-strong); padding: .18rem .6rem; box-shadow: 2px 2px 0 var(--accent); }
   .op-visual .op-node.op-c1, .op-visual .op-node.op-c2 { border-color: var(--fg-strong); }
   .op-visual .op-node.op-c3 { border-style: solid; border-color: var(--fg-strong); }
   .op-visual .op-nodes { gap: .4rem .45rem; }
-  .op-visual .op-box { border: 1.5px solid var(--fg-strong); border-radius: 16px 16px 16px 5px; }
+  .op-visual .op-box { border: 1.75px solid var(--fg-strong); border-radius: 16px 16px 16px 5px; }
   .op-visual .op-boxlabel { color: var(--brand-gold); }
   .op-visual .op-list { list-style: none; padding-left: 0; }
   .op-visual .op-panel .op-list li { position: relative; padding-left: 1.05rem; }
@@ -243,7 +260,10 @@ const star = (r) => `M0,${-r} Q0,0 ${r},0 Q0,0 0,${r} Q0,0 ${-r},0 Q0,0 0,${-r} 
   .op-visual ol.op-corewide { list-style: decimal; padding-left: 1.4rem; }
   .op-visual ol.op-corewide li::marker { color: var(--brand-gold); font-weight: 700; font-family: var(--font-display); }
   .op-visual .op-wide { border-bottom: 0; border-top: 0; }
+  /* The red note sits centered in the space between the text and the box's right edge: the same gap on its left as on its right, and the same above as below. The small shift cancels its own offset shadow. */
   .op-visual .op-nuggets { border-radius: 20px 20px 20px 6px; box-shadow: 4px 4px 0 var(--accent); }
+  @media (min-width: 761px) { .op-visual .op-nuggets { gap: 1.3rem; padding-right: 1.3rem; } }
+  @media (min-width: 761px) { .op-visual .op-nuggets > p.op-sticky { align-self: center; margin: 0; transform: translate(var(--nudge, -1.5px), -1.5px) rotate(-2deg); } }
   .op-visual .op-nuggets li::before { content: ''; top: .3em; width: .8rem; height: .8rem; background: var(--accent); -webkit-mask: var(--star) center / contain no-repeat; mask: var(--star) center / contain no-repeat; }
   .op-sheet p.op-sticky { display: flex; flex-direction: column; align-items: center; gap: .25rem; border-radius: 14px 14px 14px 4px; border: 2px solid var(--fg-strong); box-shadow: 3px 3px 0 var(--fg-strong); }
   .op-sticky svg { width: 1.1rem; height: 1.1rem; fill: currentColor; }
@@ -251,14 +271,43 @@ const star = (r) => `M0,${-r} Q0,0 ${r},0 Q0,0 0,${r} Q0,0 ${-r},0 Q0,0 0,${-r} 
   .op-sign i { flex: 1; height: 2px; background: var(--accent); opacity: .5; }
   .op-sign svg { width: .8rem; height: .8rem; fill: var(--accent); }
   /* In the dark theme a sheet sits on the same stock as the book covers. */
-  :root[data-theme='dark'] .pfm .op-sheet.op-visual { --bg-raised: #22304a; background: #22304a; --brand-gold: #ff8674; }
-  :root[data-theme='dark'] .pfm .op-sheet.op-visual .op-arrow { color: #ff8674; }
-  :root[data-theme='dark'] .pfm .op-sheet.op-visual p.op-sticky { background: #b93c33; }
+  /* The sheet is a piece of paper, so it stays light paper in the dark theme:
+     the page around it goes dark, the sheet keeps its printed colors. */
+  :root[data-theme='dark'] .pfm .op-sheet.op-visual { --fg-body: #14181d; --fg-strong: #0a1017; --accent: #9b1c1c; --brand-gold: #9b1c1c; --rule-gold: #b8453f; --line-color: #dcd5cc; color: #14181d; }
   /* Every sheet is one page: fixed page proportions, the bottom box pinned to
      the foot. The script below shrinks a dense sheet until it fits; without
      the script a dense sheet grows taller instead. */
   .op-sheet.op-visual { box-sizing: border-box; display: flex; flex-direction: column; aspect-ratio: 210 / 297; zoom: var(--fit, 1); width: 100%; }
   .op-fitting .op-sheet.op-visual { min-height: 0; }
+  /* Paper. On screen the sheet reads as a printed page: warm stock, a fine
+     grain that sits over the ink as well as the paper, and a faint uneven
+     tone. Kept very quiet on purpose. Print uses real paper, so none of this
+     applies there. */
+  @media screen {
+    .op-sheet.op-visual {
+      --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .31  0 0 0 0 .245  0 0 0 0 .17  0 0 0 .55 -.14'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23g)'/%3E%3C/svg%3E");
+      --mottle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='600'%3E%3Cfilter id='m' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.012' numOctaves='2' seed='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .43  0 0 0 0 .345  0 0 0 0 .24  0 0 0 .3 -.08'/%3E%3C/filter%3E%3Crect width='600' height='600' filter='url(%23m)'/%3E%3C/svg%3E");
+      position: relative; isolation: isolate;
+    }
+    /* The paper itself is drawn behind the content, with edges that are very
+       slightly uneven, as a cut sheet's are, and a shadow that follows them. */
+    .pfm .op-sheet.op-visual {
+      /* Boxes and chips are outlines printed on the same sheet, so they show the paper, not a white patch. */
+      --bg-raised: #f7f2e7; --bg-page: transparent; background: none;
+      border: 0; border-radius: 0; box-shadow: none;
+    }
+    .op-sheet.op-visual::before {
+      content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+      background: radial-gradient(ellipse at center, transparent 62%, rgba(110, 98, 78, .07)), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 1414' preserveAspectRatio='none'%3E%3Cpath d='M0.9 0.0 L40.8 0.1 L80.8 0.4 L120.7 0.4 L160.6 0.4 L200.5 0.5 L240.5 0.2 L280.4 0.2 L320.3 0.3 L360.3 0.6 L400.2 0.2 L440.1 0.1 L480.0 0.0 L520.0 0.3 L559.9 0.5 L599.8 0.0 L639.7 0.5 L679.7 0.9 L719.6 1.0 L759.5 1.1 L799.5 0.8 L839.4 0.4 L879.3 0.4 L919.2 0.0 L959.2 0.0 L999.1 0.0 L1000.0 0.9 L1000.0 41.2 L1000.0 81.6 L999.7 121.9 L999.7 162.3 L999.5 202.6 L999.5 243.0 L999.4 283.3 L999.4 323.7 L999.6 364.0 L999.2 404.4 L998.9 444.7 L998.9 485.1 L998.9 525.4 L999.1 565.8 L999.3 606.1 L999.5 646.5 L999.9 686.8 L999.6 727.2 L999.7 767.5 L999.4 807.9 L999.5 848.2 L999.1 888.6 L998.9 928.9 L999.4 969.3 L999.6 1009.6 L999.2 1050.0 L999.3 1090.3 L998.9 1130.7 L999.0 1171.0 L999.4 1211.4 L999.3 1251.7 L999.0 1292.1 L999.2 1332.4 L999.6 1372.8 L999.7 1413.1 L999.1 1413.6 L959.2 1413.3 L919.2 1413.7 L879.3 1413.9 L839.4 1414.0 L799.5 1414.0 L759.5 1413.7 L719.6 1414.0 L679.7 1414.0 L639.7 1414.0 L599.8 1414.0 L559.9 1413.8 L520.0 1414.0 L480.0 1413.9 L440.1 1414.0 L400.2 1414.0 L360.3 1414.0 L320.3 1414.0 L280.4 1413.6 L240.5 1413.3 L200.5 1413.5 L160.6 1413.1 L120.7 1413.4 L80.8 1413.5 L40.8 1413.2 L0.9 1413.0 L0.0 1413.1 L0.4 1372.8 L0.2 1332.4 L0.0 1292.1 L0.2 1251.7 L0.1 1211.4 L0.0 1171.0 L0.0 1130.7 L0.0 1090.3 L0.1 1050.0 L0.0 1009.6 L0.1 969.3 L0.0 928.9 L0.0 888.6 L0.4 848.2 L0.4 807.9 L0.5 767.5 L0.8 727.2 L0.5 686.8 L0.2 646.5 L0.6 606.1 L0.8 565.8 L0.6 525.4 L0.3 485.1 L0.6 444.7 L1.0 404.4 L0.7 364.0 L1.1 323.7 L1.1 283.3 L1.1 243.0 L1.0 202.6 L0.7 162.3 L0.3 121.9 L0.7 81.6 L0.4 41.2 L0.6 0.9Z' fill='%23f7f2e7' stroke='%236e5836' stroke-opacity='.22' stroke-width='.7' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+      filter: drop-shadow(0 1px 1.5px rgba(24, 18, 8, .4)) drop-shadow(0 12px 22px rgba(24, 18, 8, .3));
+    }
+    :root[data-theme='dark'] .op-sheet.op-visual::before { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .7)) drop-shadow(0 16px 30px rgba(0, 0, 0, .65)); }
+    .op-sheet.op-visual::after {
+      content: ''; position: absolute; inset: 1px; z-index: 5; pointer-events: none;
+      background-image: var(--grain), var(--mottle); background-size: 240px 240px, 600px 600px;
+      mix-blend-mode: multiply; opacity: .36;
+    }
+  }
   .op-visual .op-panels { flex: 1 1 auto; align-content: space-between; }
   .op-visual .op-nuggets { margin-top: auto; }
   .op-visual > .op-wide + .op-nuggets, .op-visual > .op-panels + .op-nuggets { margin-top: auto; }

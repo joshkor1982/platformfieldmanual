@@ -112,7 +112,11 @@ for (const code of languages) {
     assert(pages.has(route), 'Missing ' + route);
     const html = read(route + 'index.html');
     // A topic address only forwards to the Games page with that topic selected.
+    // The Builders hub (/builders/) and its packs (/builders/<key>/) are full
+    // pages of their own section, checked like every other page below.
     if (/^\/games\/[^/]+\/$/.test(path)) { assert(html.includes('http-equiv="refresh"'), 'Topic page does not forward at ' + route); continue; }
+    // The old deck list address forwards to the Games page.
+    if (path === '/flashcards/') { assert(html.includes('http-equiv="refresh"') && html.includes('url=/games/'), 'The deck list does not forward at ' + route); continue; }
     assert(html.includes('<html lang="' + code + '"'), 'Wrong language on ' + route);
     checkSelector(html, path, code);
     checkLinks(html, route, code);

@@ -2,10 +2,10 @@
 // landing pages need separate HTML. Keep article links shareable and stable.
 export const hubs = ['/', '/library/', '/cli/', '/manuals/', '/resources/', '/docs/complete/'];
 
-// The games, the flash cards and the one-pagers exist in English only. Every
-// language shares the English page and passes its code, as the smaller
-// catalogs do for manuals.
-export const shared = page => /^\/(?:games|flashcards|onepagers)(?:\/|$)/.test(page);
+// The games, the builders, the flash cards and the one-pagers exist in English
+// only. Every language shares the English page and passes its code, as the
+// smaller catalogs do for manuals.
+export const shared = page => /^\/(?:games|builders|flashcards|onepagers)(?:\/|$)/.test(page);
 
 export function localizedPath(path, code, core) {
   if (code === 'en') return path;

@@ -1,0 +1,128 @@
+---
+// Search for the pages that carry the site header (Home, Library, Games and
+// the rest). It reads the same index the manual pages search, so one query
+// finds every manual from anywhere on the site. The index is written when the
+// site is built, so on a development server the box says so and finds nothing.
+---
+<button type="button" class="site-search-key" id="siteSearchKey" aria-haspopup="dialog" aria-label="Search the manuals" title="Search">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+  <span>Search</span>
+  <kbd aria-hidden="true">/</kbd>
+</button>
+<dialog class="site-search" id="siteSearch" aria-label="Search the manuals">
+  <div class="site-search-bar">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+    <input type="search" id="siteSearchInput" placeholder="Search the manuals" aria-label="Search the manuals" autocomplete="off" spellcheck="false" />
+    <form method="dialog"><button class="btn btn-small" aria-label="Close search">Close</button></form>
+  </div>
+  <p class="site-search-note" id="siteSearchNote" role="status" aria-live="polite"></p>
+  <ol class="site-search-list" id="siteSearchList"></ol>
+</dialog>
+<script is:inline>
+  (function () {
+    var key = document.getElementById('siteSearchKey');
+    var box = document.getElementById('siteSearch');
+    var input = document.getElementById('siteSearchInput');
+    var list = document.getElementById('siteSearchList');
+    var note = document.getElementById('siteSearchNote');
+    if (!key || !box || !box.showModal) return;
+    var engine = null, failed = false, turn = 0, timer = 0;
+
+    function load() {
+      if (engine || failed) return Promise.resolve(engine);
+      // The path is built at run time so the bundler leaves this import alone.
+      var url = '/pagefind/' + 'pagefind.js';
+      return import(/* @vite-ignore */ url).then(function (m) { engine = m; if (m.init) m.init(); return m; })
+        .catch(function () { failed = true; return null; });
+    }
+    function say(text) { note.textContent = text; note.hidden = !text; }
+    function open() {
+      if (box.open) return;
+      box.showModal();
+      input.select();
+      load().then(function (m) { if (!m) say('Search works on the published site. This copy has no search index.'); });
+    }
+    function show(results, query, mine) {
+      if (mine !== turn) return;
+      list.replaceChildren();
+      if (!results.length) { say('No manual mentions "' + query + '".'); return; }
+      say('');
+      results.forEach(function (r) {
+        var li = document.createElement('li');
+        var a = document.createElement('a');
+        a.href = r.url;
+        var title = document.createElement('strong');
+        title.textContent = (r.meta && r.meta.title) || r.url;
+        var text = document.createElement('span');
+        // The excerpt marks the matched words; nothing else in it is markup.
+        String(r.excerpt || '').split(/(<mark>.*?<\/mark>)/).forEach(function (part) {
+          var hit = /^<mark>(.*)<\/mark>$/.exec(part);
+          var node = hit ? document.createElement('mark') : document.createTextNode('');
+          var plain = document.createElement('textarea');
+          plain.innerHTML = hit ? hit[1] : part;
+          node.textContent = plain.value;
+          text.append(node);
+        });
+        a.append(title, text);
+        li.append(a);
+        list.append(li);
+      });
+    }
+    function run() {
+      var query = input.value.trim(), mine = ++turn;
+      if (!query) { list.replaceChildren(); say(''); return; }
+      load().then(function (m) {
+        if (!m || mine !== turn) return;
+        return m.search(query).then(function (found) {
+          return Promise.all(found.results.slice(0, 8).map(function (r) { return r.data(); }));
+        }).then(function (results) { show(results, query, mine); });
+      });
+    }
+    key.addEventListener('click', open);
+    input.addEventListener('input', function () { window.clearTimeout(timer); timer = window.setTimeout(run, 140); });
+    // A press on the dimmed page around the box closes it.
+    box.addEventListener('click', function (e) { if (e.target === box) box.close(); });
+    // "/" opens search, as it does on the manual pages, unless the reader is typing.
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+      var t = e.target;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      if (document.querySelector('dialog[open]')) return;
+      e.preventDefault();
+      open();
+    });
+  })();
+</script>
+<style is:global>
+  .site-search-key {
+    display: inline-flex; align-items: center; gap: 7px; flex: none; height: 32px; padding: 0 9px;
+    font: 500 14px var(--font-sans); color: var(--fg-muted); cursor: pointer;
+    background: var(--bg-surface); border: 1px solid var(--line-color); border-radius: var(--radius-s);
+    transition: color var(--speed), border-color var(--speed);
+  }
+  .site-search-key:hover { color: var(--fg-strong); border-color: var(--fg-muted); }
+  .site-search-key svg, .site-search-bar > svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+  .site-search-key kbd { padding: 0 5px; font: 600 11px/1.6 var(--font-mono); color: var(--fg-muted); border: 1px solid var(--line-color); border-radius: 4px; }
+  /* The key is the icon alone until the window is wide enough for the header to keep one row with the word. */
+  .site-search-key span, .site-search-key kbd { display: none; }
+  .site-search-key { width: 34px; padding: 0; justify-content: center; }
+
+  .site-search {
+    box-sizing: border-box; width: min(40rem, calc(100vw - 2rem)); max-height: min(34rem, calc(100dvh - 4rem)); margin: 4rem auto auto;
+    padding: 0; overflow: hidden; color: var(--fg-body); background: var(--bg-raised);
+    border: 2px solid var(--fg-strong); border-radius: 12px; box-shadow: 0 2px 4px rgba(10, 16, 23, .2), 0 18px 40px rgba(10, 16, 23, .28);
+  }
+  .site-search[open] { display: flex; flex-direction: column; }
+  .site-search::backdrop { background: rgba(10, 16, 23, .45); }
+  .site-search-bar { display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 16px; border-bottom: 1.5px solid var(--line-color); color: var(--fg-muted); }
+  :root .pfm .site-search-bar input, :root .pfm .site-search-bar input:focus { flex: 1 1 auto; min-width: 0; padding: 8px 0; font: 500 1.05rem var(--font-sans); color: var(--fg-strong); background: none; border: 0; border-radius: 0; outline: none; box-shadow: none; }
+  .site-search-bar input::-webkit-search-cancel-button { display: none; }
+  .site-search-bar form { margin: 0; }
+  .site-search-note { margin: 0; padding: 14px 18px; color: var(--fg-muted); font-size: .95rem; }
+  .site-search-list { margin: 0; padding: 6px; list-style: none; overflow: auto; overscroll-behavior: contain; }
+  .site-search-list a { display: grid; gap: 2px; padding: 10px 12px; color: var(--fg-body); text-decoration: none; border-radius: 8px; }
+  .site-search-list a:hover, .site-search-list a:focus-visible { background: var(--bg-hover); outline: none; }
+  .site-search-list strong { font: 700 1rem/1.3 var(--font-display); color: var(--fg-strong); }
+  .site-search-list span { font-size: .9rem; line-height: 1.45; color: var(--fg-muted); }
+  .site-search-list mark { color: var(--fg-strong); font-weight: 700; background: color-mix(in srgb, var(--accent) 18%, transparent); border-radius: 2px; }
+</style>

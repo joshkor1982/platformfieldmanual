@@ -215,13 +215,19 @@ body.pfm {
 /* One row: brand, links, tools. The links never wrap; a script in SiteNav moves them to
    their own row (.is-stacked) when they do not fit, so long translations stay tidy.
    The padding and negative margin leave room for focus rings inside the clipped box. */
-@media (min-width: 50rem) { .pfm .topnav-inner { min-height: 4rem; } }
+@media (min-width: 50rem) { .pfm .topnav-inner { min-height: calc(4rem - 1px); } }
+/* The links start beside search, as they do on the manual pages; the tools sit at the right end. */
+.pfm .topnav:not(.is-stacked) .topnav-links { margin-left: -4px; flex: 1 1 auto; }
+.pfm .topnav:not(.is-stacked) .topnav-tools { margin-left: auto; }
 .pfm .topnav-links {
   display: flex; align-items: center; gap: var(--space-1); margin-left: auto;
   flex-wrap: nowrap; min-width: 0; overflow: hidden; box-sizing: border-box;
   padding: var(--space-1); margin-block: calc(-1 * var(--space-1));
 }
 .pfm .topnav-tools { display: flex; align-items: center; gap: var(--space-2); flex: none; }
+/* On a laptop screen the links sit a little closer, so ten links, search and the
+   tools keep one row and the page below keeps its height. */
+@media (max-width: 1400px) { .pfm .topnav:not(.is-stacked) .topnav-links { gap: 0; } .pfm .topnav:not(.is-stacked) .topnav-links a { padding-inline: 7px; } }
 .pfm .topnav.is-stacked .topnav-inner {
   flex-wrap: wrap; row-gap: 0;
   padding-top: var(--space-2);
@@ -238,13 +244,13 @@ body.pfm {
           mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
 }
 .pfm .topnav.is-stacked .topnav-links::-webkit-scrollbar { display: none; }
-.pfm .topnav nav a {
+.pfm .topnav :is(nav a, a.topnav-side) {
   white-space: nowrap;
   color: var(--fg-strong); text-decoration: none; font-size: 14.5px; font-weight: 500;
   padding: var(--space-2) var(--space-3); border-radius: var(--radius-s);
   transition: color var(--speed), background var(--speed);
 }
-.pfm .topnav nav a:hover { color: var(--fg-strong); background: var(--bg-hover); }
+.pfm .topnav :is(nav a, a.topnav-side):hover { color: var(--fg-strong); background: var(--bg-hover); }
 .pfm .topnav .nav-github { display: inline-flex; align-items: center; gap: 6px; }
 .pfm .topnav .nav-github svg { width: 17px; height: 17px; fill: currentColor; }
 
@@ -333,7 +339,7 @@ body.pfm {
 .pfm section.band { padding: var(--space-7) 0; }
 .pfm section.band + section.band { border-top: 1px solid var(--line-soft); }
 .pfm .band-head { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-5); flex-wrap: wrap; }
-.pfm .band-head :is(h1, h2) {
+.pfm .band-head :is(h1, h2, .band-title) {
   margin: 0; font-size: 23px; font-weight: 700; color: var(--fg-strong);
   letter-spacing: .005em; font-family: var(--font-display);
 }
@@ -366,6 +372,19 @@ body.pfm {
 }
 .pfm .vol-cover img { display: block; width: 100%; height: auto; aspect-ratio: 19 / 30; object-fit: cover; }
 .pfm .vol-cover:hover { transform: translateY(-4px); border-color: var(--accent); box-shadow: 0 16px 34px rgb(10 16 23 / .18); }
+/* A cover is a printed thing: square, no outline, a fine paper grain over the
+   ink, and a shadow that deepens as it lifts under the pointer. */
+.pfm .vol-cover { position: relative; border: 0; border-radius: 0; box-shadow: 0 1px 2px rgba(24, 18, 8, .35), 0 6px 14px rgba(24, 18, 8, .22); transition: transform .18s ease, box-shadow .18s ease; }
+.pfm .vol-cover:hover { transform: translateY(-5px); box-shadow: 0 2px 3px rgba(24, 18, 8, .4), 0 20px 34px rgba(24, 18, 8, .42); }
+:root[data-theme='dark'] .pfm .vol-cover { box-shadow: 0 1px 2px rgba(0, 0, 0, .7), 0 8px 18px rgba(0, 0, 0, .55); }
+:root[data-theme='dark'] .pfm .vol-cover:hover { box-shadow: 0 2px 4px rgba(0, 0, 0, .8), 0 24px 40px rgba(0, 0, 0, .8); }
+.pfm .vol-cover:not(.op-prev)::after { content: ''; position: absolute; inset: 0; pointer-events: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .31  0 0 0 0 .245  0 0 0 0 .17  0 0 0 .55 -.14'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23g)'/%3E%3C/svg%3E"), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='600'%3E%3Cfilter id='m' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.012' numOctaves='2' seed='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .43  0 0 0 0 .345  0 0 0 0 .24  0 0 0 .3 -.08'/%3E%3C/filter%3E%3Crect width='600' height='600' filter='url(%23m)'/%3E%3C/svg%3E"); background-size: 240px 240px, 600px 600px; mix-blend-mode: multiply; opacity: .36; }
+/* A shelf cover is printed on the same paper as a one-pager, so it is the light
+   cover in both themes, with its ink laid over the paper color. */
+/* The cover image carries its own off-white, so the ground under it is a touch of warmth only: together they land on the one-pager's paper color. */
+.pfm .vol-cover:not(.op-prev) { background: #fffef8; }
+.pfm .vol-cover .cover img.cover-l, :root[data-theme='dark'] .pfm .vol-cover .cover img.cover-l { display: block; mix-blend-mode: multiply; }
+.pfm .vol-cover .cover img.cover-d, :root[data-theme='dark'] .pfm .vol-cover .cover img.cover-d { display: none; }
 .pfm .vol h3 {
   margin: var(--space-3) 0 2px;
   font-size: 15px; font-weight: 600; color: var(--fg-strong); line-height: 1.35;
@@ -484,6 +503,8 @@ body.pfm {
 
 /* ---------- Breadcrumb ---------- */
 .pfm .crumb { padding: var(--space-5) 0 0; color: var(--fg-strong); font-size: 14px; }
+/* The first section under a breadcrumb starts at one height on every page. */
+.pfm .crumb + .band { padding-top: 8px !important; }
 .pfm .crumb a { color: var(--accent); text-decoration: none; }
 .pfm .crumb a:hover { text-decoration: underline; }
 .pfm .crumb span { margin: 0 6px; color: var(--fg-muted); }
@@ -506,7 +527,7 @@ body.pfm {
   .pfm .topnav.is-stacked .topnav-links {
     flex-basis: calc(100% + 2 * var(--space-4)); margin-inline: calc(-1 * var(--space-4)); padding-inline: var(--space-1);
   }
-  .pfm .topnav nav a { padding-block: 10px; }
+  .pfm .topnav :is(nav a, a.topnav-side) { padding-block: 10px; }
   .pfm .hero { padding-top: var(--space-7); }
 }
 
@@ -589,16 +610,40 @@ body.pfm {
 }
 .docs-nav a { white-space: nowrap; }
 /* Tablet widths: keep the two main links and the theme switch. The logo leads to the rest. */
-@media (max-width: 1370px) { .header .docs-nav a:is([href$='/library/'], [href$='/cli/'], [href$='/about/'], [href$='/changelog/']) { display: none; } }
+@media (max-width: 1150px) { .header .docs-nav a:is([href$='/library/'], [href$='/cli/'], [href$='/about/'], [href$='/changelog/']) { display: none; } }
 @media (max-width: 1050px) { .header .docs-nav a.nav-github { display: none; } }
 @media (max-width: 950px) { .header .docs-nav { display: none; } }
 .mobile-preferences .docs-nav { flex-wrap: wrap; }
-@media (max-width: 1300px) { .docs-nav { gap: 0; } .docs-nav a { padding-inline: 7px; font-size: 14px; } }
+@media (max-width: 1400px) { .docs-nav { gap: 0; } .docs-nav a { padding-inline: 7px; } }
 .docs-nav a:hover { color: var(--fg-strong); background: var(--bg-hover); }
 .docs-nav .nav-github { display: inline-flex; align-items: center; gap: 6px; }
 .docs-nav .nav-github svg { width: 17px; height: 17px; fill: currentColor; }
 .header .site-title img { height: 26px; width: auto; }
 .header .docs-nav a.is-folded { display: none; }
+/* The logo column is only as wide as the logo, so the header has room for every
+   link on a laptop screen. Without this the column reserves the sidebar's width. */
+@media (min-width: 72rem) { :root .header { grid-template-columns: auto auto 1fr; column-gap: 16px; } }
+/* The links start beside search and the language menu and theme switch sit at the right end, as on every other page. */
+@media (min-width: 50rem) { :root .header .right-group { justify-content: flex-start; } :root .header .right-group .social-icons { flex: 1 1 auto; min-width: 0; } :root .header .docs-nav { flex: 1 1 auto; } }
+/* About sits at the right end, beside the language menu and the theme switch, on every page. */
+.header .docs-nav a.nav-github { order: 98; margin-left: auto; }
+.header .docs-nav a[href$='/about/'] { order: 99; }
+/* The same spacing as the manual pages: GitHub, About, language, theme. */
+.pfm .topnav-tools a.topnav-side { white-space: nowrap; }
+.pfm .topnav-tools a.topnav-about { margin-right: 8px; }
+.pfm .topnav-tools a.nav-github { margin-right: -4px; }
+@media (max-width: 1400px) { .pfm .topnav-tools a.topnav-side { padding-inline: 7px; } .pfm .topnav-tools a.nav-github { margin-right: -8px; } }
+/* Every page keeps room for the scroll bar, so the header does not shift between
+   a short page and a long one. */
+:root { scrollbar-gutter: stable; }
+/* One header on every page: the logo keeps its size, and search is the same small
+   key here as on the pages outside the manuals. */
+:root .header .title-wrapper, :root .header .site-title { flex: none; overflow: visible; }
+:root .header .site-title img { flex: none; height: 26px; width: auto; max-width: none; }
+@media (min-width: 50rem) {
+  :root .header site-search button[data-open-modal] { width: 34px; min-width: 0; height: 32px; padding: 0; justify-content: center; gap: 0; }
+  :root .header site-search button[data-open-modal] > :is(span, kbd) { display: none; }
+}
 /* Same order as the site header: links, language, then the theme control at the edge. */
 .header .right-group > .social-icons { order: 0; }
 .header .right-group > .pfm-language { order: 1; }
@@ -656,6 +701,12 @@ main .content-panel h1#_top + p.sl-flex svg > * { display: none; }
 /* Sizes. :root:root lifts these above the shared rule, whose selector list counts as its
    most specific entry. */
 :root:root .pfm :is(.tile, .pick, .complete) { --off: 4px; --r: 16px 16px 16px 4px; --face: var(--bg-raised); }
+/* Every card a reader presses takes the paper color of the one-pagers and flash
+   cards, with dark ink, in both themes. */
+:root:root .pfm :is(.tile, .pick) { --face: #f7f2e7; --key-ink: #15191e; --key-text: #4d4a46; --fg-body: #14181d; --fg-strong: #15191e; --fg-muted: #4d4a46; }
+/* On paper the red is ink, so the dark theme uses the print red inside a card. */
+:root:root[data-theme='dark'] .pfm :is(.tile, .pick) > * { --accent: #9b1c1c; }
+:root:root[data-theme='dark'] .pfm :is(.tile, .pick) :is(.tile-icon, svg) { filter: none; color: #9b1c1c; }
 /* Small controls: the same thick outline as the large ones, with a shorter shadow. */
 :root:root .pfm :is(.az-jump a, .d-copy) { --off: 2px; }
 :root:root .pfm :is(.tile, .pick):hover { --off: 6px; }
@@ -727,7 +778,7 @@ main .content-panel h1#_top + p.sl-flex svg > * { display: none; }
 .pfm .tile-stars { position: absolute; top: 12px; right: 14px; width: 46px; height: 20px; fill: var(--accent); opacity: .85; pointer-events: none; transition: transform 300ms; transform-origin: 80% 50%; }
 .pfm .tile:hover .tile-stars { transform: rotate(8deg) scale(1.12); }
 .pfm .tile .tile-key { position: absolute; right: 14px; bottom: 14px; }
-.pfm .topnav nav a[aria-current='page'] { color: var(--accent); }
+.pfm .topnav :is(nav a, a.topnav-side)[aria-current='page'] { color: var(--accent); }
 
 /* Backlight: the icon on a key glows steadily, and brightens under the pointer. */
 .pfm :is(.tile, .pick) .tile-icon { color: var(--lit); }
@@ -838,8 +889,14 @@ body :is(h1, h2, h3, h4, pre, code, kbd, samp) { letter-spacing: 0; }
 /* The links under a cover (Read, PDF, EPUB, Manual) are the one set of red keys on the
    site, with light lettering. Same two-part key and backlight as the ivory keys. */
 :root:root .pfm .vol-actions { gap: 7px; align-items: center; padding-bottom: 6px; flex-wrap: nowrap; }
+/* The home page's Star on GitHub key is a red key above the title. */
+:root:root .pfm .hero-star { display: flex; justify-content: center; margin: 0 0 18px; }
+/* The home page keys are one size, whatever their words. */
+:root:root .pfm .hero-home .cta .btn { box-sizing: border-box; width: 172px; justify-content: center; text-align: center; padding-inline: 8px; white-space: nowrap; }
+:root:root .pfm .hero-star a { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 7px; width: 172px; min-height: 42px; padding: 0 10px; font-size: 15px; white-space: nowrap; }
+:root:root .pfm .hero-star .btn-star { width: 15px; height: 15px; fill: currentColor; }
 :root:root .pfm .vol-actions a {
-  --r: 7px; --travel: 3px; --glow: 232 62 48; --glow-a: .2;
+  --r: 7px; --travel: 3px; --glow: 232 62 48; --glow-a: 0; /* a red key casts a dark shadow only: red light behind red is too much */
   --cap-top: linear-gradient(180deg, #c24a40, #a83a33); --cap-skirt: linear-gradient(180deg, #8a2e28, #6a1f1a);
   --cap-edge: #4a1310; --cap-lip: rgb(255 255 255 / .35);
   position: relative; isolation: isolate; display: inline-flex; align-items: center; justify-content: center;
@@ -847,7 +904,7 @@ body :is(h1, h2, h3, h4, pre, code, kbd, samp) { letter-spacing: 0; }
   font-size: 12px; font-weight: 700; line-height: 1; letter-spacing: .02em; text-decoration: none;
   color: #fff8ee; text-shadow: 0 1px 0 rgb(0 0 0 / .3); transition: translate 90ms;
 }
-:root:root[data-theme='dark'] .pfm .vol-actions a { --glow: 255 96 76; --glow-a: .3; --cap-top: linear-gradient(180deg, #c44a3f, #a83a30); --cap-edge: #2c0907; }
+:root:root[data-theme='dark'] .pfm .vol-actions a { --glow: 255 96 76; --glow-a: 0; --cap-top: linear-gradient(180deg, #c44a3f, #a83a30); --cap-edge: #2c0907; }
 :root:root .pfm .vol-actions a::before {
   content: ''; position: absolute; z-index: -1; pointer-events: none;
   inset: 0 0 calc(-1 * var(--travel)) 0; border-radius: calc(var(--r) + 1px);
@@ -860,7 +917,7 @@ body :is(h1, h2, h3, h4, pre, code, kbd, samp) { letter-spacing: 0; }
   inset: 3px 4px 3px 4px; border-radius: calc(var(--r) - 3px); background: var(--cap-top);
   box-shadow: inset 0 1px 0 var(--cap-lip), inset 0 -2px 3px rgb(0 0 0 / .12), 0 1px 1px rgb(0 0 0 / .28);
 }
-:root:root .pfm .vol-actions a:hover { translate: 0 -1px; --travel: 4px; --glow-a: .5; color: #fff; }
+:root:root .pfm .vol-actions a:hover { translate: 0 -1px; --travel: 4px; --glow-a: 0; color: #fff; }
 :root:root .pfm .vol-actions a:active { translate: 0 2px; --travel: 1px; }
 
 /* ---------- Touch: every control is a full finger wide ---------- */

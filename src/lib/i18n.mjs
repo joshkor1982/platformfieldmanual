@@ -44,7 +44,7 @@ export function sidebarLabel(label) {
 
 export function localizedPages() {
   const pages = ['index', 'library', 'manuals', 'cli', 'changelog', 'docs/complete',
-    'category/[cat]', 'resources/index', 'resources/[area]', 'resources/[area]/[pick]'];
+    'category/[cat]', 'resources/index', 'resources/all', 'resources/[area]', 'resources/[area]/[pick]'];
   return {
     name: 'pfm-localized-pages',
     hooks: {

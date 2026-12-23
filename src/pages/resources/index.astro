@@ -9,7 +9,7 @@ import SiteFooter from '../../components/SiteFooter.astro';
 import PageHead from '../../components/PageHead.astro';
 import CategoryIcon from '../../components/CategoryIcon.astro';
 import { pageLanguage } from '../../lib/i18n.mjs';
-import { AREAS } from '../../lib/resources.mjs';
+import { AREAS, PICKS } from '../../lib/resources.mjs';
 const { lang, t: tr, link, description: blurb } = pageLanguage(Astro.url);
 ---
 <!doctype html>
@@ -22,12 +22,15 @@ const { lang, t: tr, link, description: blurb } = pageLanguage(Astro.url);
     <main id="main">
       <div class="page">
         <GamesLogo word="COOL RESOURCES" />
-        <nav class="crumb" aria-label={tr('Breadcrumb')}><a href={link('/library/')}>{tr('Library')}</a> <span>/</span> {tr('Cool Resources')}</nav>
+        <nav class="crumb" aria-label={tr('Breadcrumb')}><a href={link('/')}>Home</a> <span>/</span> {tr('Cool Resources')}</nav>
         <section class="band" aria-labelledby="resHeading" style="padding-top: 8px">
           <div class="band-head">
             <h1 id="resHeading">{tr('Cool Resources')}</h1>
             <span class="rule" aria-hidden="true"></span>
             <HeadStars />
+          </div>
+          <div class="head-actions" style="justify-content: center">
+            <a class="btn btn-small" href={link('/resources/all/')}>View All {PICKS.length} Cool Resources</a>
           </div>
           <div class="tiles">
             {AREAS.map((a) => (

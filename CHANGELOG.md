@@ -12,6 +12,38 @@ Editions use semantic versioning, applied to a library:
 - **Patch** (1.0.1): corrections, version updates inside a manual, and figure
   or layout fixes.
 
+## [2.1.0] - 2026-12-23
+
+This edition adds Builder Labs: 26 labs where you build a working system on a diagram, with a file editor and a terminal beside it. No manual moved. One address changed and still works: the Flash Cards list at `/flashcards/` now forwards to Games.
+
+### Added
+
+- Builder Labs. A lab is a short run of scenarios, easy to hard. You place the parts of a real system on a diagram, fill in the blanks in each file, and run the command. A line turns green when the two parts it joins agree, and red when they do not. The terminal shows the command and what it prints. There are 26 labs with 168 scenarios: a Kubernetes cluster, DNS, networks and subnets, container security, Helm, cryptography, access control, storage, GitOps, pipelines, observability, pull request review, Bash, Python, YAML, Terraform, Ansible, Git, containers, certificates, systemd services, SSH and secrets.
+- Progress in a lab stays in your browser. A started lab shows one small square per scenario on its card, green when solved. Start Over on the Builder Labs page erases it after a second press.
+- Search on every page. The pages outside the manuals have the same search key as the manual pages, and `/` opens it.
+- One-Pagers, Games and Builder Labs keys on the home page. The keys are one size, and Star on GitHub is a red key above the title.
+- A Home link in the menu on every page, and a breadcrumb under the logo that starts at Home.
+- One-Pagers by category. The One-Pagers page lists the same categories as the Library, each opening its sheets, and a View All key opens every sheet A to Z at `/onepagers/all/`.
+- Cool Resources, A to Z: one page that lists every pick by letter, opened by the View All key on the Cool Resources page.
+
+### Changed
+
+- One-pagers and flash cards look like paper: a cream sheet with fine grain, square corners, slightly uneven edges and a soft shadow, in light and dark mode. The printed PDF is unchanged.
+- Every card you press takes the same paper color with dark ink in both themes. Manual covers and One-Pager previews are square with a shadow that deepens as they lift.
+- Flash cards are part of Games. Select a topic and its flash cards sit beside its other games. The decks with no manual of their own, such as Kubernetes Terms, sit under the topic they belong to.
+- All Manuals is no longer a link in the menu. The View All Manuals key on the Library page opens the shelf, which keeps its address, `/manuals/`.
+- The Library page lists The Complete Field Manual as a card like the rest. Its page and the Command Bible page hold the downloads.
+- The header is the same on every page: the same height, the same search key, and the links in the same place. It no longer shifts between a short page and a long one.
+- GitHub and About sit at the right end of the menu, beside the language menu and the theme switch.
+- The red tag under the logo is one width on every page, and Games and the CLI page open with the same title line as the other pages.
+- The red keys under a cover no longer glow red.
+- The home page logo drops the rings that turned behind it. Its stars pulse in the same places as the stars on the logo at the top of the other pages.
+
+### Fixed
+
+- Home page on a phone: the stars around the logo no longer run off both edges of the screen.
+- Manuals: corrections in Secrets, Helm, Kyverno, cert-manager, Kubernetes and Flux found while building the labs.
+
 ## [2.0.0] - 2026-12-22
 
 This edition adds three ways to learn each subject beside its manual: a one-page brief, a flash card deck and practice games. No manual moved and no address changed.

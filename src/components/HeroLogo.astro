@@ -1,30 +1,18 @@
 ---
 // The start page's mark: the PFM logo, large, with its underscore blinking as
-// a terminal cursor does, three orbits turning slowly behind it and a few
-// stars. The logo is a prompt, so the cursor is the one part that moves.
+// a terminal cursor does, and a few stars that pulse around it. The logo is a prompt, so the cursor is the one part that moves.
 //
 // The cursor is cut from the same picture: one copy of the logo has the
 // underscore masked out, a second copy is clipped to the underscore alone and
 // blinks. Where masks are not supported both copies show and nothing blinks.
 // Still for readers who ask for reduced motion.
-const ORBITS = [
-  { rx: 470, ry: 118, turn: -11, time: 30, start: 0 },
-  { rx: 430, ry: 168, turn: 13, time: 42, start: -17 },
-  { rx: 380, ry: 76, turn: 3, time: 24, start: -9 },
-];
-const path = ({ rx, ry }) => `M${-rx},0 a${rx},${ry} 0 1,0 ${2 * rx},0 a${rx},${ry} 0 1,0 ${-2 * rx},0`;
 // Four-point stars: [x, y, size, delay in seconds].
-const STARS = [[-455, -150, 15, 0], [418, -178, 11, 1.4], [470, 120, 17, 2.6], [-390, 165, 10, 0.8], [-140, -212, 8, 3.3], [205, 208, 9, 1.9]];
+// The same six places as the logo at the top of the other pages.
+const STARS = [[22, 44, 15, 0], [44, 8, 7, 1.4], [8, 108, 6, 2.6], [380, 30, 13, 0.8], [344, 8, 6, 3.3], [392, 96, 6, 1.9]];
 const star = (s) => `M0,${-s} Q0,0 ${s},0 Q0,0 0,${s} Q0,0 ${-s},0 Q0,0 0,${-s} Z`;
 ---
 <div class="logo-stage" role="img" aria-label="PFM: Platform Field Manual">
-  <svg class="orbits" viewBox="-500 -260 1000 520" aria-hidden="true">
-    {ORBITS.map((o) => (
-      <g transform={`rotate(${o.turn})`}>
-        <ellipse rx={o.rx} ry={o.ry} />
-        <circle r="6.5" style={`offset-path: path('${path(o)}'); animation-duration: ${o.time}s; animation-delay: ${o.start}s`} />
-      </g>
-    ))}
+  <svg class="orbits" viewBox="0 0 400 150" aria-hidden="true">
     {STARS.map(([x, y, s, delay]) => (
       <g transform={`translate(${x} ${y})`}><path class="star" d={star(s)} style={`animation-delay: ${delay}s`} /></g>
     ))}
@@ -38,10 +26,8 @@ const star = (s) => `M0,${-s} Q0,0 ${s},0 Q0,0 0,${s} Q0,0 ${-s},0 Q0,0 0,${-s} 
 </div>
 
 <style>
-  .logo-stage { position: relative; width: min(680px, 86%); margin: 72px auto 136px; }
-  .orbits { position: absolute; left: -22%; top: -62%; width: 144%; height: 224%; overflow: visible; pointer-events: none; }
-  .orbits ellipse { fill: none; stroke: color-mix(in srgb, var(--fg-muted) 55%, transparent); stroke-width: 1.5; }
-  .orbits circle { fill: var(--accent); offset-rotate: 0deg; animation: pfm-orbit linear infinite; }
+  .logo-stage { position: relative; width: min(680px, 86%); margin: 72px auto 96px; }
+  .orbits { position: absolute; left: -17%; top: 0; width: 134%; aspect-ratio: 400 / 150; overflow: visible; pointer-events: none; }
   .orbits .star { fill: var(--accent); transform-box: fill-box; transform-origin: center; animation: pfm-twinkle 4.6s ease-in-out infinite; }
 
   .big-logo {
@@ -60,14 +46,15 @@ const star = (s) => `M0,${-s} Q0,0 ${s},0 Q0,0 0,${s} Q0,0 ${-s},0 Q0,0 0,${-s} 
   }
   .big-logo .cur { clip-path: inset(56.35% 0.25% 34.54% 85.71%); animation: pfm-blink 1.15s steps(1) infinite; }
 
-  @keyframes pfm-orbit { from { offset-distance: 0%; } to { offset-distance: 100%; } }
   @keyframes pfm-twinkle { 0%, 100% { opacity: .2; scale: .6; } 50% { opacity: .9; scale: 1; } }
   @keyframes pfm-blink { 0%, 55% { opacity: 1; } 56%, 100% { opacity: 0; } }
   @keyframes pfm-arrive { from { opacity: 0; translate: 0 14px; } }
 
   @media (prefers-reduced-motion: reduce) {
-    .orbits circle, .orbits .star, .big-logo, .big-logo .cur { animation: none; }
+    .orbits .star, .big-logo, .big-logo .cur { animation: none; }
     .orbits .star { opacity: .6; }
   }
-  @media (max-width: 640px) { .logo-stage { margin: 48px auto 84px; } }
+  /* The stars sit outside the logo's box, so on a narrow screen the logo shrinks until they clear both edges. */
+  @media (max-width: 860px) { .logo-stage { width: min(680px, 68%); } }
+  @media (max-width: 640px) { .logo-stage { margin: 40px auto 64px; } }
 </style>

@@ -360,7 +360,7 @@ $ flux create kustomization apps --source=GitRepository/fleet --path="./apps/pro
 Create one with explicit health checks on named workloads, written as `<Kind>/<name>.<namespace>`:
 
 ```console
-$ flux create kustomization infra --source=GitRepository/fleet --path="./infra" --prune --health-check="Deployment/ingress-nginx-controller.ingress-nginx" --health-check-timeout=2m
+$ flux create kustomization infra --source=GitRepository/fleet --path="./infra" --prune --health-check="Deployment/envoy-gateway.envoy-gateway-system" --health-check-timeout=2m
 ```
 
 Chain Kustomizations so apps apply only after infra is ready:

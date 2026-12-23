@@ -15,7 +15,8 @@ test('a Spanish reader goes from the Spanish library to Games, sees the navigati
   const nav = page.locator('.topnav-links');
   const library = nav.locator('a').filter({ hasText: es.Library });
   await expect(library).toHaveCount(1);
-  await expect(nav.locator('a').filter({ hasText: es['All Manuals'] })).toHaveCount(1);
+  // All Manuals is a key on the Library page, not a link in the menu.
+  await expect(nav.locator('a').filter({ hasText: es['All Manuals'] })).toHaveCount(0);
   await expect(page.locator('main p.translation-note')).toHaveText(es['This content is in English.']);
   expect(new URL(await library.getAttribute('href'), page.url()).pathname).toBe('/es/library/');
   // The language menu names the reader's language, not English.

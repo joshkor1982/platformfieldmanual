@@ -54,3 +54,14 @@ export const DECKS = load();
 // anything unshelved.
 const GAME_SECTIONS = [...new Set(DECKS.filter((d) => d.icon === 'games').map((d) => d.section))];
 export const SECTIONS = [...GAME_SECTIONS, ...[...CATEGORIES.map((c) => c.title), 'More'].filter((s) => DECKS.some((d) => d.section === s && d.icon !== 'games'))];
+
+// Decks with no manual of their own sit under the topic they belong to in Games,
+// as a second set of flash cards beside that topic's own.
+export const DECK_HOME = {
+  kubernetes_terms: 'kubernetes', helm_terms: 'helm',
+  uds_services: 'uds', uds_core: 'uds', uds_cli: 'uds', uds_logging: 'uds',
+  uds_zarf: 'zarf', uds_pepr: 'pepr', uds_keycloak: 'keycloak', uds_istio: 'istio',
+  uds_monitoring: 'prometheus', uds_falco: 'falco', uds_velero: 'velero',
+};
+// The Games topic a deck's page leads back to.
+export const deckTopic = (key) => DECK_HOME[key] ?? key;

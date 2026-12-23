@@ -31,7 +31,7 @@ const hasDeck = existsSync(join(process.cwd(), 'src', 'data', 'flashcards', `${s
       <div class="page op-page">
         <GamesLogo word="ONE-PAGERS" small />
         <div class="op-tools">
-          <a class="btn btn-small" href={`/onepagers/#letter-${/[A-Z]/.test(sheet.title[0].toUpperCase()) ? sheet.title[0].toUpperCase() : '#'}`}>All One-Pagers</a>
+          <a class="btn btn-small" href={`/onepagers/all/#letter-${/[A-Z]/.test(sheet.title[0].toUpperCase()) ? sheet.title[0].toUpperCase() : '#'}`}>All One-Pagers</a>
           <a class="btn btn-small" href={`/docs/${sheet.key}/`}>Read the Full Manual</a>
           {hasDeck && <a class="btn btn-small" href={`/games/#${sheet.key}`}>Play the Games</a>}
           {hasPdf && <a class="btn btn-small" href={book(`/field-manuals/onepagers/${sheet.key}.pdf`)} download>PDF</a>}
@@ -39,7 +39,7 @@ const hasDeck = existsSync(join(process.cwd(), 'src', 'data', 'flashcards', `${s
         </div>
         <OnePagerSheet sheet={sheet} />
         <div class="op-tools op-tools-end">
-          <a class="btn btn-small" href={`/onepagers/#letter-${/[A-Z]/.test(sheet.title[0].toUpperCase()) ? sheet.title[0].toUpperCase() : '#'}`}>All One-Pagers</a>
+          <a class="btn btn-small" href={`/onepagers/all/#letter-${/[A-Z]/.test(sheet.title[0].toUpperCase()) ? sheet.title[0].toUpperCase() : '#'}`}>All One-Pagers</a>
           <a class="btn btn-small" href={`/docs/${sheet.key}/`}>Read the Full Manual</a>
           {hasDeck && <a class="btn btn-small" href={`/games/#${sheet.key}`}>Play the Games</a>}
           {hasPdf && <a class="btn btn-small" href={book(`/field-manuals/onepagers/${sheet.key}.pdf`)} download>PDF</a>}

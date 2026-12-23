@@ -29,7 +29,7 @@ const { lang, t: tr, link, description: blurb } = pageLanguage(Astro.url);
       <div class="page">
         <GamesLogo word="COOL RESOURCES" />
         {lang !== 'en' && <p lang={lang} class="band-sub">{tr('This content is in English.')}</p>}
-        <nav class="crumb" aria-label={tr('Breadcrumb')}><a href={link('/library/')}>{tr('Library')}</a> <span>/</span> <a href={link('/resources/')}>{tr('Cool Resources')}</a> <span>/</span> {tr(area.title)}</nav>
+        <nav class="crumb" aria-label={tr('Breadcrumb')}><a href={link('/')}>Home</a> <span>/</span> <a href={link('/resources/')}>{tr('Cool Resources')}</a> <span>/</span> {tr(area.title)}</nav>
         <section class="band" aria-labelledby="areaHeading" style="padding-top: 8px">
           <div class="band-head">
             <CategoryIcon name={area.icon} />

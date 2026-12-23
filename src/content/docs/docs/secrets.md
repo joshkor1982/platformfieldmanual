@@ -794,14 +794,14 @@ spec:
         key: payments/db                         # <6>
 ```
 
-- `<1>` How often ESO re-reads the store. The default is `1h`; `0` fetches once.
+- `<1>` How often ESO re-reads the store. The default is `1h`; `0s` fetches once. A bare `0` is a number, and the API server rejects it because the field takes a string.
 - `<2>` `Periodic` (default), `CreatedOnce` (never update), or `OnChange` (update only when this object changes).
 - `<3>` `Owner` deletes the Secret with the ExternalSecret; `Orphan` leaves it; `Merge` writes keys into a Secret something else created; `CreateOrMerge` creates it if missing, merges otherwise, and leaves it behind on deletion.
 - `<4>` What happens when the store entry disappears: `Retain` keeps the Secret and reports an error, `Delete` removes it, `Merge` removes only the missing keys.
 - `<5>` The key in the Kubernetes Secret, filled from one `property` of the entry at `key`, a path under the store's mount.
 - `<6>` `extract` copies every field of the entry as a Secret key; `find` selects entries by name pattern or tags.
 
-Check the result. A synced object shows `Reason: SecretSynced` and `Secret was synced`:
+Check the result. A synced object shows `Reason: SecretSynced` and `secret synced`:
 
 ```console
 $ kubectl describe externalsecret db-credentials -n payments
@@ -1697,8 +1697,8 @@ $ kubectl describe externalsecret <name> -n <namespace>
 Check the store next with `kubectl describe clustersecretstore <store>`. An invalid store fails every ExternalSecret that uses it. The common causes, by message:
 
 - `permission denied` from the store: the Kubernetes auth role's `bound_service_account_names` or `bound_service_account_namespaces` does not match ESO's service account, the role's `audience` differs from the audience ESO requests, or the policy lacks `read` on `secret/data/<path>`.
-- `not found`: the `remoteRef.key` is wrong, or the store's `path` was written as `secret/data` instead of `secret`, so ESO doubled the segment.
-- `secrets "<name>" already exists`: a Secret of that name exists and `creationPolicy` is `Owner`. Delete it, or use `Merge`.
+- `Secret does not exist` in the ESO log, with `could not get secret data from provider` on the object: the `remoteRef.key` is wrong, or the store's `path` was written as `secret/data` instead of `secret`, so ESO doubled the segment.
+- A hand-made Secret of the same name loses its extra keys: with `creationPolicy: Owner`, ESO takes the Secret over, replaces all of its data and owns it, so deleting the ExternalSecret deletes the Secret too. Use `Merge` to keep a Secret that something else manages.
 - A key was removed in the store and `deletionPolicy` is `Retain`: the Secret is kept and the error is the report. Switch to `Delete` or `Merge` if you want the Secret to follow the store.
 - The namespace is not allowed by the ClusterSecretStore `conditions`.
 

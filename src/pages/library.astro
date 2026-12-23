@@ -1,14 +1,12 @@
 ---
-import { book } from '../lib/downloads.mjs';
 import GamesLogo from '../components/GamesLogo.astro';
 import HeadStars from '../components/HeadStars.astro';
-// The library: every category as a tile, then the two complete editions.
+// The library: every category as a tile, and one for the complete edition.
 import '../styles/fonts.css';
 import '../styles/pro.css';
 import PageHead from '../components/PageHead.astro';
 import SiteNav from '../components/SiteNav.astro';
 import SiteFooter from '../components/SiteFooter.astro';
-import Cover from '../components/Cover.astro';
 import CategoryIcon from '../components/CategoryIcon.astro';
 import { loadCatalog } from '../lib/catalog';
 import { pageLanguage } from '../lib/i18n.mjs';
@@ -17,10 +15,8 @@ import { CATEGORIES } from '../lib/categories.mjs';
 const { modules } = await loadCatalog();
 const start = CATEGORIES.find((c) => c.featured);
 const tiles = CATEGORIES.filter((c) => !c.featured);
-const editions = [
-  { url: '/docs/complete/', pdf: book('/field-manuals/complete-field-manual.pdf'), epub: book('/field-manuals/epub/complete.epub'), cover: 'complete-field-manual', title: 'The Complete Field Manual', text: 'Every manual in one bound edition, in reading order, with a single index. The whole library offline.' },
-  { url: '/docs/command_bible/', pdf: book('/field-manuals/command_bible.pdf'), epub: book('/field-manuals/epub/command_bible.epub'), cover: 'command_bible', title: 'The Command Bible', text: 'The everyday commands from across the library, grouped by tool and topic, with the prose taken out. Look one up and run it.' },
-];
+// The whole library as one edition is a card like the rest; its page holds the downloads.
+const complete = { url: '/docs/complete/', title: 'The Complete Field Manual', text: 'Every manual in one bound edition, in reading order, with a single index. The whole library offline.' };
 const { lang, core, t: tr, link, description: blurb } = pageLanguage(Astro.url);
 ---
 <!doctype html>
@@ -33,6 +29,7 @@ const { lang, core, t: tr, link, description: blurb } = pageLanguage(Astro.url);
     <main id="main">
       <div class="page">
         <GamesLogo word="LIBRARY" />
+        <nav class="crumb" aria-label={tr('Breadcrumb')}><a href={link('/')}>Home</a> <span>/</span> {tr('Library')}</nav>
         <section class="band" id="categories" aria-labelledby="catHeading">
           <div class="band-head">
             <h1 id="catHeading">{tr('Choose a Category')}</h1>
@@ -60,25 +57,11 @@ const { lang, core, t: tr, link, description: blurb } = pageLanguage(Astro.url);
                 <p>{blurb(t)}</p>
               </a>
             ))}
-          </div>
-        </section>
-
-        <section class="band" aria-label={tr('Complete editions')}>
-          <div class="editions">
-            {editions.map((e) => (
-              <div class="complete">
-                <Cover slug={e.cover} />
-                <div class="complete-text">
-                  <h3>{tr(e.title)}</h3>
-                  <p>{tr(e.text)}</p>
-                  <div class="complete-actions">
-                    <a class="btn btn-small" href={link(e.url)} aria-label={tr('Read {name} online').replace('{name}', tr(e.title))}>{tr('Read Online')}</a>
-                    <a class="btn btn-small" href={e.pdf} aria-label={tr('Download {name} as a PDF').replace('{name}', tr(e.title))} download>{tr('Download PDF')}</a>
-                    <a class="btn btn-small" href={e.epub} aria-label={tr('Download {name} as an EPUB').replace('{name}', tr(e.title))} download>{tr('Download EPUB')}</a>
-                  </div>
-                </div>
-              </div>
-            ))}
+            <a class="tile" href={link(complete.url)}>
+              <CategoryIcon name="p-book" />
+              <h3>{tr(complete.title)}</h3>
+              <p>{tr(complete.text)}</p>
+            </a>
           </div>
         </section>
       </div>

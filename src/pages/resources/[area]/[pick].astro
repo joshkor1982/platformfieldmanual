@@ -44,7 +44,7 @@ const { lang, t: tr, link } = pageLanguage(Astro.url);
       <div class="page detail">
         <GamesLogo word="COOL RESOURCES" small />
         {lang !== 'en' && <p lang={lang} class="band-sub">{tr('This content is in English.')}</p>}
-        <nav class="crumb" aria-label={tr('Breadcrumb')}><a href={link('/resources/')}>{tr('Cool Resources')}</a> <span>/</span> <a href={link(`/resources/${area.key}/`)}>{tr(area.title)}</a> <span>/</span> {p.name}</nav>
+        <nav class="crumb" aria-label={tr('Breadcrumb')}><a href={link('/')}>Home</a> <span>/</span> <a href={link('/resources/')}>{tr('Cool Resources')}</a> <span>/</span> <a href={link(`/resources/${area.key}/`)}>{tr(area.title)}</a> <span>/</span> {p.name}</nav>
         <header class="d-head">
           <p lang="en" class="d-group">{p.group}</p>
           <h1>{p.name}</h1>

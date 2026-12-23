@@ -1,0 +1,2959 @@
+---
+// A Builder pack: put the parts of a system on a board, fill in their config,
+// and watch the connections between them turn green. Every pack in
+// src/data/builders gets a page at /builders/<key>/. The page only draws:
+// every verdict comes from src/lib/cluster_game.mjs, and scoring, saving, the
+// terminal and the routes of the lines from the builder_* modules beside it.
+import '../../styles/fonts.css';
+import '../../styles/pro.css';
+import PageHead from '../../components/PageHead.astro';
+import SiteNav from '../../components/SiteNav.astro';
+import SiteFooter from '../../components/SiteFooter.astro';
+import { collectPacks, packInfo } from '../../lib/builder_progress.mjs';
+import { packIcon } from '../../lib/builder_icons.mjs';
+
+export async function getStaticPaths() {
+  // A pack file that fails to load is left out with a warning, so one pack
+  // in the middle of an edit does not take the others down.
+  const modules = {};
+  for (const [path, load] of Object.entries(import.meta.glob('../../data/builders/*.mjs'))) {
+    try { modules[path] = await load(); } catch (error) { console.warn(`Builder pack ${path} did not load: ${error.message}`); }
+  }
+  const packs = collectPacks(modules);
+  const all = packs.map(packInfo);
+  return packs.map((pack) => ({ params: { pack: pack.key }, props: { info: packInfo(pack), icon: packIcon(pack), all } }));
+}
+
+const { info, icon, all } = Astro.props;
+const n = info.scenarios.length;
+const STAR = (x: number, y: number, r: number) => `M${x},${y - r} Q${x},${y} ${x + r},${y} Q${x},${y} ${x},${y + r} Q${x},${y} ${x - r},${y} Q${x},${y} ${x},${y - r} Z`;
+---
+<!doctype html>
+<html lang="en" class="pfm" data-theme="light">
+  <head>
+    <PageHead title={`${info.title} | Platform Field Manual`} description={`${info.blurb} ${n} scenarios: place the parts, fill in their values, and make every connection work.`} />
+  </head>
+  <body class="pfm cb-body">
+    <SiteNav />
+    <main id="main">
+      <div class="page cb-page">
+        <section class="band cb" id="cbRoot" aria-labelledby="cbHeading" data-pack={info.key} data-packs={JSON.stringify(all)}>
+          <!-- The workbench: the keys in one row on top; the goal and the files in
+               the sidebar; the diagram in the middle; the open file and the
+               terminal side by side under it. On a phone the same parts sit in a
+               fixed frame: the diagram on top, File, Terminal and Briefing as
+               tabs under it, and the keys at the bottom. -->
+          <div class="cb-studio" id="cbStudio" data-tab="file">
+            <div class="cb-bar" id="cbBar">
+              <div class="cb-name">
+                <span class="tile-icon" aria-hidden="true"><svg viewBox="0 0 24 24" set:html={icon} /></span>
+                <a class="cb-crumb" href="/builders/" aria-label="All Builder Labs"><svg class="cb-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5.5-6.5 6.5 6.5 6.5"/></svg><span>Builder Labs</span></a>
+                <span class="cb-crumb-sep" aria-hidden="true">/</span>
+                <h1 id="cbHeading">{info.title}</h1>
+              </div>
+              <nav class="cb-pick" aria-label="Scenarios"><ol class="cb-levels" id="cbLevels" style={`--n: ${n}`}></ol></nav>
+              <button type="button" class="btn btn-small cb-stage-key" id="cbStageKey" aria-haspopup="dialog">1 / {n}</button>
+              <div class="cb-keyrow" role="group" aria-label="Builder controls">
+                <!-- Send and the way on share one slot, as wide as the widest of them, so the row never moves. -->
+                <span class="cb-go">
+                  <button type="button" class="btn cb-send" id="cbSend"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 11.5 20 4l-6 16.5-3-7.2z"/><path d="m11 13.3 9-9.3"/></svg><span id="cbVerb">Send Request</span></button>
+                  <button type="button" class="btn cb-next" id="cbNext" inert>Next Scenario</button>
+                  <a class="btn cb-next" id="cbNextPack" href="/builders/" inert>Next Pack</a>
+                </span>
+                <button type="button" class="btn btn-small" id="cbHint">Hint</button>
+                <button type="button" class="btn btn-small cb-reset" id="cbReset">Reset</button>
+                <button type="button" class="btn btn-small cb-brief-key" id="cbBriefKey" aria-expanded="false" aria-controls="cbKnow">Briefing</button>
+                <button type="button" class="btn btn-small" id="cbHelp" aria-haspopup="dialog">Help</button>
+                <button type="button" class="btn btn-small cb-more-key" id="cbMore" aria-haspopup="dialog">More</button>
+              </div>
+              <div class="cb-status">
+                <button type="button" class="btn btn-small cb-lines-key" id="cbScore" aria-expanded="false" aria-controls="cbLinkPop">
+                  <span class="cb-meter" id="cbMeter"></span>
+                  <svg class="cb-line-glyph" viewBox="0 0 26 12" aria-hidden="true"><path class="ln-ok" id="cbLnOk" d="M1 6h0"/><path class="ln-rest" id="cbLnRest" d="M1 6H25"/></svg>
+                  <span class="cb-count"><span class="cb-count-a" id="cbCountA"></span><span class="cb-count-b" id="cbCountB" aria-hidden="true"></span></span>
+                </button>
+              </div>
+            </div>
+
+            <div class="cb-side">
+              <article class="cb-brief" id="cbBrief" aria-labelledby="cbTitle">
+                <p class="unseen" id="cbKicker"></p>
+                <h2 id="cbTitle" tabindex="-1">{info.titles[0]}</h2>
+                <p class="cb-goal"><span class="cb-goal-label">Goal</span><span class="unseen">: </span><span id="cbGoal"></span></p>
+                <p class="cb-notice" id="cbNotice" hidden></p>
+              </article>
+              <section class="cb-files" aria-labelledby="cbFilesTitle">
+                <div class="cb-tray" id="cbTray" role="group" aria-labelledby="cbTrayLabel">
+                  <span class="cb-side-title" id="cbTrayLabel">Parts to Place</span>
+                  <div class="cb-keys" id="cbKeys"></div>
+                </div>
+                <span class="cb-side-title" id="cbFilesTitle">Files</span>
+                <ul class="cb-file-list" id="cbFiles"></ul>
+              </section>
+              <section class="cb-briefing cb-pane" id="cbKnow" aria-label="Briefing" hidden>
+                <span class="cb-side-title">Briefing</span>
+                <p class="cb-story" id="cbStory"></p>
+                <h3>What You Know</h3>
+                <ul class="cb-facts" id="cbFacts"></ul>
+                <h3>Learn More</h3>
+                <div class="cb-learn" id="cbLearn"></div>
+              </section>
+            </div>
+
+            <span class="cb-pane-label cb-canvas-label" id="cbCanvasLabel" aria-hidden="true">Diagram</span>
+            <div class="cb-board" id="cbBoard">
+              <div class="cb-grid" id="cbGrid"></div>
+            </div>
+
+            <div class="cb-tabbar" role="tablist" aria-label="Panes">
+              <button type="button" role="tab" class="cb-tabkey" id="cbTabFile" data-tab="file" aria-controls="cbEditor" aria-selected="true">File</button>
+              <button type="button" role="tab" class="cb-tabkey" id="cbTabTerm" data-tab="term" aria-controls="cbResponse" aria-selected="false">Terminal</button>
+              <button type="button" role="tab" class="cb-tabkey" id="cbTabBrief" data-tab="brief" aria-controls="cbKnow" aria-selected="false">Briefing</button>
+            </div>
+
+            <div class="cb-dock" id="cbDock">
+              <section class="cb-panel cb-editor cb-pane" id="cbEditor" aria-labelledby="cbEditTitle">
+                <div class="cb-tabs"><span class="cb-pane-label">Editor</span><h3 class="cb-tab" id="cbEditTitle" tabindex="-1">No File Open</h3><button type="button" class="btn btn-small cb-remove" id="cbRemove" hidden>Remove Part</button></div>
+                <p class="cb-edit-note" id="cbEditNote" hidden></p>
+                <div class="cb-yaml" id="cbYaml" hidden></div>
+              </section>
+              <section class="cb-panel cb-response cb-pane" id="cbResponse" aria-labelledby="cbRespTitle">
+                <div class="cb-pane-head">
+                  <svg class="cb-tty-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="2.5"/><path d="m6.5 9.5 3 2.5-3 2.5M11.5 15h5"/></svg>
+                  <span class="cb-pane-label">Terminal</span>
+                  <h3 id="cbRespTitle">output</h3>
+                  <span class="cb-run-state" id="cbRunState"></span>
+                </div>
+                <div class="cb-term" id="cbTerm" role="log" aria-live="polite"></div>
+              </section>
+              <section class="cb-panel cb-lineview cb-pane" id="cbLineView" aria-labelledby="cbLineTitle">
+                <div class="cb-pane-head"><button type="button" class="cb-back" id="cbLineBack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5.5-6.5 6.5 6.5 6.5"/></svg>Back</button><span class="cb-pane-label">Line</span></div>
+                <div class="cb-line-body" id="cbLineBody"><h3 id="cbLineTitle" tabindex="-1"></h3></div>
+              </section>
+            </div>
+
+            <div class="cb-pop cb-wonpop" id="cbAfter" role="status" hidden>
+              <span class="cb-pop-tip" aria-hidden="true"></span>
+              <p class="cb-pop-kicker">Solved</p>
+              <div class="cb-won" id="cbWon"></div>
+              <p class="cb-won-say" id="cbWonSay"></p>
+              <button type="button" class="btn cb-won-next" id="cbWonNext">Next Scenario</button>
+            </div>
+            <section class="cb-pop cb-listpop" id="cbLinkPop" aria-labelledby="cbLinksTitle" hidden>
+              <h3 id="cbLinksTitle">Connections</h3>
+              <p class="cb-star-rule" id="cbStarRule"></p>
+              <ul class="cb-links" id="cbLinks"></ul>
+            </section>
+          </div>
+          <p class="unseen" id="cbSay" aria-live="polite"></p>
+        </section>
+      </div>
+    </main>
+
+    <dialog class="cb-how" id="cbHow" aria-labelledby="cbHowTitle">
+      <h2 id="cbHowTitle">How to Play</h2>
+      <ul class="cb-how-list cb-how-desk">
+        <li>Place each part from Parts to Place: press it, or drag it onto the diagram.</li>
+        <li>Pick a value for each blank in the open file. The Briefing holds every fact you need.</li>
+        <li>Each line joins two parts. Press its mark to read why it works or not.</li>
+        <li>Press <b class="cb-verb">Send Request</b> to run it. The terminal shows the command and what it prints.</li>
+        <li>Hint points at what to fix next, never at the value.</li>
+      </ul>
+      <ul class="cb-how-list cb-how-phone">
+        <li>Tap a part under the diagram to place it.</li>
+        <li>Tap a card to open its file, then pick each blank.</li>
+        <li>Tap a line's mark to read why it works or not.</li>
+        <li><b class="cb-verb">Send Request</b> runs it; Terminal shows the output.</li>
+        <li>Hint shows what to fix next.</li>
+      </ul>
+      <h3 class="cb-how-desk">How Stars Work</h3>
+      <p class="cb-how-stars cb-how-desk">Three stars with no mistakes, two with one or two, one with more. Hints are free.</p>
+      <h3 class="cb-how-desk">What the Lines Mean</h3>
+      <ul class="cb-legend cb-how-desk">
+        <li data-state="ok"><svg viewBox="0 0 60 16" aria-hidden="true"><path class="lg-line" d="M2 8h56"/></svg><span class="cb-glyph" data-icon="ok"></span><span><b>Working.</b> The two parts agree.</span></li>
+        <li data-state="bad"><svg viewBox="0 0 60 16" aria-hidden="true"><path class="lg-line" d="M2 8h56"/></svg><span class="cb-glyph" data-icon="bad"></span><span><b>Broken.</b> The values disagree.</span></li>
+        <li data-state="wait"><svg viewBox="0 0 60 16" aria-hidden="true"><path class="lg-line" d="M2 8h56"/></svg><span class="cb-glyph" data-icon="wait"></span><span><b>Waiting.</b> A part or a value is missing.</span></li>
+        <li data-state="lock"><svg viewBox="0 0 60 16" aria-hidden="true"><path class="lg-line" d="M2 8h56"/></svg><span class="cb-glyph" data-icon="lock"></span><span><b>Blocked, as intended.</b></span></li>
+      </ul>
+      <form method="dialog" class="cb-how-close"><button class="btn btn-small" autofocus>Got It</button></form>
+    </dialog>
+
+    <dialog class="cb-how cb-sheet" id="cbStages" aria-labelledby="cbStagesTitle">
+      <h2 id="cbStagesTitle">Scenarios</h2>
+      <ol class="cb-stage-list" id="cbStageList"></ol>
+      <form method="dialog" class="cb-how-close"><button class="btn btn-small">Close</button></form>
+    </dialog>
+
+    <dialog class="cb-how cb-sheet" id="cbMoreSheet" aria-labelledby="cbMoreTitle">
+      <h2 id="cbMoreTitle">More</h2>
+      <div class="cb-more-keys">
+        <button type="button" class="btn cb-reset" id="cbReset2">Reset</button>
+        <button type="button" class="btn" id="cbRemove2">Remove Part</button>
+        <button type="button" class="btn" id="cbHelp2">Help</button>
+      </div>
+      <h3 id="cbThemeTitle">Theme</h3>
+      <div class="cb-theme-keys" role="group" aria-labelledby="cbThemeTitle">
+        <button type="button" class="btn btn-small" data-mode="light" aria-pressed="false">Light</button>
+        <button type="button" class="btn btn-small" data-mode="dark" aria-pressed="false">Dark</button>
+        <button type="button" class="btn btn-small" data-mode="system" aria-pressed="false">System</button>
+      </div>
+      <form method="dialog" class="cb-how-close"><button class="btn btn-small">Close</button></form>
+    </dialog>
+
+    <dialog class="cb-how cb-done" id="cbDone" aria-labelledby="cbDoneTitle">
+      <div class="cb-done-burst" id="cbDoneBurst" aria-hidden="true"></div>
+      <svg class="cb-done-mark" viewBox="0 0 120 60" aria-hidden="true">
+        <path d={STAR(60, 30, 26)} /><path d={STAR(22, 20, 11)} /><path d={STAR(98, 22, 13)} /><path d={STAR(10, 46, 5)} /><path d={STAR(112, 48, 6)} />
+      </svg>
+      <h2 id="cbDoneTitle">Pack Complete</h2>
+      <p class="cb-done-text" id="cbDoneText"></p>
+      <p class="cb-done-score" id="cbDoneScore"></p>
+      <div class="cb-done-keys">
+        <a class="btn btn-small" id="cbDoneNext" href="/builders/">Next Pack</a>
+        <a class="btn btn-small" id="cbHub" href="/builders/">All Builder Labs</a>
+        <form method="dialog"><button class="btn btn-small" id="cbDoneStay">Stay Here</button></form>
+      </div>
+    </dialog>
+
+    <SiteFooter />
+
+    <style is:global>
+      /* Colors. Green is for healthy lines and parts on the canvas, and nowhere
+         else. Red means broken. A blank still to fill is navy by day and a dim
+         cream by night. No surface is pure white: light surfaces are creams. */
+      :root:not([data-theme='dark']):has(#cbRoot) { --bg-page: #f6f1e7; --bg-surface: #f6f1e7; --bg-raised: #eee7d9; --bg-hover: #e7dfcf; }
+      .cb, .cb-how, .cb-ghost {
+        --cb-ok: #1b7a3d; --cb-bad: var(--accent); --cb-wait: var(--fg-muted); --cb-navy: #27457a; --cb-mark: #27457a;
+        --cb-blank: #27457a; --cb-canvas: #fbf8f1; --cb-sel: #27457a;
+        -webkit-tap-highlight-color: transparent;
+      }
+      :root[data-theme='dark'] :is(.cb, .cb-how, .cb-ghost) {
+        --cb-ok: #5ccf8a; --cb-navy: #e9dfca; --cb-mark: #f3ead8; --cb-blank: color-mix(in srgb, #f3ead8 62%, transparent); --cb-canvas: var(--bg-page); --cb-sel: #f3ead8;
+      }
+      .cb { padding: 8px 0 12px !important; }
+      .cb [hidden], .cb-how [hidden] { display: none !important; }
+      .cb svg { overflow: visible; }
+      .pfm .page.cb-page { max-width: none; padding-inline: clamp(10px, 1.6vw, 24px); }
+      .cb h3, .cb h4 { font-family: var(--font-display); color: var(--fg-strong); }
+      .cb-ico { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+      /* A laptop sees the whole workbench without scrolling: no footer under it, and the site bar on one row. */
+      @media (min-width: 1100px) {
+        .cb-body footer.site { display: none; }
+        .cb-body .topnav nav a { padding-inline: 8px; font-size: 14px; }
+      }
+
+      /* Stars: a filled star is earned, an outline is not, so the count reads without color. */
+      .cb-stars { display: inline-flex; align-items: center; gap: 2px; color: var(--accent); vertical-align: middle; }
+      .cb-st { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
+      .cb-st.is-on { fill: currentColor; }
+      .cb-stars.is-big { gap: 6px; }
+      .cb-stars.is-big .cb-st { width: 30px; height: 30px; stroke-width: 1.3; }
+
+      /* ---------- The workbench ---------- */
+      .cb { --cb-minor: color-mix(in srgb, var(--cb-navy) 6.5%, transparent); --cb-major: color-mix(in srgb, var(--cb-navy) 12%, transparent); --cb-rule: color-mix(in srgb, var(--fg-strong) 50%, transparent); --cb-sel-bg: color-mix(in srgb, var(--cb-navy) 10%, transparent); }
+      /* Cream lines on the dark canvas read stronger than navy on cream, so the dark theme uses less of them. */
+      :root[data-theme='dark'] .cb { --cb-minor: color-mix(in srgb, var(--cb-navy) 4.5%, transparent); --cb-major: color-mix(in srgb, var(--cb-navy) 9%, transparent); }
+      .cb-studio {
+        position: relative; box-sizing: border-box; display: grid; overflow: clip;
+        grid-template-columns: clamp(230px, 19vw, 300px) minmax(0, 1fr); grid-template-rows: auto 30px minmax(0, 1fr) var(--dock-h);
+        grid-template-areas: 'bar bar' 'side head' 'side canvas' 'side dock';
+        --dock-h: clamp(190px, 33vh, 360px);
+        height: var(--cb-h, max(520px, calc(100dvh - var(--cb-top, 0px) - 18px)));
+        background: var(--bg-raised); border: 2px solid var(--fg-strong); border-radius: 16px 16px 16px 4px; box-shadow: 0 2px 4px rgba(10, 16, 23, .2), 0 14px 32px rgba(10, 16, 23, .22);
+      }
+      .cb-studio, .cb-panel, .cb-term, .cb-brief, .cb-board { scroll-margin-top: var(--cb-cover, 16px); }
+
+      /* The key row: one line, one height, whatever the state. */
+      .cb-bar { grid-area: bar; box-sizing: border-box; height: 64px; display: flex; flex-wrap: nowrap; align-items: center; gap: 14px; padding: 0 .8rem; border-bottom: 1.5px solid var(--line-color); }
+      .cb-name { flex: none; display: flex; align-items: center; gap: 7px; min-width: 0; }
+      .cb-name .tile-icon { flex: none; display: grid; place-items: center; width: 26px; height: 26px; color: var(--lit); }
+      .cb-name .tile-icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; filter: var(--lit-glow); overflow: visible; }
+      .cb-name h1 { margin: 0; min-width: 0; font: 700 1rem/1.2 var(--font-display); color: var(--fg-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .cb-crumb { flex: none; display: inline-flex; align-items: center; min-height: 44px; font: 600 .92rem var(--font-display); color: var(--accent); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+      .cb-chev { display: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+      .cb-crumb-sep { color: var(--fg-muted); }
+      @media (min-width: 1100px) and (max-width: 1439px) { .cb-crumb, .cb-crumb-sep { display: none; } }
+      .cb-keyrow { flex: none; display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; }
+      .pfm .cb-keyrow .btn-small, .pfm .cb-status .btn-small { padding-inline: 11px; }
+      .cb-status { flex: none; display: flex; align-items: center; margin-left: auto; }
+      /* On a wide screen the diagram already shows every line and its state, so the count key is left out of the bar. */
+      @media (min-width: 1100px) { .cb-status { display: none; } }
+      /* On a wide screen Apply Manifest stays beside the scenarios; the helper keys sit together at the right end. */
+      @media (min-width: 1100px) { .cb-keyrow { flex: 1 1 auto; } .cb-keyrow > #cbHint { margin-left: auto; } }
+      .cb-go { display: inline-grid; }
+      .cb-go > * { grid-area: 1 / 1; }
+      .cb-go > [inert] { visibility: hidden; }
+      .pfm .cb-send, .pfm .cb-next { min-height: 44px; white-space: nowrap; }
+      .cb-send svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linejoin: round; stroke-linecap: round; }
+      .pfm .cb-send.is-ready::before { --glow-a: 1; }
+      .cb-send.is-ready { animation: cb-nudge 1.6s ease-in-out infinite; }
+      @keyframes cb-nudge { 0%, 70%, 100% { translate: 0 0; } 80% { translate: 0 -2px; } 90% { translate: 0 1px; } }
+      .pfm .cb-reset { min-width: 72px; }
+      /* A first press of Reset arms it: its red backlight comes up for two seconds, and a second press clears the board. */
+      :root:root .pfm .cb-reset.is-armed::before { --glow-a: 1; box-shadow: 0 2px 0 rgb(0 0 0 / .16), 0 0 0 2px rgb(var(--glow) / .9), 0 0 16px 4px rgb(var(--glow) / .75); }
+      .pfm .cb-brief-key.is-new::before { --glow-a: .75; }
+      .pfm .cb-stage-key, .pfm .cb-more-key { display: none; }
+      .cb-meter { display: inline-flex; align-items: center; }
+      .cb-meter .cb-st { width: 14px; height: 14px; }
+      .cb-meter.is-drop .cb-stars { animation: cb-shake 380ms ease-in-out; }
+      .pfm .cb-lines-key { gap: 8px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .cb-line-glyph { width: 22px; height: 12px; fill: none; stroke-width: 2.2; stroke-linecap: round; }
+      .cb-line-glyph .ln-ok { stroke: var(--cb-ok); }
+      .cb-line-glyph .ln-rest { stroke: #7d776f; stroke-dasharray: .1 4; }
+      .cb-count { display: inline-grid; text-align: left; }
+      .cb-count > * { grid-area: 1 / 1; }
+      .cb-count b { font-weight: 700; }
+      .cb-count-b { visibility: hidden; }
+      .cb-lines-key.is-alt .cb-count-a { visibility: hidden; }
+      .cb-lines-key.is-alt .cb-count-b { visibility: visible; }
+      :root:root .pfm .cb-lines-key.is-alt::before { --glow-a: .9; }
+
+      /* The scenario picker: a strip of small cards, one per scenario, for 4 to 10 of them. */
+      /* The picker is as wide as a whole number of cards, and scrolls a card at a time: no card shows cut. */
+      .cb-pick { flex: 0 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; padding: 4px; margin: -4px;
+        scroll-snap-type: x mandatory; scroll-padding-inline: 4px; }
+      .cb-levels > li { scroll-snap-align: start; }
+      /* The strip's end padding counts in its scroll width only as part of the list. */
+      .cb-pick .cb-levels { width: max-content; padding-inline-end: 4px; }
+      .cb-pick::-webkit-scrollbar { display: none; }
+      .cb-levels { list-style: none; margin: 0; padding: 0; display: flex; gap: 6px; }
+      .cb-levels > li { flex: none; }
+      .cb-level {
+        position: relative; width: 40px; height: 44px; box-sizing: border-box; display: grid; place-items: center; padding: 0;
+        font: inherit; color: var(--fg-body); cursor: pointer;
+        background: var(--bg-page); border: 1.5px solid var(--fg-strong); border-radius: 10px 10px 10px 3px; transition: translate var(--speed), box-shadow var(--speed);
+      }
+      .cb-level:hover { translate: 0 -1px; }
+      .cb-level[aria-current='step'] { box-shadow: 0 0 0 2px var(--bg-raised), 0 0 0 4px var(--accent); }
+      .cb-level.is-locked:not([aria-current='step']) { border-style: dashed; border-color: var(--fg-muted); }
+      .cb-level-n { font: 700 1rem/1 var(--font-display); color: var(--fg-strong); }
+      .cb-level.is-locked:not([aria-current='step']) .cb-level-n { color: var(--fg-muted); }
+      /* A solved scenario turns its square green: the number alone, with room around it. */
+      .cb-level.is-solved { border-color: var(--cb-ok); background: color-mix(in srgb, var(--cb-ok) 18%, var(--bg-page)); }
+      .cb-tip { width: auto; max-width: 280px; padding: .35rem .6rem; font-weight: 600; color: var(--fg-strong); pointer-events: none; }
+
+      /* The sidebar: the goal on top, the files under it, and the briefing when it is open. */
+      .cb-side { grid-area: side; min-height: 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); border-right: 1.5px solid var(--line-color); }
+      .cb-side.is-open { grid-template-rows: auto minmax(0, .8fr) minmax(0, 1.2fr); }
+      .cb-files, .cb-briefing { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+      .cb-brief { display: grid; gap: .35rem; min-width: 0; overflow-wrap: break-word; padding: .75rem .9rem .8rem; border-bottom: 1.5px solid var(--line-color); background: var(--bg-page); }
+      .cb-brief h2 { margin: 0; font: 700 1.05rem/1.25 var(--font-display); color: var(--fg-strong); }
+      .cb-brief h2:focus { outline: none; }
+      /* The goal says it is the goal: a label first, then the outcome. */
+      .cb-goal { display: grid; gap: .15rem; margin: .15rem 0 0; font: 500 .9rem/1.45 var(--font-sans); color: var(--fg-strong); }
+      .cb-goal-label { font: 700 12px/1.4 var(--font-sans); letter-spacing: .09em; text-transform: uppercase; color: var(--accent); }
+      .cb-notice { margin: 0; color: var(--fg-muted); font-size: .84rem; line-height: 1.4; }
+      .cb-files { padding: .7rem .7rem .8rem; transition: background var(--speed); }
+      .cb-briefing { padding: .75rem .9rem .9rem; border-top: 1.5px solid var(--line-color); background: var(--bg-page); }
+      .cb-briefing h3 { margin: .9rem 0 .4rem; font: 700 .7rem/1.4 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; color: var(--fg-muted); }
+      .cb-story { margin: 0; color: var(--fg-body); font-size: .88rem; line-height: 1.55; }
+      .cb-facts { margin: 0; padding: 0; list-style: none; display: grid; gap: .45rem; }
+      .cb-facts li { position: relative; padding-left: 1rem; font-size: .86rem; line-height: 1.5; color: var(--fg-body); overflow-wrap: break-word; }
+      .cb-facts li::before { content: ''; position: absolute; left: 0; top: .55em; width: 6px; height: 6px; background: var(--accent); rotate: 45deg; }
+      .cb-facts li.is-hint { outline: 2px solid var(--cb-navy); outline-offset: 3px; border-radius: 4px 4px 4px 1px; }
+      .cb-learn { display: flex; flex-wrap: wrap; gap: 12px 10px; padding-bottom: 4px; }
+      /* The same plain labels on every pack: Files, Diagram, Editor, Terminal. */
+      .cb-pane-label { font: 700 .7rem/1.4 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; color: var(--fg-muted); white-space: nowrap; }
+      /* The diagram's header row: its label, and the next-step line when it has no clear place on the board. */
+      .cb-canvas-label { grid-area: head; display: flex; align-items: center; box-sizing: border-box; height: 30px; margin: 0; padding: 0 .95rem; background: var(--bg-raised); border-bottom: 1.5px solid var(--line-color); pointer-events: none; }
+      .cb-side-title { display: block; margin: 0 .2rem .45rem; font: 700 .7rem/1.4 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; color: var(--fg-muted); }
+      .cb-tray { margin-bottom: .8rem; }
+      .cb-tray:not(:has(.cb-key)) { display: none; }
+      .cb-studio.is-dragging .cb-tray { display: block; }
+      :is(.cb-files, .cb-tray).is-over { background: color-mix(in srgb, var(--cb-navy) 8%, transparent); outline: 2px dashed var(--cb-navy); outline-offset: -4px; }
+      .cb-keys { display: flex; flex-direction: column; align-items: stretch; gap: 11px; }
+      .pfm .cb-key { height: auto; min-height: 48px; padding: 4px 12px 4px 11px; justify-content: flex-start; gap: 9px; text-align: left; touch-action: none; user-select: none; -webkit-user-select: none; }
+      .cb-key .cb-ico { width: 18px; height: 18px; }
+      .cb-key-text { display: grid; min-width: 0; }
+      .cb-key-kind { font: 700 11px/1.3 var(--font-sans); letter-spacing: .06em; text-transform: uppercase; }
+      .cb-key-name { font: 700 .88rem/1.25 var(--font-sans); overflow: hidden; text-overflow: ellipsis; }
+      .cb-key.is-lifted { opacity: .35; }
+      .cb-key.is-hint { outline: 3px solid var(--cb-navy); outline-offset: 5px; }
+      /* A file in the explorer opens the same config as its card on the canvas. */
+      .cb-file-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+      .cb-file {
+        box-sizing: border-box; width: 100%; min-height: 38px; display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 8px;
+        padding: 4px 8px; text-align: left; font: 500 .88rem/1.25 var(--font-sans); color: var(--fg-body); cursor: pointer;
+        background: none; border: 1.5px solid transparent; border-radius: 8px 8px 8px 2px;
+      }
+      .cb-file:hover { background: color-mix(in srgb, var(--cb-navy) 6%, transparent); }
+      .cb-file[aria-pressed='true'] { background: var(--cb-sel-bg); border-color: var(--cb-navy); color: var(--fg-strong); }
+      .cb-file.is-hint { outline: 2px solid var(--cb-navy); outline-offset: 2px; }
+      .cb-file .cb-ico { width: 17px; height: 17px; color: var(--lit); }
+      .cb-file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .cb-file-name small { display: block; font: 700 11px/1.3 var(--font-sans); letter-spacing: .06em; text-transform: uppercase; color: var(--fg-muted); }
+      .cb-file-mark { display: flex; align-items: center; gap: 3px; font: 500 .76rem/1.2 var(--font-sans); color: var(--fg-muted); white-space: nowrap; }
+      .cb-file-mark svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+      .cb-file[data-state='ok'] .cb-file-mark { color: var(--cb-mark); }
+      .cb-file[data-state='bad'] .cb-file-mark { color: var(--cb-bad); }
+
+      /* ---------- The canvas ---------- */
+      .cb-board {
+        grid-area: canvas; position: relative; min-height: 0; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column;
+        background-color: var(--cb-canvas); background-attachment: local; background-position: -1px -1px;
+        background-image: linear-gradient(var(--cb-major) 1px, transparent 1px), linear-gradient(90deg, var(--cb-major) 1px, transparent 1px),
+          linear-gradient(var(--cb-minor) 1px, transparent 1px), linear-gradient(90deg, var(--cb-minor) 1px, transparent 1px);
+        background-size: 100px 100px, 100px 100px, 20px 20px, 20px 20px;
+      }
+      .cb-board.is-dropping { background-color: color-mix(in srgb, var(--cb-navy) 6%, var(--cb-canvas)); }
+      .cb-grid {
+        --gap: 48px; position: relative; flex: none; box-sizing: border-box; width: 100%; margin-block: auto; display: grid; gap: var(--gap);
+        padding: var(--pt, 20px) var(--pr, 26px) var(--pb, 50px) var(--pl, 26px);
+        /* The board may scale down to fit; its small labels grow to match, so they never read under 11 px. */
+        --cb-k: 1; --cb-small: max(11px, calc(11px / var(--cb-k)));
+        grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows), auto);
+      }
+      .cb-board.is-vertical .cb-grid { padding: var(--pt, 20px) var(--pr, 16px) var(--pb, 50px) var(--pl, 16px); }
+      /* A tall board first tightens its spacing, so it scales as little as it can. */
+      /* A crowded board gives up the free band at its foot too: its next-step line docks under the diagram. */
+      .cb-board.is-compact .cb-grid { --gap: 28px; padding-top: var(--pt, 12px); padding-bottom: var(--pb, 22px); }
+      /* On a crowded board a mark is smaller, so it fits in the gap between two neighbours. */
+      .cb-board.is-compact .cb-mark { width: 24px; height: 24px; margin: -12px 0 0 -12px; }
+      .cb-board.is-compact .cb-mark svg { width: 13px; height: 13px; }
+      .cb-board.is-compact :is(.cb-part, .cb-empty) { min-height: 46px; padding-block: 4px; }
+      /* On a crowded board a name keeps to one line; the full name is the card's hover text and accessible name. */
+      .cb-board.is-compact .cb-part-name { white-space: nowrap; text-overflow: ellipsis; }
+      /* A one-line name has no break chances at all: Chromium still breaks at a <wbr> under nowrap. */
+      .cb-board.is-compact .cb-part-name wbr { display: none; }
+      .cb-board.is-compact .cb-part-blanks { margin-top: 3px; }
+      .cb-slot { position: relative; z-index: 2; display: flex; justify-content: center; min-width: 0; }
+      .cb-part, .cb-empty { box-sizing: border-box; width: 100%; max-width: 210px; min-height: 64px; border-radius: 12px 12px 12px 3px; }
+      .cb-part {
+        position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 9px; align-items: center;
+        padding: 8px 14px 8px 10px; text-align: left; font: inherit; color: var(--fg-body); cursor: pointer;
+        background: var(--cb-canvas); border: 1.5px solid var(--cb-rule); box-shadow: none;
+        transition: translate var(--speed), box-shadow var(--speed), border-color 250ms; user-select: none; -webkit-user-select: none;
+      }
+      .cb-part:hover { translate: 0 -1px; box-shadow: 0 3px 12px color-mix(in srgb, var(--cb-navy) 18%, transparent); }
+      /* The part whose file is open: a navy outline, the same as the editor's tab. */
+      .cb-part[aria-pressed='true'] { outline: 2.5px solid var(--cb-sel); outline-offset: 2px; }
+      .cb-part.is-ok { border-color: var(--cb-ok); border-width: 2px; }
+      .cb-part.is-bad { border-color: var(--cb-bad); border-width: 2px; }
+      .cb-part.is-mouse-lift { opacity: .3; }
+      .cb-part-text { display: grid; min-width: 0; }
+      .cb-part .cb-ico { width: 24px; height: 24px; color: var(--lit); }
+      .cb-part-kind { font: 700 var(--cb-small, 11px)/1.3 var(--font-sans); letter-spacing: .05em; text-transform: uppercase; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .cb-part-name { font: 600 .9rem/1.2 var(--font-display); color: var(--fg-strong); overflow: hidden; overflow-wrap: normal; word-break: normal; }
+      /* A part an earlier scenario built: settled and healthy, quieter than the parts in play, and opaque so no line shows through it. */
+      .cb-part.is-settled { cursor: default; border-color: color-mix(in srgb, var(--cb-ok) 55%, var(--cb-canvas)); }
+      .cb-part.is-settled > * { opacity: .55; }
+      .cb-part.is-settled:hover { translate: none; box-shadow: none; }
+      .cb-link.is-settled { opacity: .5; }
+      /* One short bar per blank still to fill. */
+      .cb-part-blanks { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+      .cb-part-blanks:empty { display: none; }
+      .cb-part-blanks i { width: 11px; height: 4px; border-radius: 2px 2px 2px .5px; background: var(--cb-blank); }
+      .cb-part.is-landing { animation: cb-land 420ms cubic-bezier(.2, 1.4, .4, 1) both; }
+      @keyframes cb-land { 0% { transform: translateY(-10px) scale(1.1); } 55% { transform: translateY(2px) scale(.97); } 100% { transform: none; } }
+      /* An empty place: the ghost of the part that goes there, marked clearly as this scenario's work. */
+      .cb-empty {
+        display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 9px; align-items: center; padding: 8px 14px 8px 10px;
+        color: var(--cb-navy); background: color-mix(in srgb, var(--cb-navy) 5%, var(--cb-canvas)); border: 2px dashed color-mix(in srgb, var(--cb-navy) 70%, transparent);
+      }
+      .cb-empty .cb-ico { width: 22px; height: 22px; opacity: .7; }
+      .cb-empty .cb-part-kind { color: var(--cb-navy); }
+      .cb-empty-bar { height: 9px; width: 70%; border-radius: 4px 4px 4px 1px; background: color-mix(in srgb, var(--cb-navy) 22%, transparent); margin-top: 4px; }
+      :is(.cb-board.is-tight .cb-part, .cb-board.is-tight .cb-empty, .cb-ghost.is-tight) { grid-template-columns: minmax(0, 1fr); padding: 8px 10px; }
+      :is(.cb-board.is-tight .cb-part, .cb-board.is-tight .cb-empty, .cb-ghost.is-tight) > .cb-ico { display: none; }
+      .cb-slot.is-target .cb-empty { border-color: var(--cb-navy); border-width: 2.5px; animation: cb-breathe 800ms ease-in-out infinite alternate; }
+      @keyframes cb-breathe { from { transform: scale(1); } to { transform: scale(1.04); } }
+
+      /* The fences: the zone (a cluster, a network, a host), and groups inside it such as namespaces. */
+      /* The fence's border sits under the lines; its label sits over them, so no line runs through a label. */
+      .cb-fence { position: absolute; z-index: auto; pointer-events: none; border: 1.5px dashed var(--cb-navy); border-radius: 20px 20px 20px 6px; }
+      .cb-fence span { position: absolute; z-index: 3; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; bottom: -.8em; right: 16px; padding: 0 7px; background: var(--cb-canvas); color: var(--cb-navy); font: 700 var(--cb-small, 11px)/1.5 var(--font-sans); letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; }
+      .cb-fence.is-inner { border-style: dotted; border-width: 1.5px; border-radius: 14px 14px 14px 4px; border-color: color-mix(in srgb, var(--cb-navy) 75%, transparent); }
+      .cb-fence.is-inner span { letter-spacing: .06em; text-transform: none; font-family: var(--font-mono); font-weight: 600; }
+      .cb-fence[data-label] span { right: auto; }
+      .cb-fence[data-label='b'] span { top: auto; bottom: -.8em; }
+      .cb-fence[data-label='t'] span { bottom: auto; top: -.8em; }
+      .cb-fence[data-label='i'] span { bottom: auto; top: 1px; }
+
+      /* Lines run in the gaps between cards, never under one: grey dots while
+         waiting, red dashes when broken, green with flowing dots when they work. */
+      .cb-wires { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: visible; }
+      .cb-wire { fill: none; stroke: var(--cb-wait); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: .1 6; transition: stroke 250ms, stroke-width 250ms; }
+      .cb-link.is-ref .cb-wire { stroke-width: 1.25; }
+      .cb-link:is([data-state='ok'], [data-state='lock']) .cb-wire { stroke: var(--cb-ok); stroke-dasharray: none; stroke-width: 2; }
+      .cb-link.is-ref:is([data-state='ok'], [data-state='lock']) .cb-wire { stroke-width: 1.5; }
+      .cb-link[data-state='lock'] .cb-wire.is-b { stroke: var(--cb-wait); stroke-dasharray: .1 6; stroke-width: 1.5; }
+      .cb-link[data-state='bad'] .cb-wire { stroke: var(--cb-bad); stroke-dasharray: 7 5; stroke-width: 2; stroke-linecap: butt; }
+      .cb-link.is-ref[data-state='bad'] .cb-wire { stroke-width: 1.5; stroke-dasharray: 5 4; }
+      .cb-flow { fill: none; stroke: var(--cb-ok); stroke-width: 5; stroke-linecap: round; stroke-dasharray: 0 22; opacity: 0; transition: opacity 300ms; animation: cb-flow 1s linear infinite; }
+      .cb-link.is-ref .cb-flow { stroke-width: 4; animation-duration: 1.6s; }
+      .cb-link[data-state='ok'] .cb-flow { opacity: 1; }
+      @keyframes cb-flow { to { stroke-dashoffset: -22; } }
+      .cb-spark { fill: none; stroke: var(--cb-ok); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; opacity: 0; }
+      .cb-link.is-lit .cb-wire { stroke-width: 3.5; }
+      .cb-wires.is-cheer .cb-link[data-state='ok'] .cb-wire { animation: cb-cheer 700ms ease-in-out 2; }
+      @keyframes cb-cheer { 50% { stroke-width: 4; } }
+
+      /* The mark in the middle of each line: a real button. */
+      .cb-mark {
+        position: absolute; z-index: 4; width: 30px; height: 30px; margin: -15px 0 0 -15px; padding: 0; font: inherit; display: grid; place-items: center; cursor: pointer;
+        color: var(--cb-wait); background: var(--cb-canvas); border: 1.5px solid currentColor; border-radius: 9px 9px 9px 3px;
+        transition: color 250ms, transform var(--speed);
+      }
+      .cb-mark:hover { transform: scale(1.12); }
+      .cb-mark svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
+      .cb-mark:is([data-state='ok'], [data-state='lock']) { color: var(--cb-ok); }
+      .cb-mark[data-state='bad'] { color: var(--cb-bad); }
+      .cb-mark[aria-expanded='true'] { box-shadow: 0 0 0 3px var(--cb-canvas), 0 0 0 5px currentColor; }
+      .cb-mark.is-pop { animation: cb-pop 420ms cubic-bezier(.2, 1.6, .4, 1); }
+      @keyframes cb-pop { 0% { transform: scale(.6); } 60% { transform: scale(1.3); } 100% { transform: scale(1); } }
+      .cb-mark.is-hint { animation: cb-beacon 900ms ease-out 3; }
+      @keyframes cb-beacon { 0% { box-shadow: 0 0 0 3px var(--cb-canvas), 0 0 0 5px var(--cb-navy); } 100% { box-shadow: 0 0 0 3px var(--cb-canvas), 0 0 0 18px transparent; } }
+      @media (pointer: coarse) { .cb-mark { width: 38px; height: 38px; margin: -19px 0 0 -19px; } .cb-mark::before { content: ''; position: absolute; inset: -4px; } }
+
+      .cb-packet { position: absolute; z-index: 6; left: 0; top: 0; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; pointer-events: none;
+        background: var(--fg-strong); box-shadow: 0 0 0 3px var(--cb-canvas), 0 0 0 5px var(--fg-strong), 0 0 14px 4px color-mix(in srgb, var(--fg-strong) 35%, transparent); opacity: 0; }
+      .cb-packet.is-dead { background: var(--cb-bad); box-shadow: 0 0 0 3px var(--cb-canvas), 0 0 0 5px var(--cb-bad), 0 0 16px 5px color-mix(in srgb, var(--cb-bad) 45%, transparent); }
+      .cb-burst { position: absolute; inset: 0; z-index: 8; pointer-events: none; overflow: hidden; }
+      .cb-star { position: absolute; fill: var(--accent); stroke: none; }
+      .cb-star.is-navy { fill: var(--cb-navy); }
+
+      /* ---------- Pop-outs: callouts anchored to the thing they are about ---------- */
+      .cb-pop {
+        position: absolute; z-index: 30; box-sizing: border-box; width: min(300px, calc(100% - 20px)); padding: .6rem .8rem .65rem;
+        background: var(--bg-page); color: var(--fg-body); border: 2px solid var(--fg-strong); border-radius: 12px 12px 12px 3px;
+        box-shadow: 0 1px 2px rgba(10, 16, 23, .18), 0 8px 22px rgba(10, 16, 23, .2); font-size: .88rem; line-height: 1.45;
+      }
+      .cb-pop.is-in { animation: cb-pop-in 180ms ease-out; }
+      @keyframes cb-pop-in { from { opacity: 0; transform: translateY(var(--pop-dy, 4px)); } to { opacity: 1; transform: none; } }
+      .cb-pop-tip { position: absolute; width: 12px; height: 12px; background: var(--bg-page); border: 2px solid var(--fg-strong); rotate: 45deg; pointer-events: none; }
+      .cb-pop[data-side='below'] .cb-pop-tip { top: -8px; left: calc(var(--tip, 50%) - 7px); border-right: 0; border-bottom: 0; }
+      .cb-pop[data-side='above'] .cb-pop-tip { bottom: -8px; left: calc(var(--tip, 50%) - 7px); border-left: 0; border-top: 0; }
+      .cb-pop[data-side='right'] .cb-pop-tip { left: -8px; top: calc(var(--tip, 50%) - 7px); border-right: 0; border-top: 0; }
+      .cb-pop[data-side='left'] .cb-pop-tip { right: -8px; top: calc(var(--tip, 50%) - 7px); border-left: 0; border-bottom: 0; }
+      .cb-pop[data-side='free'] .cb-pop-tip { display: none; }
+      .cb-pop b { display: block; color: var(--fg-strong); font-family: var(--font-display); }
+      .cb-pop p { margin: 0; overflow-wrap: break-word; }
+      .cb-pop-kicker { font: 700 .7rem/1.4 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; color: var(--cb-navy); }
+      .cb-coach, .cb-partpop { pointer-events: none; }
+      /* The help callout: an even rounded box with a soft dark shadow, so it reads as a note over the diagram and nothing louder. */
+      .cb-coach { width: min(250px, calc(100% - 20px)); border: 1.5px solid var(--cb-navy); border-radius: 8px; box-shadow: 0 1px 2px rgba(10, 16, 23, .18), 0 6px 16px rgba(10, 16, 23, .16); }
+      .cb-coach .cb-pop-tip { border-color: var(--cb-navy); }
+      .cb-coach p { color: var(--fg-strong); font-weight: 600; }
+      /* No spot beside its anchor clears every card: the callout shrinks to one line. */
+      .cb-coach.is-line { width: auto; max-width: min(340px, calc(100% - 20px)); padding: .3rem .6rem; }
+      .cb-coach.is-line .cb-pop-kicker { display: none; }
+      .cb-coach.is-line p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .cb-coach.is-strip { max-width: none; }
+      .cb-coach.is-strip .cb-pop-tip { display: none; }
+      /* In the diagram's header row the line is as slim as the row. */
+      .cb-coach.is-head { padding: 1px 10px; border-width: 1.5px; border-radius: 6px; box-shadow: none; }
+      .cb-coach.is-head p { font-size: .82rem; line-height: 1.5; }
+      .cb-bubble { width: min(360px, calc(100% - 20px)); }
+      .cb-pop .cb-row-state { margin: .1rem 0 .25rem; font: 700 .7rem/1.4 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; color: var(--fg-muted); }
+      .cb-pop[data-state='bad'] .cb-row-state { color: var(--cb-bad); }
+      .cb-pop:is([data-state='ok'], [data-state='lock']) .cb-row-state { color: var(--cb-mark); }
+      .cb-hint-text { margin-top: .5rem !important; padding-top: .45rem; border-top: 1.5px dashed var(--line-color); color: var(--fg-strong); }
+      .cb-hint-text strong { font: 700 .7rem/1.4 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; color: var(--cb-navy); margin-right: .35rem; }
+      .cb-pp-lines { list-style: none; margin: .45rem 0 0; padding: .4rem 0 0; display: grid; gap: .3rem; border-top: 1.5px dashed var(--line-color); }
+      .cb-pp-lines li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: .5rem; align-items: center; font-size: .82rem; line-height: 1.35; }
+      .cb-pp-lines .cb-glyph { width: 20px; height: 20px; }
+      .cb-pp-lines .cb-glyph svg { width: 11px; height: 11px; }
+      .cb-pp-lines [data-state='bad'] .cb-glyph { color: var(--cb-bad); }
+      .cb-pp-lines :is([data-state='ok'], [data-state='lock']) .cb-glyph { color: var(--cb-ok); }
+      .cb-wonpop { width: auto; padding: .55rem .9rem .7rem; text-align: center; }
+      .cb-wonpop .cb-stars { justify-content: center; }
+      .cb-won-say, .pfm .cb-won-next { display: none; }
+      .cb-listpop { width: min(380px, calc(100% - 20px)); max-height: min(60vh, 520px); overflow: auto; overscroll-behavior: contain; padding: .8rem .85rem .9rem; }
+      .cb-listpop h3 { margin: 0 0 .35rem; font-size: 1rem; }
+      .cb-star-rule { margin: 0 0 .7rem !important; color: var(--fg-body); font-size: .84rem; }
+      .cb-star-rule .cb-stars { margin-right: .4rem; }
+
+      /* ---------- The dock: the open file and the terminal, side by side, their lines level ---------- */
+      .cb-dock { grid-area: dock; display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); min-height: 0; border-top: 1.5px solid var(--line-color); }
+      .cb-dock > .cb-panel { min-height: 0; overflow: auto; overscroll-behavior: contain; border: 0; border-radius: 0; box-shadow: none; padding: 0; }
+      .cb-dock > .cb-panel + .cb-panel { border-left: 1.5px solid var(--line-color); }
+      .cb-lineview { display: none; }
+      .cb-panel { box-sizing: border-box; min-width: 0; background: var(--bg-raised); }
+      .cb-panel h3 { margin: 0; font-size: 1.05rem; }
+      .cb-pane-head, .cb-tabs { box-sizing: border-box; flex: none; height: 40px; position: sticky; top: 0; z-index: 3; display: flex; align-items: center; border-bottom: 1.5px solid var(--tty-rule, var(--line-color)); background: var(--tty-bar, var(--bg-raised)); }
+      .cb-pane-head { gap: .55rem; padding: 0 .95rem; }
+      .cb-pane-head h3:focus { outline: none; }
+      .cb-editor { display: flex; flex-direction: column; background: var(--bg-page) !important; scroll-padding-top: 44px; }
+      .cb-tabs { align-items: stretch; }
+      .cb-tabs > .cb-pane-label { align-self: center; padding: 0 .75rem 0 .95rem; }
+      .cb-tab {
+        display: flex; align-items: center; gap: .45rem; margin: 0 0 -1.5px; padding: 0 .9rem 0 .75rem; min-width: 0; flex: 0 1 auto; box-sizing: border-box; white-space: nowrap; overflow: hidden;
+        font: 600 .88rem/1.3 var(--font-sans); color: var(--fg-strong); background: var(--bg-page);
+        border-right: 1.5px solid var(--line-color); border-bottom: 2px solid var(--accent);
+      }
+      /* A long language note gives way before the file's name does. */
+      .cb-tab > span { min-width: 0; max-width: 75%; overflow: hidden; text-overflow: ellipsis; flex: 0 0 auto; }
+      .cb-tab > small { min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
+      .cb-editor.is-empty .cb-tab { color: var(--fg-muted); font-weight: 500; border-bottom-color: transparent; background: none; }
+      .cb-tab:focus { outline: none; }
+      .cb-tab:focus-visible { outline: 2px solid var(--cb-sel); outline-offset: -3px; }
+      .cb-tab .cb-ico { width: 17px; height: 17px; color: var(--lit); }
+      .cb-tab small { font: 700 11px/1.4 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; color: var(--fg-muted); }
+      .pfm .cb-remove { flex: none; align-self: center; margin: 0 8px 0 auto; }
+      .cb-edit-note { margin: 0; padding: .6rem .95rem 0; color: var(--fg-muted); font: .83rem/1.8 var(--font-sans); }
+      .cb-yaml { counter-reset: ln; margin: 0; padding: .6rem 0 .8rem; flex: 1 0 auto; background: var(--bg-page); font: .83rem/1.8 var(--font-mono); color: var(--fg-body); }
+      .cb-yaml.is-preview { opacity: .7; }
+      /* Each line carries its number; a long line wraps under its own indent, after a / . : or a space, never inside a word. */
+      .cb-yaml { overflow-x: auto; overscroll-behavior-x: contain; }
+      /* A line of code is one line: a long one scrolls sideways inside the file, so a select never wraps onto a line of its own. */
+      .cb-ln { width: max-content; min-width: 100%; box-sizing: border-box; position: relative; counter-increment: ln; white-space: pre; overflow-wrap: normal; padding: 0 .9rem 0 calc(4.2ch + .9rem + var(--ind, 0ch) + 2ch); text-indent: -2ch; min-height: 1.8em; }
+      .cb-ln::before { content: counter(ln); position: absolute; left: 0; width: 3.4ch; text-align: right; text-indent: 0; color: color-mix(in srgb, var(--fg-muted) 70%, transparent); user-select: none; }
+      .cb-k { color: var(--fg-strong); font-weight: 600; }
+      .cb-c { color: var(--fg-muted); font-style: italic; }
+      .cb-given { color: var(--fg-strong); }
+      .cb-path { margin-left: 1.2ch; font: 500 .7rem var(--font-sans); letter-spacing: .02em; color: var(--fg-muted); text-indent: 0; white-space: nowrap; }
+      /* A blank: a dashed navy box until it holds a value; red only when its value breaks a line. */
+      .cb-sel {
+        box-sizing: border-box; max-width: 100%; height: 1.5em; margin: 0; padding: 0 0 0 5px; text-indent: 0; vertical-align: baseline; cursor: pointer;
+        font: 600 .8rem/1 var(--font-mono); color: var(--fg-strong); background: color-mix(in srgb, var(--cb-blank) 7%, var(--bg-page));
+        border: 1.5px dashed var(--cb-blank); border-radius: 6px 6px 6px 2px;
+      }
+      .cb-sel.is-set { border-style: solid; border-color: color-mix(in srgb, var(--fg-strong) 55%, transparent); background: var(--bg-page); }
+      .cb-sel.is-bad { border-style: solid; border-color: var(--cb-bad); box-shadow: 0 0 0 2px color-mix(in srgb, var(--cb-bad) 25%, transparent); }
+      .cb-sel.is-hint { outline: 3px solid var(--cb-navy); outline-offset: 2px; animation: cb-breathe 600ms ease-in-out 4 alternate; }
+      .cb-sel:focus-visible, .cb-sel:focus { outline: 2.5px solid var(--cb-sel); outline-offset: 2px; }
+      .cb-sel:disabled { cursor: default; }
+      .cb-chip { display: contents; }
+      .cb-sel option { font-weight: 400; color: var(--fg-strong); background: var(--bg-page); }
+
+      /* The terminal: a cream sheet with dark ink by day, deep navy by night. It
+         prints the command, then what the tool prints, then the explanation as
+         # comments. Errors are red; success is told by the state word and the prompt. */
+      .cb-response {
+        --tty-bg: var(--bg-page); --tty-bar: var(--bg-raised); --tty-ink: var(--fg-body); --tty-strong: var(--fg-strong); --tty-dim: var(--fg-muted);
+        --tty-red: var(--cb-bad); --tty-val: var(--cb-navy); --tty-rule: var(--line-color);
+        background: var(--tty-bg) !important; color: var(--tty-ink);
+      }
+      :root[data-theme='dark'] .cb-response { --tty-bg: #0a1222; --tty-bar: #121d33; --tty-ink: #e9e1d2; --tty-strong: #f3ead8; --tty-dim: color-mix(in srgb, #f3ead8 58%, transparent); --tty-red: #ff8a7a; --tty-rule: color-mix(in srgb, #f3ead8 14%, transparent); }
+      .cb-tty-icon { flex: none; width: 18px; height: 18px; fill: none; stroke: var(--tty-dim); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+      .cb-response .cb-pane-label { color: var(--tty-dim); }
+      .cb-response h3 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 .8rem var(--font-mono); letter-spacing: .02em; color: var(--tty-ink); }
+      .cb-run-state { flex: none; margin-left: auto; font: 700 .7rem/1.4 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; color: var(--tty-dim); }
+      .cb-run-state[data-state='bad'] { color: var(--tty-red); }
+      .cb-run-state[data-state='done'] { color: var(--cb-mark); }
+      .cb-term { box-sizing: border-box; margin: 0; padding: .6rem .95rem .8rem; color: var(--tty-ink); font: .83rem/1.8 var(--font-mono); overflow-wrap: break-word; }
+      .cb-term > div { white-space: pre-wrap; padding-left: 2ch; text-indent: -2ch; }
+      .cb-term .t-cmd { color: var(--tty-strong); }
+      .cb-term .t-out { color: var(--tty-ink); padding-left: 0; text-indent: 0; min-height: 1.8em; }
+      .cb-term .t-err { color: var(--tty-red); padding-left: 0; text-indent: 0; }
+      .cb-term .t-note { color: var(--tty-dim); }
+      .cb-term .is-stale { opacity: .45; }
+      .t-ps { color: var(--tty-dim); user-select: none; }
+      .t-ps.is-bad { color: var(--tty-red); font-weight: 700; }
+      .t-val { color: var(--tty-val); font-weight: 600; }
+      .t-blank { color: var(--tty-dim); text-decoration: underline dotted; }
+      .t-ghost { color: color-mix(in srgb, var(--tty-dim) 75%, transparent); }
+      .t-ghost .t-val { color: inherit; font-weight: 400; }
+      .t-cursor { display: inline-block; width: .6em; height: 1.1em; margin-right: 1px; vertical-align: -.2em; background: var(--tty-strong); animation: cb-blink 1.05s steps(1) infinite; }
+      @keyframes cb-blink { 50% { opacity: 0; } }
+      .cb-term.is-shake, .cb-shake { animation: cb-shake 380ms ease-in-out; }
+      @keyframes cb-shake { 20% { translate: -6px 0; } 40% { translate: 5px 0; } 60% { translate: -3px 0; } 80% { translate: 2px 0; } }
+      .cb-won { margin: 0; }
+      .cb-won .cb-st { animation: cb-earn 520ms cubic-bezier(.2, 1.6, .4, 1) both; }
+      .cb-won .cb-st:nth-child(2) { animation-delay: 160ms; } .cb-won .cb-st:nth-child(3) { animation-delay: 320ms; }
+      @keyframes cb-earn { 0% { transform: scale(0) rotate(-40deg); opacity: 0; } 100% { transform: none; opacity: 1; } }
+
+      /* The connection list behind the stars and line count. */
+      .cb-links { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+      .cb-row { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: .15rem .6rem; padding: .5rem .65rem .55rem; background: var(--bg-raised); border: 1.5px solid var(--line-color); border-radius: 10px 10px 10px 3px; transition: border-color var(--speed); }
+      .cb-row.is-lit { border-color: var(--fg-strong); }
+      .cb-row > div { min-width: 0; }
+      .cb-row p { margin: 0; }
+      .cb-row-name { font-weight: 600; color: var(--fg-strong); font-size: .88rem; line-height: 1.35; overflow-wrap: break-word; }
+      .cb-row-name small { font: .76rem var(--font-sans); color: var(--fg-muted); font-weight: 400; margin-left: .3rem; }
+      .cb-row-state { font: 700 .7rem/1.4 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; color: var(--fg-muted); }
+      .cb-row[data-state='bad'] .cb-row-state { color: var(--cb-bad); }
+      .cb-row:is([data-state='ok'], [data-state='lock']) .cb-row-state { color: var(--cb-mark); }
+      .cb-row-why { font-size: .84rem; line-height: 1.45; color: var(--fg-body); overflow-wrap: break-word; }
+      .cb-glyph { width: 24px; height: 24px; box-sizing: border-box; display: grid; place-items: center; color: var(--cb-wait); border: 2px solid currentColor; border-radius: 7px 7px 7px 2px; }
+      .cb-glyph svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+      .cb-row:is([data-state='ok'], [data-state='lock']) .cb-glyph { color: var(--cb-mark); }
+      .cb-row[data-state='bad'] .cb-glyph { color: var(--cb-bad); }
+
+      /* ---------- Help, the sheets, and the pack's end ---------- */
+      .cb-how { box-sizing: border-box; width: min(30rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto; padding: 1.2rem 1.4rem 1.1rem; color: var(--fg-body); background: var(--bg-raised); border: 2px solid var(--fg-strong); border-radius: 16px 16px 16px 4px; box-shadow: 0 2px 4px rgba(10, 16, 23, .2), 0 14px 32px rgba(10, 16, 23, .24); }
+      .cb-how::backdrop { background: rgb(8 12 20 / .55); }
+      .cb-how h2 { margin: 0 0 .8rem; font: 700 .8rem var(--font-display); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+      .cb-how h3 { margin: 1.1rem 0 .6rem; font: 700 .8rem var(--font-display); letter-spacing: .14em; text-transform: uppercase; color: var(--fg-strong); }
+      .cb-how-list { margin: 0; padding: 0; list-style: none; display: grid; gap: .5rem; }
+      .cb-how-list li { position: relative; padding-left: 1.1rem; font-size: .95rem; line-height: 1.45; }
+      .cb-how-list li::before { content: ''; position: absolute; left: 0; top: .55em; width: 6px; height: 6px; background: var(--accent); rotate: 45deg; }
+      .cb-how-list b { color: var(--fg-strong); }
+      .cb-how-stars { margin: 0; font-size: .95rem; line-height: 1.45; }
+      .cb-how-phone { display: none; }
+      .cb-how-close { margin: 1.1rem 0 0; }
+      .cb-legend { margin: 0; padding: 0; list-style: none; display: grid; gap: .55rem; }
+      .cb-legend li { display: grid; grid-template-columns: 52px 24px 1fr; align-items: center; gap: .6rem; font-size: .9rem; line-height: 1.4; }
+      .cb-legend b { color: var(--fg-strong); }
+      .cb-legend svg:not(.cb-glyph svg) { width: 52px; height: 14px; overflow: visible; }
+      .cb-legend .lg-line { fill: none; stroke-width: 3.5; stroke-linecap: round; }
+      .cb-legend [data-state='ok'] .lg-line, .cb-legend [data-state='lock'] .lg-line { stroke: var(--cb-ok); }
+      .cb-legend [data-state='bad'] .lg-line { stroke: var(--cb-bad); stroke-dasharray: 9 6; stroke-linecap: butt; }
+      .cb-legend [data-state='wait'] .lg-line { stroke: var(--cb-wait); stroke-dasharray: .1 8; }
+      .cb-legend .cb-glyph { color: var(--cb-wait); }
+      .cb-legend :is([data-state='ok'], [data-state='lock']) .cb-glyph { color: var(--cb-ok); }
+      .cb-legend [data-state='bad'] .cb-glyph { color: var(--cb-bad); }
+      .cb-stage-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+      .cb-stage-row { box-sizing: border-box; width: 100%; min-height: 48px; display: grid; grid-template-columns: 2ch minmax(0, 1fr) auto; align-items: center; gap: .7rem; padding: 4px 12px; text-align: left; font: 600 .95rem/1.25 var(--font-sans); color: var(--fg-strong); background: var(--bg-page); border: 1.5px solid var(--line-color); border-radius: 10px 10px 10px 3px; cursor: pointer; }
+      .cb-stage-row[aria-current='step'] { border: 2px solid var(--accent); }
+      .cb-stage-row > b { font: 700 1rem var(--font-display); }
+      /* A long title takes a second line rather than losing its end. */
+      .cb-stage-row > span:nth-child(2) { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+      .cb-stage-row small { font: 600 .78rem var(--font-sans); color: var(--fg-muted); }
+      .cb-more-keys { display: grid; gap: 14px; }
+      .pfm .cb-more-keys .btn { width: 100%; min-height: 48px; }
+      /* A key that cannot act yet: the same ivory cap, muted ink, no backlight, no fading. */
+      :root:root .pfm .cb-more-keys .btn:disabled { opacity: 1; color: #7d776f; cursor: default; }
+      :root:root .pfm .cb-more-keys .btn:disabled::before { --glow-a: 0; }
+      .cb-theme-keys { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+      .pfm .cb-theme-keys .btn { min-height: 44px; }
+      :root:root .pfm .cb-theme-keys .btn[aria-pressed='true']::before { --glow-a: .9; }
+
+      .cb-done { width: min(30rem, calc(100vw - 2rem)); padding: 1.6rem 1.5rem 1.4rem; text-align: center; overflow: hidden; }
+      .cb-done[open] { animation: cb-rise 420ms cubic-bezier(.2, 1.3, .4, 1) both; }
+      @keyframes cb-rise { from { transform: translateY(24px) scale(.94); opacity: 0; } to { transform: none; opacity: 1; } }
+      .cb-done-mark { display: block; width: 150px; height: 75px; margin: 0 auto .4rem; fill: var(--accent); }
+      .cb-done[open] .cb-done-mark path { transform-box: fill-box; transform-origin: center; animation: cb-twinkle 1.6s ease-in-out infinite; }
+      .cb-done-mark path:nth-child(2) { animation-delay: .3s !important; } .cb-done-mark path:nth-child(3) { animation-delay: .6s !important; }
+      @keyframes cb-twinkle { 50% { transform: scale(.82) rotate(12deg); } }
+      .cb-how.cb-done h2 { font-size: 1.45rem; letter-spacing: .02em; text-transform: none; color: var(--fg-strong); margin-bottom: .5rem; }
+      .cb-done-text { margin: 0 0 .7rem; line-height: 1.55; }
+      .cb-done-score { margin: 0 0 1.2rem; font: 700 .85rem var(--font-sans); letter-spacing: .06em; text-transform: uppercase; color: var(--cb-mark); }
+      .cb-done-score .cb-stars { margin-right: .5rem; }
+      .cb-done-keys { display: flex; flex-wrap: nowrap; justify-content: center; align-items: center; gap: 10px; }
+      .cb-done-keys .btn { white-space: nowrap; }
+      .cb-done-keys form { margin: 0; }
+      .cb-done-burst { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+
+      .cb-ghost { position: fixed; left: 0; top: 0; z-index: 1000; pointer-events: none; margin: 0; rotate: -2deg; box-shadow: 8px 10px 0 color-mix(in srgb, var(--fg-strong) 22%, transparent) !important; }
+      .cb-tabbar { display: none; }
+
+      /* ---------- A tablet: one column of sections, the diagram near the top ---------- */
+      @media (max-width: 1099px) {
+        .cb-studio { display: flex; flex-direction: column; height: auto; }
+        .cb-side, .cb-files, .cb-dock { display: contents; }
+        .cb-bar { order: 1; height: auto; flex-wrap: wrap; padding: .55rem .8rem .6rem; gap: 10px 14px; }
+        .cb-brief { order: 2; }
+        .cb-tray { order: 3; margin: 0; padding: .7rem .9rem .8rem; border-bottom: 1.5px dashed var(--line-color); }
+        .cb-tray .cb-side-title { display: inline-block; margin: 0 .6rem .5rem 0; }
+        .cb-keys { flex-direction: row; flex-wrap: wrap; }
+        #cbFilesTitle, .cb-file-list { display: none; }
+        .cb-canvas-label { order: 4; height: auto; margin: .55rem .9rem 0; padding: 0; background: none; border: 0; }
+        .cb-board { order: 5; overflow: auto; min-height: 220px; }
+        .cb-response { order: 6; } .cb-editor { order: 7; } .cb-briefing { order: 8; }
+        .cb-dock > .cb-panel, .cb-briefing { margin: .9rem .8rem 0; border: 2px solid var(--fg-strong) !important; border-radius: 16px 16px 16px 4px !important; box-shadow: 0 2px 4px rgba(10, 16, 23, .2), 0 14px 32px rgba(10, 16, 23, .24) !important; overflow: hidden; }
+        .cb-dock > .cb-lineview { display: none; }
+        .cb-studio { padding-bottom: .9rem; }
+        .cb-status { margin-left: 0; }
+      }
+
+      /* ---------- A phone, and a short landscape screen: a fixed frame that never scrolls the page ---------- */
+      @media (max-width: 699px), (max-width: 1099px) and (max-height: 500px) and (orientation: landscape) {
+        .cb-body .topnav, .cb-body footer.site, .cb-body .translation-note { display: none; }
+        .cb-body { overflow: hidden; }
+        .pfm .page.cb-page { padding: 0; }
+        .cb { padding: 0 !important; }
+        .cb-studio {
+          position: fixed; inset: 0; z-index: 40; height: 100dvh; padding: 0; display: grid;
+          grid-template-columns: minmax(0, 1fr) auto auto;
+          grid-template-rows: 48px minmax(120px, 1fr) auto auto 44px var(--pane-h) calc(60px + env(safe-area-inset-bottom));
+          grid-template-areas: 'name stage status' 'canvas canvas canvas' 'coach coach coach' 'tray tray tray' 'tabs tabs tabs' 'pane pane pane' 'keys keys keys';
+          --pane-h: clamp(150px, 31dvh, 300px);
+          border: 0; border-radius: 0; box-shadow: none; background: var(--bg-raised);
+        }
+        .cb-studio::before { content: ''; grid-area: 1 / 1 / 2 / -1; border-bottom: 1.5px solid var(--line-color); background: var(--bg-raised); }
+        .cb-bar, .cb-side, .cb-files, .cb-dock { display: contents; }
+        .cb-name { grid-area: name; align-self: center; padding-left: 2px; gap: 2px; }
+        .cb-name .tile-icon, .cb-crumb-sep, .cb-crumb span { display: none; }
+        .cb-crumb { display: grid; place-items: center; width: 44px; height: 44px; min-height: 0; text-decoration: none; }
+        .cb-chev { display: block; }
+        .cb-name h1 { font-size: 15px; }
+        .cb-pick { display: none; }
+        .pfm .cb-stage-key { grid-area: stage; display: inline-flex; align-self: center; margin-right: 8px; min-width: 64px; height: 44px; font-variant-numeric: tabular-nums; }
+        .cb-status { grid-area: status; align-self: center; margin: 0 8px 0 0; }
+        .pfm .cb-lines-key { height: 44px; gap: 6px; padding-inline: 9px; }
+        .cb-count-a .cb-word { display: none; }
+        .cb-lines-key.is-alt .cb-count-a { visibility: visible; }
+        .cb-count-b { display: none; }
+        .cb-keyrow { grid-area: keys; display: grid; grid-template-columns: minmax(0, 55fr) minmax(0, 22fr) minmax(0, 23fr); gap: 10px; align-items: center; padding: 6px 12px calc(6px + env(safe-area-inset-bottom)); border-top: 1.5px solid var(--line-color); background: var(--bg-raised); }
+        .cb-keyrow > * { min-width: 0; }
+        .cb-go { display: grid; }
+        .pfm .cb-go > .btn { width: 100%; padding-inline: 10px; }
+        .pfm .cb-keyrow .btn { height: 46px; }
+        #cbReset, #cbBriefKey, #cbHelp { display: none; }
+        .pfm .cb-more-key { display: inline-flex; }
+        .cb-brief { grid-area: canvas; align-self: start; z-index: 6; display: block; padding: 6px 12px 7px; border: 0; border-bottom: 1.5px solid var(--line-color); background: color-mix(in srgb, var(--bg-raised) 94%, transparent); pointer-events: none; }
+        .cb-brief h2 { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .cb-goal { display: flex; align-items: baseline; gap: .4rem; font-size: 13px; line-height: 1.35; }
+        .cb-goal-label { flex: none; }
+        .cb-goal > span:last-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+        @media (max-height: 700px) { .cb-goal > span:last-child { -webkit-line-clamp: 1; } }
+        .cb-notice { display: none; }
+        .cb-canvas-label { display: none; }
+        .cb-board { grid-area: canvas; min-height: 0; overflow: auto; }
+        .cb-grid { --pb: 30px; width: max-content; min-width: 100%; margin-block: 0; grid-template-columns: repeat(var(--cols), minmax(128px, var(--colmax, 164px))); --gap: 40px; padding: var(--pt, 78px) var(--pr, 22px) var(--pb, 64px) var(--pl, 22px); }
+        .cb-board.is-vertical .cb-grid { padding: var(--pt, 78px) var(--pr, 22px) var(--pb, 64px) var(--pl, 22px); }
+        .cb-part, .cb-empty { min-height: 60px; max-width: none; }
+        .cb-board .cb-part, .cb-board .cb-empty { grid-template-columns: minmax(0, 1fr); padding: 8px 10px; }
+        .cb-board :is(.cb-part, .cb-empty) > .cb-ico { display: none; }
+        .cb-part-kind { font-size: 12px; letter-spacing: .03em; }
+        .cb-part-name { font-size: 15px; white-space: nowrap; text-overflow: ellipsis; }
+        .cb-part-name wbr { display: none; }
+        .cb-tray { grid-area: tray; display: flex; align-items: center; gap: 10px; margin: 0; padding: 6px 12px; overflow-x: auto; border-top: 1.5px solid var(--line-color); background: var(--bg-raised); scrollbar-width: none; }
+        .cb-tray .cb-side-title { display: none; }
+        .cb-keys { flex-direction: row; flex-wrap: nowrap; gap: 10px; }
+        .pfm .cb-key { flex: none; min-height: 44px; max-width: 200px; }
+        .cb-key-kind { font-size: 12px; }
+        #cbFilesTitle, .cb-file-list { display: none; }
+        .cb-tabbar { grid-area: tabs; display: flex; border-top: 1.5px solid var(--line-color); border-bottom: 1.5px solid var(--line-color); background: var(--bg-raised); }
+        .cb-tabkey { flex: 1 1 0; min-height: 44px; padding: 0 8px; font: 700 13px var(--font-sans); letter-spacing: .06em; text-transform: uppercase; color: var(--fg-muted); background: none; border: 0; border-bottom: 3px solid transparent; cursor: pointer; }
+        .cb-tabkey[aria-selected='true'] { color: var(--fg-strong); border-bottom-color: var(--accent); }
+        .cb-studio .cb-pane { grid-area: pane; display: none !important; min-height: 0; overflow: auto !important; overscroll-behavior: contain; margin: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
+        .cb-studio[data-tab='file'] .cb-editor, .cb-studio[data-tab='term'] .cb-response, .cb-studio[data-tab='brief'] .cb-briefing, .cb-studio[data-tab='line'] .cb-lineview { display: block !important; }
+        .cb-studio[data-tab='file'] .cb-editor { display: flex !important; }
+        .cb-briefing { padding: .7rem 1rem 1rem; background: var(--bg-page); }
+        .cb-briefing > .cb-side-title { display: none; }
+        .cb-tabs > .cb-pane-label, .cb-pane-head > .cb-pane-label { display: none; }
+        .cb-response .cb-pane-label { display: none; }
+        .cb-lineview { background: var(--bg-page); }
+        .cb-line-body { padding: .7rem 1rem 1rem; display: grid; gap: .3rem; }
+        .cb-line-body h3 { font-size: 1rem; }
+        .cb-line-body p { margin: 0; font-size: 14px; line-height: 1.5; }
+        .cb-back { display: inline-flex; align-items: center; gap: 4px; min-height: 40px; padding: 0 8px 0 0; font: 700 13px var(--font-sans); letter-spacing: .06em; text-transform: uppercase; color: var(--fg-strong); background: none; border: 0; cursor: pointer; }
+        .cb-back svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+        /* The next step: one line along the bottom edge of the diagram. */
+        .cb-coach { grid-area: coach; position: relative; left: auto !important; top: auto !important; width: auto; max-width: none; margin: 0; padding: .4rem .9rem; border-width: 0; border-top: 1.5px solid var(--line-color); border-radius: 0; box-shadow: none; background: color-mix(in srgb, var(--cb-navy) 7%, var(--bg-raised)); }
+        .cb-coach .cb-pop-tip, .cb-coach .cb-pop-kicker { display: none; }
+        .cb-coach p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
+        /* The stars of a win, the success line and a full-width key in place of the panes. */
+        .cb-wonpop { grid-area: tray-start / tray-start / pane-end / tray-end; position: absolute; inset: 0; left: 0 !important; top: 0 !important; width: auto; margin: 0; z-index: 30; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: .55rem; padding: 1rem 1.2rem; border: 0; border-top: 1.5px solid var(--line-color); border-radius: 0; box-shadow: none; overflow: auto; }
+        .cb-wonpop .cb-pop-tip { display: none; }
+        .cb-won-say { display: block; margin: 0; max-width: 34rem; text-align: center; font-size: 14px; color: var(--fg-body); }
+        .pfm .cb-won-next { display: inline-flex; width: 100%; max-width: 30rem; min-height: 48px; }
+        .cb-listpop { position: fixed; left: 8px !important; right: 8px; top: auto !important; bottom: calc(8px + env(safe-area-inset-bottom)); width: auto; max-height: 72dvh; z-index: 60; }
+        .cb-listpop .cb-pop-tip { display: none; }
+        .cb-how { width: calc(100vw - 16px); max-width: 32rem; margin: auto 8px calc(8px + env(safe-area-inset-bottom)) auto; margin-inline: auto; max-height: 80dvh; padding: 1rem 1.1rem calc(1rem + env(safe-area-inset-bottom)); }
+        .cb-how-desk { display: none !important; }
+        .cb-how-phone { display: grid; }
+        .cb-how-close { position: sticky; bottom: 0; margin: 1rem 0 0; padding-top: .5rem; background: var(--bg-raised); }
+        .pfm .cb-how-close .btn { width: 100%; min-height: 46px; }
+        .cb-done-keys { flex-wrap: wrap; }
+        /* Nothing under 12 px on a small screen, and every target a full finger wide. */
+        .cb-pane-label, .cb-side-title, .cb-run-state, .cb-pop-kicker, .cb-row-state, .cb-fence span, .cb-file-name small, .cb-tab small, .cb-path, .cb-briefing h3 { font-size: 12px; }
+        /* A line of code stays one line: it scrolls sideways inside the file. A blank is a chip that
+           takes its own width in the line. Its select fills the chip and reaches 11 px above and below
+           it for a 44 px tap target; that reach is transparent and paints nothing over the next line. */
+        .cb-yaml { overflow-x: auto; overscroll-behavior-x: contain; font: 13px/1.9 var(--font-mono); }
+        .cb-ln { white-space: pre; overflow-wrap: normal; width: max-content; min-width: 100%; box-sizing: border-box; }
+        .cb-chip {
+          --chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2327457a' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+          position: relative; display: inline-block; box-sizing: border-box; height: 22px; margin: 0 2px; vertical-align: middle; text-indent: 0;
+          font: 600 14px/19px var(--font-mono); border: 1.5px dashed var(--cb-blank); border-radius: 6px 6px 6px 2px;
+          background: var(--chev) right 8px center / 10px 6px no-repeat, color-mix(in srgb, var(--cb-blank) 9%, var(--bg-page));
+        }
+        :root[data-theme='dark'] .cb-chip { --chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23e9dfca' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+        .cb-chip:has(.cb-sel.is-set) { border-style: solid; border-color: color-mix(in srgb, var(--fg-strong) 55%, transparent); background-color: var(--bg-page); }
+        .cb-chip:has(.cb-sel.is-bad) { border: 2px solid var(--cb-bad); }
+        .cb-chip:has(.cb-sel:focus) { outline: 2.5px solid var(--cb-sel); outline-offset: 1px; }
+        .cb-chip:has(.cb-sel.is-hint) { outline: 2.5px solid var(--cb-navy); outline-offset: 1px; }
+        .cb-studio .cb-chip .cb-sel, .cb-studio .cb-chip .cb-sel:is(.is-set, .is-bad, .is-hint, :focus, :focus-visible) {
+          -webkit-appearance: none; appearance: none; position: absolute; left: 0; top: -12.5px; width: 100% !important; height: 44px; margin: 0;
+          padding: 0 22px 0 5px; font: inherit; color: var(--fg-strong); background: transparent; border: 0; border-radius: 0; outline: 0; box-shadow: none; animation: none;
+        }
+        .cb-yaml, .cb-term { font-size: 13px; }
+        .cb-ln { padding-right: .6rem; padding-left: calc(3.6ch + .6rem + var(--ind, 0ch) + 2ch); }
+        .cb-ln::before { width: 3ch; }
+        .pfm .cb-remove { display: none; }
+      }
+      /* Landscape on a phone: the diagram on the left, the panes and keys on the right. */
+      @media (max-width: 1099px) and (max-height: 500px) and (orientation: landscape) {
+        .cb-studio {
+          grid-template-columns: 55% minmax(0, 1fr) auto auto;
+          grid-template-rows: 48px auto 44px minmax(0, 1fr) auto calc(56px + env(safe-area-inset-bottom));
+          grid-template-areas: 'name name stage status' 'canvas tray tray tray' 'canvas tabs tabs tabs' 'canvas pane pane pane' 'coach pane pane pane' 'coach keys keys keys';
+        }
+        .cb-board { border-right: 1.5px solid var(--line-color); }
+        .pfm .cb-keyrow .btn { height: 42px; }
+        .cb-keyrow { padding-block: 6px calc(6px + env(safe-area-inset-bottom)); }
+      }
+      /* A touch screen has no hover: a key or a card that lifted under a resting finger would never hold still. */
+      @media (hover: none), (pointer: coarse) {
+        :root:root .pfm .cb :is(.btn, .cb-level, .cb-part):hover { translate: none; }
+        .cb-sel { height: 44px; }
+        .cb-file { min-height: 44px; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .cb-flow { animation: none !important; } .cb-send.is-ready { animation: none; }
+        .cb-won .cb-st, .cb-done[open], .cb-done[open] .cb-done-mark path, .cb-mark.is-hint, .cb-sel.is-hint, .cb-pop.is-in, .t-cursor, .cb-slot.is-target .cb-empty { animation: none !important; }
+      }
+    </style>
+
+    <script>
+      import { evaluate, trace, solved, fieldsOf } from '../../lib/cluster_game.mjs';
+      import {
+        readProgress, writeProgress, addMiss, recordSolve, packSummary, nextPack, saveDraft, restoreDraft, pickCost, hintFor, starsFor,
+      } from '../../lib/builder_progress.mjs';
+      import { routeLinks, assignLanes, toPixels, polyLength, pointAt, splitAt, pathD, markSpot } from '../../lib/builder_route.mjs';
+      import { iconFor } from '../../lib/builder_icons.mjs';
+      import { commandOf, fillLine, programOf, sentences, transcript } from '../../lib/builder_terminal.mjs';
+      import { settledFor, packPlaces, fenceBoxes, foldColumns, labelSpot } from '../../lib/builder_canvas.mjs';
+      import { blankPaths, shortPath, factFor, wordsOf } from '../../lib/builder_editor.mjs';
+
+      // Each pack is its own chunk: the page fetches only the one it shows.
+      const LOAD = import.meta.glob('../../data/builders/*.mjs');
+      const NS = 'http://www.w3.org/2000/svg';
+      const TOKEN = /\{\{(\w+)\}\}/g;
+      const $ = (id) => document.getElementById(id);
+      const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+      // Below 1100 px the studio stacks; on a phone and a short landscape screen it is a fixed frame with tabs.
+      const narrow = () => matchMedia('(max-width: 1099px)').matches;
+      const framed = () => matchMedia('(max-width: 699px), (max-width: 1099px) and (max-height: 500px) and (orientation: landscape)').matches;
+      const coarse = () => matchMedia('(pointer: coarse)').matches;
+      const PRESS = () => (coarse() ? 'Tap' : 'Press');
+      const root = $('cbRoot');
+      const PACK_KEY = root.dataset.pack;
+      const PACKS = JSON.parse(root.dataset.packs);
+      let PACK = null, SCENARIOS = [], prog = null;
+
+      // Storage the browser may refuse; the game still plays without it.
+      const store = (() => {
+        try { const s = window.localStorage; s.getItem('pfm-probe'); return s; } catch { return { getItem: () => null, setItem() {}, removeItem() {} }; }
+      })();
+      const save = () => writeProgress(store, PACK_KEY, prog);
+
+      // What a scenario calls its button and its fenced zone, and what a part's config is written in.
+      const verbOf = (s) => s.verb || 'Send Request';
+      const zoneOf = (s) => s.zone ?? 'Cluster';
+      const langOf = (p) => p.lang || S?.scen.lang || 'YAML';
+      // A part that is a shell on the learner's machine reads as a Shell, not as the Terminal pane.
+      const kindOf = (p) => (p.kind === 'Terminal' ? 'Shell' : p.kind);
+
+      const GLYPH = {
+        ok: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+        bad: '<path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/>',
+        wait: '<circle cx="12" cy="12" r="3.2" fill="currentColor" stroke="none"/>',
+        lock: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
+      };
+      const STAR = '<path d="M12,1 Q12,12 23,12 Q12,12 12,23 Q12,12 1,12 Q12,12 12,1 Z"/>';
+
+      function el(tag, cls, text) {
+        const e = document.createElement(tag);
+        if (cls) e.className = cls;
+        if (text != null) e.textContent = text;
+        return e;
+      }
+      function icon(body, cls) {
+        const s = document.createElementNS(NS, 'svg');
+        s.setAttribute('viewBox', '0 0 24 24');
+        s.setAttribute('aria-hidden', 'true');
+        s.setAttribute('focusable', 'false');
+        if (cls) s.setAttribute('class', cls);
+        s.innerHTML = body;
+        return s;
+      }
+      const partIcon = (p) => icon(iconFor(p), 'cb-ico');
+      // A name such as registry.example.com breaks after a dot, a slash or a dash, never inside a word.
+      function breakable(text, cls) {
+        const span = el('span', cls);
+        String(text).split(/(?<=[./-])/).forEach((piece, n) => { if (n) span.appendChild(document.createElement('wbr')); span.appendChild(document.createTextNode(piece)); });
+        return span;
+      }
+      const glyph = (name) => icon(GLYPH[name] ?? GLYPH.wait);
+      function starRow(n, cls) {
+        const row = el('span', 'cb-stars' + (cls ? ' ' + cls : ''));
+        row.setAttribute('aria-hidden', 'true');
+        for (let i = 0; i < 3; i++) row.appendChild(icon(STAR, 'cb-st' + (i < n ? ' is-on' : '')));
+        return row;
+      }
+      document.querySelectorAll('.cb-legend .cb-glyph').forEach((g) => g.appendChild(glyph(g.dataset.icon)));
+
+      const board = $('cbBoard'), grid = $('cbGrid'), term = $('cbTerm'), send = $('cbSend'), studio = $('cbStudio');
+      const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+      let S = null;
+
+      const keys = () => SCENARIOS.map((s) => s.key);
+      const part = (id) => S.parts.get(id);
+      // A part's name on the board: its short display name when it has one. The real name stays
+      // in its file and in what the terminal prints, and in the card's hover text.
+      const shown = (p) => p.display ?? p.name;
+      // A name that already says its kind ("shell on ns1", "your laptop") is not given the kind again.
+      const saysKind = (p, name) => new RegExp(`(^|[^a-z])${kindOf(p).toLowerCase().replace(/[^a-z ]/g, '')}([^a-z]|$)`).test(String(name).toLowerCase());
+      const withKind = (p, name) => (saysKind(p, name) ? name.charAt(0).toUpperCase() + name.slice(1) : `${kindOf(p)} ${name}`);
+      const named = (p) => (p ? withKind(p, shown(p)) : '');
+      const realName = (p) => withKind(p, p.name);
+      // The small label beside a part's name: its file type, unless that only repeats its kind, and where it sits.
+      const tagOf = (p, where) => {
+        const lang = langOf(p), same = lang.toLowerCase() === kindOf(p).toLowerCase();
+        return same ? where.replace(/^, o/, 'O') : lang + where;
+      };
+      const linkById = (id) => S.scen.links.find((l) => l.id === id);
+      const linkName = (link) => `${named(part(link.from))} to ${named(part(link.to))}`;
+      const look = (link, st) => (st.state === 'ok' ? (link.kind === 'deny' ? 'lock' : 'ok') : st.state === 'bad' ? 'bad' : 'wait');
+      const WORD = { ok: 'Working', lock: 'Blocked, as Intended', bad: 'Broken', unset: 'Needs Values', missing: 'Part Missing' };
+      const word = (link, st) => (st.state === 'ok' ? WORD[look(link, st)] : WORD[st.state]);
+      const getter = () => (ref) => S.values[ref] ?? '';
+      const isGiven = (ref) => { const [id, f] = ref.split('.'); const p = S.parts.get(id); return Boolean(p?.given && f in p.given); };
+
+      function whyOf(link, st) {
+        if (st.state === 'missing') {
+          const p = part(st.part);
+          return `A part this connection needs is not on the board yet.${p ? ` Place the ${named(p)}.` : ''}`;
+        }
+        if (st.state === 'unset') {
+          const get = getter();
+          const rule = link.rules.find((r) => r.uses.some((ref) => get(ref) === ''));
+          const owners = rule ? [...new Set(rule.uses.filter((ref) => get(ref) === '').map((ref) => ref.split('.')[0]))].map((id) => named(part(id))).filter(Boolean) : [];
+          return `Fill in the empty values.${owners.length ? ` Blanks left in: ${owners.join(', ')}.` : ''}`;
+        }
+        return st.why;
+      }
+      // The values behind a broken link that the learner set: the ones its first failing rule reads.
+      function suspects() {
+        const get = getter(), out = new Set();
+        for (const link of S.scen.links) {
+          if (S.states[link.id]?.state !== 'bad') continue;
+          for (const rule of link.rules) {
+            if (rule.uses.some((ref) => get(ref) === '')) break;
+            if (!rule.test(get)) { rule.uses.filter((ref) => !isGiven(ref)).forEach((ref) => out.add(ref)); break; }
+          }
+        }
+        return out;
+      }
+      // The cards shown red: the one holding the value changed last when it is behind a broken line,
+      // else the cards holding the values behind one. A card with nothing the learner set is never red.
+      function redCards() {
+        const bad = suspects();
+        if (S.lastRef && bad.has(S.lastRef)) return new Set([S.lastRef.split('.')[0]]);
+        return new Set([...bad].map((ref) => ref.split('.')[0]));
+      }
+
+      // ---------- Scenario picker ----------
+      function levelState(scen, i) {
+        const best = prog.solved[scen.key] ?? 0;
+        const draft = !best && Boolean(prog.drafts[scen.key]);
+        const locked = i > 0 && !prog.solved[SCENARIOS[i - 1].key] && !best && !draft;
+        const text = best ? `Solved, ${best} of 3 stars` : draft ? 'In progress' : locked ? 'Locked, and you can still open it' : 'Open';
+        return { best, draft, locked, text };
+      }
+      function renderLevels() {
+        const list = $('cbLevels');
+        list.style.setProperty('--n', SCENARIOS.length);
+        list.innerHTML = '';
+        SCENARIOS.forEach((scen, i) => {
+          const { best, locked, text } = levelState(scen, i);
+          const b = el('button', 'cb-level' + (best ? ' is-solved' : '') + (locked ? ' is-locked' : ''));
+          b.type = 'button';
+          b.dataset.scenario = scen.key;
+          b.append(el('span', 'cb-level-n', String(i + 1)));
+          b.setAttribute('aria-label', `Scenario ${i + 1}: ${scen.title}. ${text}.`);
+          if (S && S.i === i) b.setAttribute('aria-current', 'step');
+          b.addEventListener('click', () => go(scen.key));
+          for (const ev of ['pointerenter', 'focus']) b.addEventListener(ev, () => showTip(b, scen.title));
+          for (const ev of ['pointerleave', 'blur']) b.addEventListener(ev, hideTip);
+          const li = el('li'); li.appendChild(b); list.appendChild(li);
+        });
+        stageInView();
+        // The phone's scenario key and its sheet.
+        if (S) $('cbStageKey').textContent = `${S.i + 1} / ${SCENARIOS.length}`;
+        $('cbStageKey').setAttribute('aria-label', S ? `Scenario ${S.i + 1} of ${SCENARIOS.length}. Choose a scenario.` : 'Choose a scenario');
+        const sheet = $('cbStageList');
+        sheet.innerHTML = '';
+        SCENARIOS.forEach((scen, i) => {
+          const { best, text } = levelState(scen, i);
+          const b = el('button', 'cb-stage-row');
+          b.type = 'button';
+          b.append(el('b', '', String(i + 1)), el('span', '', scen.title), best ? starRow(best) : el('small', '', text.split(',')[0]));
+          b.setAttribute('aria-label', `Scenario ${i + 1}: ${scen.title}. ${text}.`);
+          if (S && S.i === i) b.setAttribute('aria-current', 'step');
+          b.addEventListener('click', () => { $('cbStages').close(); go(scen.key); });
+          const li = el('li'); li.appendChild(b); sheet.appendChild(li);
+        });
+      }
+      // In a long strip, the current scenario's card scrolls into view, not the page. It runs again
+      // after every layout, since the strip's width settles only once the fonts and the keys have.
+      const PITCH = 46; // a scenario card and the gap after it
+      function stageInView() {
+        const list = $('cbLevels'), strip = list.parentElement, current = list.querySelector('[aria-current="step"]');
+        fitPicker();
+        if (!current || strip.scrollWidth <= strip.clientWidth + 1) { strip.scrollLeft = 0; return; }
+        const shows = Math.max(1, Math.round((strip.clientWidth - 8 + 6) / PITCH));
+        const at = SCENARIOS.findIndex((x) => x.key === current.dataset.scenario);
+        let first = Math.round(strip.scrollLeft / PITCH);
+        if (at < first) first = at; else if (at >= first + shows) first = at - shows + 1;
+        strip.scrollLeft = first * PITCH;
+      }
+      // On a laptop the picker takes the room the key row has left, rounded down to whole cards.
+      function fitPicker() {
+        const bar = $('cbBar'), pick = bar.querySelector('.cb-pick');
+        pick.style.flex = '';
+        if (narrow()) return;
+        const cs = getComputedStyle(bar), gap = parseFloat(cs.columnGap) || 0;
+        const items = [...bar.children].filter((c) => c.offsetParent);
+        const others = items.filter((c) => c !== pick).reduce((w, c) => w + c.getBoundingClientRect().width, 0);
+        const room = bar.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - others - gap * (items.length - 1);
+        // The basis is the content width (the strip has 4 px of padding each side, taken back by its margin).
+        const fits = Math.max(3, Math.min(SCENARIOS.length, Math.floor((room + 6) / PITCH)));
+        pick.style.flex = `0 0 ${fits * PITCH - 6}px`;
+      }
+      function go(key) { if (location.hash !== '#' + key) location.hash = key; else load(SCENARIOS.findIndex((s) => s.key === key)); }
+      // A scenario's title, in a pop-out under its card in the picker.
+      let tipEl = null;
+      function showTip(anchor, text) {
+        if (framed()) return;
+        tipEl ??= makePop('cb-tip', 'tooltip');
+        tipEl.querySelector('.cb-pop-body').textContent = text;
+        tipEl.hidden = false;
+        placePop(tipEl, anchor, ['below']);
+      }
+      function hideTip() { if (tipEl) tipEl.hidden = true; }
+
+      // ---------- Briefing ----------
+      function renderBrief() {
+        const scen = S.scen, best = prog.solved[scen.key];
+        $('cbKicker').textContent = `Scenario ${S.i + 1} of ${SCENARIOS.length}` + (best ? `. Solved, ${best} of 3 stars` : '');
+        $('cbTitle').textContent = scen.title;
+        $('cbGoal').textContent = scen.goal;
+        $('cbStory').textContent = scen.story;
+        const facts = $('cbFacts'); facts.innerHTML = '';
+        (scen.facts ?? []).forEach((f) => facts.appendChild(el('li', '', f)));
+        const learn = $('cbLearn'); learn.innerHTML = '';
+        (scen.learn ?? []).forEach((l) => { const a = el('a', 'btn btn-small', l.label); a.href = l.href; learn.appendChild(a); });
+        learn.previousElementSibling.hidden = learn.hidden = !(scen.learn ?? []).length;
+        const before = SCENARIOS[S.i - 1];
+        const skipped = before && !prog.solved[before.key] && !best;
+        $('cbNotice').hidden = !skipped;
+        if (skipped) $('cbNotice').textContent = `Builds on Scenario ${S.i}.`;
+      }
+
+      // ---------- Board ----------
+      function cardText(p, blanks) {
+        const text = el('span', 'cb-part-text');
+        text.append(el('span', 'cb-part-kind', kindOf(p)), breakable(shown(p), 'cb-part-name'));
+        if (blanks) text.appendChild(blanksBox());
+        return text;
+      }
+      function makeCard(p) {
+        const b = el('button', 'cb-part');
+        b.type = 'button';
+        b.dataset.part = p.id;
+        b.setAttribute('aria-pressed', 'false');
+        b.append(partIcon(p), cardText(p, true), el('span', 'unseen cb-part-state'));
+        b.title = realName(p);
+        return b;
+      }
+      function blanksBox() { const b = el('span', 'cb-part-blanks'); b.setAttribute('role', 'img'); return b; }
+      function blanksOf(p) {
+        return fieldsOf(p).filter((f) => !(p.given && f in p.given) && (S.values[`${p.id}.${f}`] ?? '') === '').length;
+      }
+      function fillSlot(p) {
+        const slot = S.slots.get(p.id);
+        slot.innerHTML = '';
+        if (S.placed.has(p.id)) {
+          const card = makeCard(p);
+          card.addEventListener('click', (e) => {
+            if (quiet(card)) return;
+            // A press opens the part's file. From the keyboard, its pop-out also says what it still needs.
+            const byKey = e.detail === 0;
+            select(p.id, byKey ? 'key' : 'pointer');
+            if (byKey && !framed()) openPartPop(p.id); else closePartPop();
+          });
+          card.addEventListener('pointerdown', (e) => { if (!p.fixed && e.pointerType !== 'touch') grab(e, p.id, 'board'); });
+          slot.appendChild(card);
+        } else {
+          const empty = el('div', 'cb-empty');
+          empty.append(partIcon(p), el('span', 'cb-part-kind', kindOf(p)), el('span', 'cb-empty-bar'));
+          empty.appendChild(el('span', 'unseen', `Empty place for the ${named(p)}.`));
+          slot.appendChild(empty);
+        }
+      }
+      // The parts on the canvas: this scenario's own, and in a pack that grows,
+      // the settled parts earlier scenarios built (left off below 1100 px, where
+      // the board has room for one scenario).
+      function canvasParts() {
+        S.extra = PACK.grows && !narrow() ? settledFor(PACK, S.i) : { parts: [], links: [] };
+        S.builtNarrow = narrow();
+        const all = [...S.scen.parts, ...S.extra.parts];
+        S.all = all;
+        S.place = PACK.grows ? packPlaces(all) : Object.fromEntries(all.map((p) => [p.id, { x: p.x, y: p.y }]));
+        return all;
+      }
+      function settledCard(p) {
+        const card = el('div', 'cb-part is-settled is-ok');
+        card.dataset.part = p.id;
+        card.title = `${realName(p)}, built in an earlier scenario`;
+        card.append(partIcon(p), cardText(p, false));
+        return card;
+      }
+      function buildBoard() {
+        grid.innerHTML = '';
+        board.scrollTop = 0; board.scrollLeft = 0;
+        S.slots = new Map();
+        const all = canvasParts();
+        S.cols = Math.max(...Object.values(S.place).map((c) => c.x));
+        S.rows = Math.max(...Object.values(S.place).map((c) => c.y));
+        S.fenceEls = [];
+        S.svg = document.createElementNS(NS, 'svg');
+        S.svg.setAttribute('class', 'cb-wires');
+        S.svg.setAttribute('aria-hidden', 'true');
+        grid.appendChild(S.svg);
+        S.wires = new Map();
+        for (const link of S.scen.links) {
+          const g = document.createElementNS(NS, 'g');
+          g.setAttribute('class', 'cb-link' + (link.kind === 'ref' ? ' is-ref' : '') + (link.kind === 'deny' ? ' is-deny' : ''));
+          g.dataset.link = link.id;
+          const path = (cls) => { const p = document.createElementNS(NS, 'path'); p.setAttribute('class', cls); g.appendChild(p); return p; };
+          const w = { g, a: path('cb-wire is-a'), b: path('cb-wire is-b'), flow: path('cb-flow'), spark: path('cb-spark') };
+          const mark = el('button', 'cb-mark');
+          mark.type = 'button';
+          mark.dataset.link = link.id;
+          mark.setAttribute('aria-expanded', 'false');
+          mark.addEventListener('click', () => toggleBubble(link.id));
+          w.mark = mark;
+          S.wires.set(link.id, w);
+          S.svg.appendChild(g);
+        }
+        // Settled lines are drawn first, under this scenario's own, and carry no mark.
+        S.settledWires = new Map();
+        for (const link of S.extra.links) {
+          const g = document.createElementNS(NS, 'g');
+          g.setAttribute('class', 'cb-link is-settled' + (link.kind === 'ref' ? ' is-ref' : ''));
+          g.dataset.state = link.kind === 'deny' ? 'lock' : 'ok';
+          const path = document.createElementNS(NS, 'path'); path.setAttribute('class', 'cb-wire'); g.appendChild(path);
+          S.settledWires.set(link.id, path);
+          S.svg.prepend(g);
+        }
+        for (const p of all) {
+          const slot = el('div', 'cb-slot' + (p.outside ? ' is-outside' : '') + (p.settled ? ' is-settled' : ''));
+          slot.dataset.part = p.id;
+          S.slots.set(p.id, slot);
+          grid.appendChild(slot);
+          if (p.settled) slot.appendChild(settledCard(p)); else fillSlot(p);
+        }
+        if (S.extra.parts.length) grid.appendChild(el('p', 'unseen', `The canvas also shows ${S.extra.parts.length} parts that earlier scenarios built. They are settled and work.`));
+        for (const link of ordered()) grid.appendChild(S.wires.get(link.id).mark);
+        S.packet = el('div', 'cb-packet');
+        S.packet.setAttribute('aria-hidden', 'true');
+        grid.appendChild(S.packet);
+      }
+
+      // The path runs left to right when it fits, and top to bottom when it does not.
+      function orient() {
+        const need = S.cols * 128 + (S.cols - 1) * 48 + 56;
+        const vertical = board.clientWidth < need;
+        board.classList.toggle('is-vertical', vertical);
+        return vertical;
+      }
+      // Pixel places along one axis of the grid: a whole number is the middle of a
+      // track, a half the middle of the gap after it (or of the padding at an edge).
+      function axis(sizes, gap, pad, total, outer) {
+        const starts = [];
+        let at = pad;
+        for (const s of sizes) { starts.push(at); at += s + gap; }
+        const end = (i) => starts[i] + sizes[i];
+        return (k) => {
+          if (Number.isInteger(k)) return starts[k - 1] + sizes[k - 1] / 2;
+          const i = Math.floor(k);
+          if (i <= 0) return starts[0] - Math.min(outer, starts[0] * 0.6);
+          if (i >= sizes.length) return end(sizes.length - 1) + Math.min(outer, (total - end(sizes.length - 1)) * 0.6);
+          return (end(i - 1) + starts[i]) / 2;
+        };
+      }
+      function rebuild() {
+        closePops();
+        buildBoard();
+        refresh(true);
+        studio.querySelectorAll('.cb-part:not(.is-settled), .cb-file').forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.part === S.selected)));
+        layout();
+        updateCoach();
+      }
+      // Lines run in the gaps between the cards, routed so none passes under a card.
+      function layout() {
+        if (!S) return;
+        // A phone and a laptop on either side of the breakpoint draw different canvases.
+        if (S.builtNarrow !== narrow()) { rebuild(); return; }
+        const vertical = orient();
+        // A board laid out before it has a size is laid out again on the next frame, never left empty.
+        if (!board.clientWidth || !board.clientHeight) { if (!S.retry) { S.retry = requestAnimationFrame(() => { if (S) { S.retry = 0; layout(); } }); } return; }
+        let cells = {};
+        for (const [id, { x, y }] of Object.entries(S.place)) cells[id] = vertical ? { c: y, r: x } : { c: x, r: y };
+        let cols = vertical ? S.rows : S.cols, rows = vertical ? S.cols : S.rows;
+        // A phone shows two columns at most: a wider row folds onto the next.
+        if (framed()) ({ cells, cols, rows } = foldColumns(cells, 2));
+        S.cells = cells;
+        grid.style.setProperty('--cols', cols);
+        grid.style.setProperty('--rows', rows);
+        for (const [id, { c, r }] of Object.entries(cells)) { const slot = S.slots.get(id); slot.style.gridColumn = c; slot.style.gridRow = r; }
+        board.classList.toggle('is-tight', !framed() && (board.clientWidth - 40 - (cols - 1) * 48) / cols < 160);
+        roomy();
+        const order = ordered();
+        const routes = routeLinks({ cols, rows, cells, links: [...order, ...S.extra.links] });
+        // A line that runs round the outside of the board gets a wider margin on that side.
+        const used = { pl: false, pr: false, pt: false, pb: false };
+        for (const pts of Object.values(routes)) for (const [c, r] of pts) {
+          if (c < 1) used.pl = true; if (c > cols) used.pr = true; if (r < 1) used.pt = true; if (r > rows) used.pb = true;
+        }
+        const phone = framed();
+        // Groups inside the zone draw a fence within its fence: the board keeps room for both on every side.
+        const grouped = S.all.some((p) => p.group && !p.outside);
+        for (const [side, on] of Object.entries(used)) {
+          const px = phone ? (side === 'pt' ? 96 : side === 'pb' ? 80 : 60) : board.classList.contains('is-compact') ? 28 : 60;
+          if (on) grid.style.setProperty('--' + side, px + 'px');
+          else if (grouped && !(phone && (side === 'pt' || side === 'pb'))) grid.style.setProperty('--' + side, board.classList.contains('is-compact') && !phone ? '28px' : '40px');
+          else grid.style.removeProperty('--' + side);
+        }
+        grid.style.transform = '';
+        grid.style.marginBlock = '';
+        // On a phone the columns share what the screen has left after the margins, never under 128 px each.
+        if (phone) {
+          const pc = getComputedStyle(grid);
+          const free = board.clientWidth - parseFloat(pc.paddingLeft) - parseFloat(pc.paddingRight) - (cols - 1) * parseFloat(pc.columnGap);
+          grid.style.setProperty('--colmax', Math.max(128, Math.floor(free / cols)) + 'px');
+        }
+        const W = grid.clientWidth, H = grid.clientHeight;
+        if (!W) return;
+        S.svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+        S.svg.setAttribute('width', W);
+        S.svg.setAttribute('height', H);
+        const cs = getComputedStyle(grid);
+        const sizes = (v) => v.split(' ').map(parseFloat).filter((x) => !Number.isNaN(x));
+        // Round the edge of the board a line keeps clear of the fence; on a phone it stays well off the screen's edge.
+        const outer = phone ? 24 : 34;
+        const X = axis(sizes(cs.gridTemplateColumns), parseFloat(cs.columnGap), parseFloat(cs.paddingLeft), W, outer);
+        const Y = axis(sizes(cs.gridTemplateRows), parseFloat(cs.rowGap), parseFloat(cs.paddingTop), H, outer);
+        const pos = {};
+        for (const id of Object.keys(S.place)) {
+          const slot = S.slots.get(id), card = slot.firstElementChild;
+          const l = slot.offsetLeft + card.offsetLeft, t = slot.offsetTop + card.offsetTop;
+          pos[id] = { l, t, r: l + card.offsetWidth, b: t + card.offsetHeight };
+        }
+        S.pos = pos;
+        const lanes = assignLanes(routes);
+        // Lines that share a gap spread across it, never into the cards on either side: the lane
+        // spacing shrinks so the outermost lane still sits inside the gap.
+        const most = Math.max(0, ...Object.values(lanes).flat().map(Math.abs));
+        const laneStep = Math.min(9, (parseFloat(cs.columnGap) - 4) / (2 * most + 2));
+        // A line along a card's face runs inside the card's half, whatever the card's size.
+        const cardHalf = Math.min(...Object.values(pos).map((q) => Math.min(q.r - q.l, q.b - q.t) / 2));
+        const faceStep = Math.max(6, Math.min(26, cardHalf - 6));
+        const lines = Object.fromEntries(Object.entries(routes).map(([id, lattice]) => [id, toPixels(lattice, lanes[id], X, Y, { narrow: laneStep, wide: faceStep })]));
+        // The fence labels go first; the marks then keep clear of them, so a label always shows whole.
+        const labels = drawFences(lines, order, pos);
+        // A mark keeps clear of every card and fence label, and sits where the whole mark fits.
+        const markSize = board.classList.contains('is-compact') ? 24 : coarse() ? 38 : 30;
+        // A stretch of line is clear when a whole mark centred on it misses every card: each card's box grows by half a mark.
+        const air = markSize / 2 + 1;
+        const cards = Object.values(pos).map((q) => ({ l: q.l - air, t: q.t - air, r: q.r + air, b: q.b + air })), taken = [];
+        // On a phone a mark keeps 16 pixels clear of the screen's edges, out of the back-swipe zone.
+        if (phone) cards.push({ l: -1e4, t: -1e4, r: 38, b: 1e4 }, { l: W - 38, t: -1e4, r: 1e4, b: 1e4 });
+        const raw = Object.values(pos);
+        const onCard = ([x, y]) => raw.some((q) => Math.min(Math.min(x + markSize / 2, q.r) - Math.max(x - markSize / 2, q.l), Math.min(y + markSize / 2, q.b) - Math.max(y - markSize / 2, q.t)) > 2.5);
+        const pushed = [];
+        S.geo = {};
+        for (const link of order) {
+          const w = S.wires.get(link.id), pts = lines[link.id];
+          if (!pts) continue;
+          const others = Object.entries(lines).filter(([id]) => id !== link.id).map(([, o]) => o);
+          // Clear of the cards and the fence labels; and when that would put it on a card, clear of the cards alone.
+          let spot = markSpot(pts, [...cards, ...labels], taken, others, 36, markSize, [...raw, ...labels]);
+          if (onCard(spot.at)) {
+            spot = markSpot(pts, cards, taken, others, 36, markSize, raw);
+            pushed.push({ l: spot.at[0] - markSize / 2, t: spot.at[1] - markSize / 2, r: spot.at[0] + markSize / 2, b: spot.at[1] + markSize / 2 });
+          }
+          taken.push(spot.at);
+          const [before, after] = splitAt(pts, spot.d);
+          w.a.setAttribute('d', pathD(before));
+          w.b.setAttribute('d', pathD(after));
+          w.flow.setAttribute('d', pathD(pts));
+          w.spark.setAttribute('d', pathD(pts));
+          w.mark.style.left = spot.at[0] + 'px';
+          w.mark.style.top = spot.at[1] + 'px';
+          S.geo[link.id] = { pts, len: polyLength(pts), md: spot.d, m: { x: spot.at[0], y: spot.at[1] }, b: { x: pts.at(-1)[0], y: pts.at(-1)[1] } };
+        }
+        for (const [id, path] of S.settledWires) path.setAttribute('d', lines[id] ? pathD(lines[id]) : '');
+        // A mark that had to stand on a label's place moves the label instead, clear of every mark.
+        const markBoxes = Object.values(S.geo).map(({ m }) => ({ l: m.x - markSize / 2 - 2, t: m.y - markSize / 2 - 2, r: m.x + markSize / 2 + 2, b: m.y + markSize / 2 + 2 }));
+        if (pushed.length || markBoxes.some((q) => labels.some((r) => q.l < r.r && r.l < q.r && q.t < r.b && r.t < q.b))) drawFences(lines, order, pos, markBoxes);
+        stageInView();
+        stick();
+        fit();
+        placePops();
+      }
+      // The zone's fence round the parts inside it, and a fence for each group such as a namespace.
+      function drawFences(lines, order, pos, marks = []) {
+        const labels = [];
+        const boxes = fenceBoxes({ parts: S.all, rects: pos, zone: zoneOf(S.scen), routes: lines, links: [...order, ...S.extra.links] });
+        while (S.fenceEls.length < boxes.length) {
+          const f = el('div', 'cb-fence'); f.setAttribute('aria-hidden', 'true'); f.appendChild(el('span'));
+          grid.prepend(f); S.fenceEls.push(f);
+        }
+        S.fenceEls.forEach((f, i) => {
+          const box = boxes[i];
+          f.hidden = !box;
+          if (!box) return;
+          f.classList.toggle('is-inner', box.inner);
+          // A namespace with a long name shows the pack's shorter label; the full name is its hover text.
+          f.firstChild.textContent = PACK.groupLabels?.[box.label] ?? box.label;
+          f.firstChild.dataset.group = box.label;
+          // A fence stays inside the board, so it never makes the board scroll.
+          const W = grid.clientWidth, H = grid.clientHeight;
+          // Its label sits on the top or bottom edge: those edges keep half a label's height inside the board.
+          Object.assign(box, { l: Math.max(1, box.l), t: Math.max(11, box.t), r: Math.min(W - 1, box.r), b: Math.min(H - 11, box.b) });
+          Object.assign(f.style, { left: box.l + 'px', top: box.t + 'px', width: box.r - box.l + 'px', height: box.b - box.t + 'px' });
+          // The label sits at the first place on its fence's edge with no line under it and no card over it.
+          f.firstChild.style.maxWidth = '';
+          const size = { w: f.firstChild.offsetWidth, h: f.firstChild.offsetHeight };
+          const spot = labelSpot(box, size, Object.values(lines), [...Object.values(pos), ...marks], box.inner, { l: 0, t: 0, r: grid.clientWidth, b: grid.clientHeight });
+          f.dataset.label = spot.edge;
+          f.firstChild.style.left = spot.x + 'px';
+          // A label with no clear place at its full width is cut to the clear stretch it has, with its whole name kept as hover text.
+          f.firstChild.style.maxWidth = spot.w ? spot.w + 'px' : '';
+          f.firstChild.title = box.label;
+          const w = spot.w ?? size.w, top = spot.edge === 'i' ? box.t + 1 : (spot.edge === 't' ? box.t : box.b) - size.h / 2;
+          labels.push({ l: box.l + spot.x - 4, t: top - 4, r: box.l + spot.x + w + 4, b: top + size.h + 4 });
+        });
+        return labels;
+      }
+      // On a laptop the whole board stays in view. A board taller than the canvas has
+      // already tightened its spacing (see roomy()); it then scales the layout, never
+      // below 90 percent, while its small labels keep 11 px. When that is not enough,
+      // the dock under it gives up height, down to 140 pixels.
+      const FLOOR = 0.9;
+      function fit() {
+        grid.style.setProperty('--cb-k', '1');
+        if (narrow()) return;
+        const need = grid.offsetHeight, room = board.clientHeight - 6;
+        if (!need || need <= room) return;
+        const k = Math.max(FLOOR, room / need);
+        grid.style.setProperty('--cb-k', k.toFixed(3));
+        grid.style.transformOrigin = 'center top';
+        grid.style.transform = `scale(${k.toFixed(3)})`;
+        grid.style.marginBlock = `${Math.max(0, (room - need * k) / 2)}px ${-(need * (1 - k))}px`;
+        if (need * FLOOR > room) {
+          const dock = $('cbDock').getBoundingClientRect().height;
+          const want = Math.max(140, Math.floor(dock - (need * FLOOR - room) - 2));
+          if (want < dock - 1) studio.style.setProperty('--dock-h', want + 'px');
+        }
+      }
+      // Before the lines are routed: a board that would not fit the canvas tightens its spacing.
+      function roomy() {
+        board.classList.remove('is-compact');
+        if (narrow()) return;
+        grid.style.transform = ''; grid.style.marginBlock = '';
+        if (grid.offsetHeight > board.clientHeight - 6) board.classList.add('is-compact');
+      }
+      // The studio fills the screen below the site's bar, to the bottom edge, so the page does not scroll.
+      function stick() {
+        const nav = document.querySelector('.topnav');
+        const top = nav && getComputedStyle(nav).position === 'sticky' ? nav.getBoundingClientRect().height : 0;
+        root.style.setProperty('--cb-top', top + 'px');
+        if (narrow()) root.style.removeProperty('--cb-h');
+        else {
+          const below = parseFloat(getComputedStyle(root).paddingBottom) || 0;
+          root.style.setProperty('--cb-h', Math.max(480, Math.floor(innerHeight - (studio.getBoundingClientRect().top + scrollY) - below)) + 'px');
+        }
+        S.cover = top + 14;
+        root.style.setProperty('--cb-cover', S.cover + 'px');
+      }
+      // On a phone the diagram scrolls inside itself to the card in use.
+      function centreOn(id) {
+        const card = S.slots.get(id)?.firstElementChild;
+        if (!framed() || !card) return;
+        const b = board.getBoundingClientRect(), r = card.getBoundingClientRect();
+        board.scrollTo({ left: board.scrollLeft + (r.left + r.width / 2) - (b.left + b.width / 2), top: board.scrollTop + (r.top + r.height / 2) - (b.top + b.height / 2), behavior: calm() ? 'auto' : 'smooth' });
+      }
+
+      // ---------- The palette ----------
+      function renderTray() {
+        const box = $('cbKeys');
+        box.innerHTML = '';
+        for (const p of S.scen.parts) {
+          if (S.placed.has(p.id)) continue;
+          const k = el('button', 'btn cb-key');
+          k.type = 'button';
+          k.dataset.part = p.id;
+          const text = el('span', 'cb-key-text');
+          text.append(el('span', 'cb-key-kind', kindOf(p)), breakable(shown(p), 'cb-key-name'));
+          k.append(partIcon(p), text);
+          k.setAttribute('aria-label', `Place ${named(p)}`);
+          k.addEventListener('click', (e) => { if (quiet(k)) return; place(p.id, e.detail === 0 ? 'key' : 'pointer'); });
+          k.addEventListener('pointerdown', (e) => grab(e, p.id, 'tray'));
+          box.appendChild(k);
+        }
+        renderFiles();
+      }
+      // The explorer lists each part on the canvas as a file, with the same state as its card.
+      function renderFiles() {
+        const list = $('cbFiles');
+        list.innerHTML = '';
+        for (const p of S.scen.parts) {
+          if (!S.placed.has(p.id)) continue;
+          const b = el('button', 'cb-file');
+          b.type = 'button';
+          b.dataset.part = p.id;
+          b.setAttribute('aria-pressed', String(S.selected === p.id));
+          const name = el('span', 'cb-file-name');
+          name.append(el('small', '', kindOf(p)), document.createTextNode(shown(p)));
+          b.title = realName(p);
+          const mark = el('span', 'cb-file-mark'); mark.setAttribute('aria-hidden', 'true');
+          b.append(partIcon(p), name, mark, el('span', 'unseen cb-file-state'));
+          b.addEventListener('click', (e) => select(p.id, e.detail === 0 ? 'key' : 'pointer'));
+          const li = el('li'); li.appendChild(b); list.appendChild(li);
+        }
+        $('cbFilesTitle').hidden = !list.children.length;
+        if (S.states) paintFiles();
+      }
+      function paintFiles() {
+        const red = redCards();
+        for (const b of $('cbFiles').querySelectorAll('.cb-file')) {
+          const p = part(b.dataset.part);
+          const touching = S.scen.links.filter((l) => l.from === p.id || l.to === p.id).map((l) => S.states[l.id].state);
+          const bad = red.has(p.id), good = !touching.includes('bad') && touching.length > 0 && touching.every((x) => x === 'ok');
+          const n = blanksOf(p), now = bad ? 'bad' : good ? 'ok' : n ? `n${n}` : '';
+          if (b.dataset.look === now) continue;
+          b.dataset.look = now;
+          b.dataset.state = bad ? 'bad' : good ? 'ok' : '';
+          const mark = b.querySelector('.cb-file-mark');
+          if (bad || good) mark.replaceChildren(glyph(bad ? 'bad' : 'ok'));
+          else mark.replaceChildren(n ? `${n} ${n === 1 ? 'blank' : 'blanks'}` : '');
+          b.querySelector('.cb-file-state').textContent = bad ? ', holds a value that breaks a connection' : good ? ', every connection works' : n ? `, ${n} ${n === 1 ? 'blank' : 'blanks'} to fill` : '';
+        }
+      }
+
+      // ---------- Dragging, with pointer events so a finger works too ----------
+      let drag = null;
+      const quiet = (node) => S.quietEl === node && performance.now() < S.quiet;
+      function grab(e, id, from) {
+        if (e.button !== 0 || S.running) return;
+        drag = { id, from, x0: e.clientX, y0: e.clientY, pid: e.pointerId, src: e.currentTarget, on: false };
+        try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* the pointer is gone */ }
+      }
+      const dropZone = () => (narrow() ? $('cbTray') : $('cbTray').parentElement);
+      const over = (node, x, y) => { const r = node.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; };
+      function startDrag() {
+        const p = part(drag.id);
+        const ref = S.slots.get(drag.id).firstElementChild;
+        const ghost = makeCard(p);
+        ghost.classList.add('cb-ghost');
+        ghost.classList.toggle('is-tight', board.classList.contains('is-tight'));
+        ghost.removeAttribute('aria-pressed');
+        ghost.setAttribute('aria-hidden', 'true');
+        ghost.tabIndex = -1;
+        ghost.style.width = ref.offsetWidth + 'px';
+        ghost.style.height = ref.offsetHeight + 'px';
+        document.body.appendChild(ghost);
+        drag.ghost = ghost;
+        drag.w = ref.offsetWidth; drag.h = ref.offsetHeight;
+        drag.on = true;
+        studio.classList.add('is-dragging');
+        drag.src.classList.add(drag.from === 'tray' ? 'is-lifted' : 'is-mouse-lift');
+        if (drag.from === 'tray') S.slots.get(drag.id).classList.add('is-target');
+        closePops();
+        hideCoach();
+      }
+      function moveGhost(x, y) {
+        drag.ghost.style.transform = `translate(${x - drag.w / 2}px, ${y - drag.h / 2}px)`;
+        const target = drag.from === 'tray' ? board : dropZone();
+        target.classList.toggle(drag.from === 'tray' ? 'is-dropping' : 'is-over', over(target, x, y));
+        if (!framed()) { if (y > innerHeight - 50) scrollBy(0, 14); else if (y < 50) scrollBy(0, -14); }
+      }
+      async function flyGhost(d, to) {
+        const g = d.ghost, from = g.style.transform;
+        if (!calm() && g.animate) {
+          await g.animate([{ transform: from }, { transform: `translate(${to.left}px, ${to.top}px)`, rotate: '0deg' }], { duration: 190, easing: 'cubic-bezier(.3,.7,.3,1)', fill: 'forwards' }).finished.catch(() => {});
+        }
+        g.remove();
+      }
+      function endDrag(e, cancel) {
+        if (!drag || e.pointerId !== drag.pid) return;
+        const d = drag;
+        drag = null;
+        if (!d.on) return;
+        S.quiet = performance.now() + 350;
+        S.quietEl = d.src;
+        board.classList.remove('is-dropping');
+        dropZone().classList.remove('is-over');
+        studio.classList.remove('is-dragging');
+        S.slots.get(d.id).classList.remove('is-target');
+        const x = e.clientX, y = e.clientY, scen = S.scen;
+        (async () => {
+          if (d.from === 'tray') {
+            if (!cancel && over(board, x, y)) {
+              await flyGhost(d, S.slots.get(d.id).firstElementChild.getBoundingClientRect());
+              if (S.scen === scen) place(d.id, 'drag');
+            } else {
+              await flyGhost(d, d.src.getBoundingClientRect());
+              d.src.classList.remove('is-lifted');
+            }
+          } else if (!cancel && over(dropZone(), x, y)) {
+            await flyGhost(d, $('cbKeys').getBoundingClientRect());
+            if (S.scen === scen) remove(d.id, 'drag');
+          } else {
+            await flyGhost(d, d.src.getBoundingClientRect());
+            d.src.classList.remove('is-mouse-lift');
+          }
+        })();
+      }
+      document.addEventListener('pointermove', (e) => {
+        if (!drag || e.pointerId !== drag.pid) return;
+        if (!drag.on) {
+          if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 7) return;
+          startDrag();
+        }
+        e.preventDefault();
+        moveGhost(e.clientX, e.clientY);
+      }, { passive: false });
+      document.addEventListener('pointerup', (e) => endDrag(e, false));
+      document.addEventListener('pointercancel', (e) => endDrag(e, true));
+
+      // ---------- Placing, removing and selecting parts ----------
+      function announce(text) { $('cbSay').textContent = ''; setTimeout(() => { $('cbSay').textContent = text; }, 30); }
+      function keep() {
+        if (!S.won) saveDraft(prog, S.scen, S.placed, S.values);
+        prog.last = S.scen.key;
+        prog.at = Date.now();
+        save();
+      }
+      // The learner changed the board: a run in flight stops, an old run's output dims, and a win's score waits for the next run.
+      function touched() {
+        cancelRun();
+        S.nudge = null;
+        if (S.won && !S.changed) { S.changed = true; paintSlot(); paintMeter(); }
+        if (S.ran) { term.querySelectorAll(':scope > div:not(.t-live)').forEach((d) => d.classList.add('is-stale')); S.stale = true; }
+      }
+      function place(id, how) {
+        if (S.placed.has(id)) return;
+        touched();
+        S.placed.add(id);
+        fillSlot(part(id));
+        renderTray();
+        const card = S.slots.get(id).firstElementChild;
+        if (!calm()) { card.classList.add('is-landing'); card.addEventListener('animationend', () => card.classList.remove('is-landing'), { once: true }); }
+        announce(`${named(part(id))} is on the board.`);
+        refresh();
+        layout();
+        keep();
+        select(id, how === 'key' ? 'key' : 'placed');
+        if (how !== 'key') card.focus({ preventScroll: true });
+      }
+      function remove(id, how) {
+        if (!S.placed.has(id) || part(id).fixed) return;
+        touched();
+        if (S.partPop === id) closePartPop();
+        S.placed.delete(id);
+        if (S.selected === id) S.selected = null;
+        fillSlot(part(id));
+        renderTray();
+        refresh();
+        layout();
+        keep();
+        autoOpen();
+        announce(`${named(part(id))} is back in Parts to Place.`);
+        const key = $('cbKeys').querySelector(`[data-part="${CSS.escape(id)}"]`);
+        if (key && how !== 'drag') key.focus();
+      }
+      function select(id, how) {
+        S.selected = id;
+        S.preview = null;
+        studio.querySelectorAll('.cb-part:not(.is-settled), .cb-file').forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.part === id)));
+        renderEditor();
+        if (how !== 'auto') setTab('file');
+        updateCoach();
+        const editor = $('cbEditor');
+        if (framed()) {
+          if (how !== 'auto') { centreOn(id); firstBlank()?.scrollIntoView({ block: 'nearest' }); }
+          return;
+        }
+        if (how === 'key') { $('cbEditTitle').focus({ preventScroll: true }); editor.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' }); return; }
+        if (how === 'pointer' && narrow()) {
+          const r = editor.getBoundingClientRect();
+          if (r.top > innerHeight - 120 || r.bottom < (S.cover ?? 0)) editor.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' });
+        }
+      }
+      const firstBlank = () => [...$('cbYaml').querySelectorAll('.cb-sel')].find((s) => !s.disabled && !s.value) ?? null;
+      // The file the editor opens by itself: the part the next step is about, so the editor is never empty.
+      function autoOpen() {
+        const h = hintFor(S.scen, S.placed, S.values, ordered().map((l) => l.id));
+        const owner = h?.refs?.[0]?.split('.')[0];
+        if (owner && S.placed.has(owner)) { select(owner, 'auto'); return; }
+        const placed = S.scen.parts.filter((p) => S.placed.has(p.id));
+        const withBlanks = placed.find((p) => blanksOf(p) > 0);
+        if (withBlanks) { select(withBlanks.id, 'auto'); return; }
+        if (h?.state === 'missing') { S.selected = null; S.preview = h.part; renderEditor(); return; }
+        if (placed.length) { select(placed[0].id, 'auto'); return; }
+        S.selected = null; S.preview = S.scen.parts[0]?.id ?? null;
+        renderEditor();
+      }
+
+      // ---------- Config ----------
+      // The name a screen reader gives a blank: the key it fills, or the flag, or the words just before it.
+      function fieldKey(lines, n, before, after, field) {
+        let m = before.match(/([\w./-]+):\s*$/);
+        if (m) return m[1];
+        m = before.match(/(?:--?)?([\w.-]+)\s*=\s*["']?$/);
+        if (m) return m[1];
+        if (!before.replace(TOKEN, '').trim() && /^:/.test(after)) {
+          const parent = parentKey(lines, n);
+          return parent ? `${parent} key name` : 'key name';
+        }
+        m = before.match(/^\s*(?:-\s+)?([\w./-]+):/);
+        if (m) return `${m[1]} ${field}`;
+        const words = before.replace(TOKEN, '').replace(/[^\w\s.-]/g, ' ').trim().split(/\s+/).filter(Boolean);
+        return words.length ? `${words[0]} ${field}` : field;
+      }
+      function parentKey(lines, n) {
+        const ind = lines[n].match(/^\s*/)[0].length;
+        for (let k = n - 1; k >= 0; k--) {
+          const m = lines[k].match(/^(\s*)(?:-\s+)?([\w./-]+):/);
+          if (m && m[1].length < ind) return m[2];
+        }
+        return '';
+      }
+      // A select as wide as its longest choice, so no value is ever clipped.
+      // On a laptop a select is as wide as its longest choice. On a phone its chip is as wide as
+      // the value it holds, so the line of code keeps its shape.
+      function sizeSelect(sel) {
+        const chip = sel.parentElement;
+        if (framed()) { sel.style.width = ''; chip.style.width = `calc(${Math.max(4, sel.value.length)}ch + 31px)`; return; }
+        chip.style.width = '';
+        sel.style.width = `calc(${Math.max(5, ...[...sel.options].map((o) => o.text.length))}ch + 30px)`;
+      }
+      // Each blank's name: its YAML path when it has one, else the key it fills, told apart by its parent when two share a name.
+      function fieldNames(p) {
+        const lines = p.yaml.split('\n');
+        const keyAt = {};
+        lines.forEach((line, n) => {
+          for (const m of line.matchAll(TOKEN)) keyAt[m[1]] = { key: fieldKey(lines, n, line.slice(0, m.index), line.slice(m.index + m[0].length), m[1]), n };
+        });
+        const count = {};
+        Object.values(keyAt).forEach((k) => { count[k.key] = (count[k.key] ?? 0) + 1; });
+        const paths = blankPaths(p.yaml, langOf(p));
+        const out = {};
+        for (const [field, k] of Object.entries(keyAt)) {
+          if (paths[field]?.length > 1) { out[field] = paths[field].join('.'); continue; }
+          const parent = count[k.key] > 1 ? parentKey(lines, k.n) : '';
+          out[field] = `${parent ? parent + ' ' : ''}${k.key}`;
+        }
+        return { names: out, paths };
+      }
+      function syntax(lang) {
+        const docker = /docker|container/i.test(lang);
+        return {
+          key: docker ? /^()([A-Z]+)(?=\s)/ : /^(-\s+)?([\w./-]+):(?=\s|$)/,
+          comment: /zone|ini/i.test(lang) ? /(^|\s)[;#]/ : /sql/i.test(lang) ? /(^|\s)--\s/ : /(^|\s)#/,
+        };
+      }
+      // A long value breaks after a slash, a dot or a colon, never inside a word.
+      function pushBreakable(row, piece, cls) {
+        const box = cls ? el('span', cls) : row;
+        piece.split(/(?<=[/.:])/).forEach((bit, n) => { if (n) box.appendChild(document.createElement('wbr')); box.appendChild(document.createTextNode(bit)); });
+        if (cls) row.appendChild(box);
+      }
+      function renderLine(p, raw, info, rules, preview) {
+        const lead = raw.match(/^ */)[0].length;
+        const text = raw.slice(lead);
+        const row = el('div', 'cb-ln');
+        row.style.setProperty('--ind', lead + 'ch');
+        const key = text.match(rules.key);
+        const keyFrom = key ? (key[1] ?? '').length : -1, keyTo = key ? keyFrom + key[2].length : -1;
+        const hash = text.match(rules.comment);
+        const comment = hash ? hash.index + hash[1].length : -1;
+        const cls = (i) => (comment >= 0 && i >= comment ? 'cb-c' : i >= keyFrom && i < keyTo ? 'cb-k' : '');
+        const pushText = (from, to) => {
+          let i = from;
+          while (i < to) {
+            const c = cls(i);
+            let j = i + 1;
+            while (j < to && cls(j) === c) j++;
+            pushBreakable(row, text.slice(i, j), c);
+            i = j;
+          }
+        };
+        let last = 0, path = '';
+        for (const m of text.matchAll(TOKEN)) {
+          pushText(last, m.index);
+          last = m.index + m[0].length;
+          const field = m[1], ref = `${p.id}.${field}`;
+          if (p.given && field in p.given) { row.appendChild(el('span', 'cb-given', p.given[field])); continue; }
+          const sel = el('select', 'cb-sel');
+          sel.dataset.ref = ref;
+          sel.appendChild(new Option('', ''));
+          for (const o of p.options?.[field] ?? []) sel.appendChild(new Option(o, o));
+          sel.value = S.values[ref] ?? '';
+          sel.disabled = preview;
+          sel.setAttribute('aria-label', `${info.names[field] ?? field}, in the ${named(p)}`);
+          path ||= shortPath(info.paths[field]);
+          sel.addEventListener('keydown', () => { S.keyAt = performance.now(); });
+          sel.addEventListener('change', () => pick(sel, ref));
+          // The chip a phone draws round the select; on a laptop it takes no box of its own.
+          const chip = el('span', 'cb-chip');
+          chip.appendChild(sel);
+          row.appendChild(chip);
+          sizeSelect(sel);
+        }
+        pushText(last, text.length);
+        // A nested blank shows where it sits, so two blanks with the same key read apart.
+        if (path) { const tag = el('span', 'cb-path', path); tag.setAttribute('aria-hidden', 'true'); row.appendChild(tag); }
+        if (!row.childNodes.length) row.appendChild(document.createTextNode(''));
+        return row;
+      }
+      function pick(sel, ref) {
+        const before = { ...S.values };
+        S.values[ref] = sel.value;
+        S.lastRef = ref;
+        sel.classList.remove('is-hint');
+        sizeSelect(sel);
+        touched();
+        refresh();
+        if (!S.won && pickCost(S.scen, S.placed, before, S.values, ref)) miss('That value breaks a connection.');
+        const broke = S.scen.links.find((l) => S.states[l.id].state === 'bad' && l.rules.some((r) => r.uses.includes(ref)));
+        if (broke) { S.lastWhy ??= {}; S.lastWhy[ref] = S.states[broke.id].why; }
+        keep();
+        // A pick with the pointer moves on to the next empty blank; typing in a select stays put.
+        if (sel.value && !(S.keyAt && performance.now() - S.keyAt < 800)) {
+          const all = [...$('cbYaml').querySelectorAll('.cb-sel')];
+          const next = all.slice(all.indexOf(sel) + 1).concat(all.slice(0, all.indexOf(sel))).find((s) => !s.value);
+          if (next) { next.focus({ preventScroll: true }); reveal(next); }
+        }
+      }
+      // The config pane shows the open part's file. With nothing placed yet it previews the part to place.
+      function renderEditor() {
+        const yaml = $('cbYaml'), title = $('cbEditTitle'), note = $('cbEditNote');
+        const id = S.selected ?? S.preview;
+        const p = id && part(id);
+        const preview = Boolean(p && !S.placed.has(p.id));
+        title.innerHTML = '';
+        $('cbEditor').classList.toggle('is-empty', !p);
+        // Remove Part sits in the open file's tab bar, for a part the learner placed.
+        $('cbRemove').hidden = !p || preview || !!p.fixed;
+        $('cbRemove2').disabled = !S.selected || !!part(S.selected)?.fixed;
+        if (!p) {
+          title.textContent = 'No File Open';
+          note.textContent = 'Open a file to fill in its blanks.';
+          note.hidden = false;
+          yaml.hidden = true; yaml.innerHTML = '';
+          return;
+        }
+        const zone = zoneOf(S.scen), lang = langOf(p);
+        const where = p.outside && zone ? `, outside ${zone === 'Cluster' ? 'the cluster' : zone}` : '';
+        title.append(partIcon(p), el('span', '', named(p)), el('small', '', tagOf(p, where)));
+        // A preview of a part still to place says so; a file with nothing to fill needs no note, its lines say it.
+        note.textContent = `Place the ${named(p)} to fill in its file.`;
+        note.hidden = !preview;
+        const info = fieldNames(p), rules = syntax(lang);
+        yaml.innerHTML = '';
+        yaml.classList.toggle('is-preview', preview);
+        p.yaml.split('\n').forEach((line) => yaml.appendChild(renderLine(p, line, info, rules, preview)));
+        yaml.setAttribute('role', 'group');
+        yaml.setAttribute('aria-label', `${lang} of the ${named(p)}`);
+        yaml.hidden = false;
+        $('cbEditor').scrollTop = 0;
+        paintSelects();
+      }
+      function paintSelects() {
+        const bad = suspects();
+        $('cbYaml').querySelectorAll('.cb-sel').forEach((sel) => {
+          sel.classList.toggle('is-set', sel.value !== '');
+          sel.classList.toggle('is-bad', bad.has(sel.dataset.ref));
+          if (bad.has(sel.dataset.ref)) sel.setAttribute('aria-invalid', 'true'); else sel.removeAttribute('aria-invalid');
+        });
+      }
+
+      // ---------- Connection rows ----------
+      function makeRow(link) {
+        const li = el('li', 'cb-row');
+        li.dataset.link = link.id;
+        const g = el('span', 'cb-glyph'); g.setAttribute('aria-hidden', 'true');
+        const body = el('div');
+        const name = el('p', 'cb-row-name', linkName(link));
+        if (link.label) name.appendChild(el('small', '', link.label));
+        body.append(name, el('p', 'cb-row-state'), el('p', 'cb-row-why'));
+        li.append(g, body);
+        li.addEventListener('pointerenter', () => lightLink(link.id, true));
+        li.addEventListener('pointerleave', () => lightLink(link.id, false));
+        return li;
+      }
+      function paintRow(li, link, st) {
+        const shown = look(link, st);
+        if (li.dataset.state !== shown) {
+          li.dataset.state = shown;
+          const g = li.querySelector('.cb-glyph'); g.innerHTML = ''; g.appendChild(glyph(shown));
+        }
+        const stateText = word(link, st), why = whyOf(link, st);
+        const s = li.querySelector('.cb-row-state'), w = li.querySelector('.cb-row-why');
+        if (s.textContent !== stateText) s.textContent = stateText;
+        if (w.textContent !== why) w.textContent = why;
+      }
+      const ordered = () => {
+        const route = S.scen.route ?? [];
+        return [...route.map(linkById).filter(Boolean), ...S.scen.links.filter((l) => !route.includes(l.id))];
+      };
+      function buildRows() {
+        const list = $('cbLinks');
+        list.innerHTML = '';
+        for (const link of ordered()) list.appendChild(makeRow(link));
+      }
+      function lightLink(id, on) {
+        S.wires.get(id)?.g.classList.toggle('is-lit', on);
+        document.querySelectorAll(`.cb-row[data-link="${CSS.escape(id)}"]`).forEach((r) => r.classList.toggle('is-lit', on));
+      }
+
+      // ---------- Evaluate and paint ----------
+      function refresh(first) {
+        const before = S.states ?? {};
+        S.states = evaluate(S.scen, S.placed, S.values);
+        let ok = 0;
+        for (const link of S.scen.links) {
+          const st = S.states[link.id], shown = look(link, st), w = S.wires.get(link.id);
+          const was = before[link.id] && look(link, before[link.id]);
+          if (st.state === 'ok') ok += 1;
+          w.g.dataset.state = shown;
+          if (w.mark.dataset.state !== shown) {
+            w.mark.dataset.state = shown;
+            w.mark.innerHTML = '';
+            w.mark.appendChild(glyph(shown));
+          }
+          w.mark.setAttribute('aria-label', `${linkName(link)}: ${word(link, st).toLowerCase()}. ${whyOf(link, st)}`);
+          if (!first && was !== shown) {
+            if (shown === 'ok' || shown === 'lock') spark(link.id);
+            else if (shown === 'bad') shake(w.mark);
+          }
+          const row = $('cbLinks').querySelector(`[data-link="${CSS.escape(link.id)}"]`);
+          if (row) paintRow(row, link, st);
+        }
+        // A part is green when every line that touches it works; red only when it holds the value behind a broken line.
+        const red = redCards();
+        for (const p of S.scen.parts) {
+          const card = S.slots.get(p.id).firstElementChild;
+          if (!card.classList.contains('cb-part')) continue;
+          const touching = S.scen.links.filter((l) => l.from === p.id || l.to === p.id).map((l) => S.states[l.id].state);
+          const good = touching.length > 0 && touching.every((s) => s === 'ok');
+          card.classList.toggle('is-bad', red.has(p.id));
+          card.classList.toggle('is-ok', good);
+          card.querySelector('.cb-part-state').textContent = red.has(p.id) ? ', holds a value that breaks a connection' : good ? ', every connection works' : '';
+          const n = blanksOf(p), bars = card.querySelector('.cb-part-blanks');
+          if (bars.childElementCount !== Math.min(n, 8)) {
+            bars.replaceChildren(...Array.from({ length: Math.min(n, 8) }, () => el('i')));
+            bars.setAttribute('aria-label', n ? `${n} ${n === 1 ? 'blank' : 'blanks'} to fill` : '');
+          }
+        }
+        S.ok = ok;
+        paintScore();
+        send.classList.toggle('is-ready', ok === S.scen.links.length && !S.won);
+        if (S.bubble) fillBubble();
+        if (S.partPop) fillPartPop();
+        paintFiles();
+        paintSelects();
+        if (!first && S.ran && !S.running) runState('Ready', '');
+        if (!S.running) paintPrompt();
+        updateCoach();
+      }
+      // The stars and line count key: the lines that work, and for a while after a stopped run, how many still do not.
+      function paintScore() {
+        const total = S.scen.links.length, ok = S.ok ?? 0, share = total ? ok / total : 0;
+        $('cbLnOk').setAttribute('d', `M1 6h${(24 * share).toFixed(1)}`);
+        $('cbLnRest').setAttribute('d', `M${(1 + 24 * share).toFixed(1)} 6H25`);
+        const a = $('cbCountA'); a.replaceChildren(el('b', '', String(ok)), `/${total}`, el('span', 'cb-word', ' Lines'));
+        const bad = total - ok;
+        const b = $('cbCountB'); b.replaceChildren(el('b', '', String(bad)), el('span', 'cb-word', ' Not Working'));
+        const alt = Boolean(S.notWorking) && bad > 0;
+        $('cbScore').classList.toggle('is-alt', alt);
+        const m = prog.misses[S.scen.key] ?? 0;
+        $('cbScore').setAttribute('aria-label', `${shownStars()} of 3 stars. ${ok} of ${total} connections work${bad ? `, ${bad} not working yet` : ''}. Show the list.`);
+        $('cbScore').dataset.misses = m;
+      }
+      function spark(id) {
+        const w = S.wires.get(id);
+        w.mark.classList.remove('is-pop');
+        if (calm()) return;
+        void w.mark.offsetWidth;
+        w.mark.classList.add('is-pop');
+        if (!S.geo?.[id] || !w.spark.animate) return;
+        const len = Math.max(1, w.spark.getTotalLength?.() || S.geo[id].len);
+        w.spark.animate([
+          { strokeDasharray: `${len} ${len}`, strokeDashoffset: len, opacity: .5 },
+          { strokeDasharray: `${len} ${len}`, strokeDashoffset: 0, opacity: .45, offset: .65 },
+          { strokeDasharray: `${len} ${len}`, strokeDashoffset: 0, opacity: 0 },
+        ], { duration: 650, easing: 'ease-out' });
+      }
+      function shake(node) {
+        if (calm()) return;
+        node.classList.remove('cb-shake');
+        void node.offsetWidth;
+        node.classList.add('cb-shake');
+        node.addEventListener('animationend', () => node.classList.remove('cb-shake'), { once: true });
+      }
+
+      // ---------- Stars on offer ----------
+      // After a win the key keeps the stars just earned, until the learner changes something.
+      const shownStars = () => (S.won && !S.changed && S.wonStars ? S.wonStars : starsFor(prog.misses[S.scen.key] ?? 0));
+      function paintMeter() {
+        const n = shownStars();
+        $('cbMeter').replaceChildren(starRow(n));
+        paintScore();
+      }
+      function miss(text) {
+        const was = starsFor(prog.misses[S.scen.key] ?? 0);
+        const now = starsFor(addMiss(prog, S.scen.key));
+        save();
+        paintMeter();
+        if (now < was) {
+          const box = $('cbMeter');
+          box.classList.remove('is-drop'); void box.offsetWidth; if (!calm()) box.classList.add('is-drop');
+          announce(`${text} ${now} of 3 stars on offer now.`);
+        }
+      }
+      const STAR_RULE = 'Three stars with no mistakes, two with one or two, one with more. A mistake is a value that breaks a line, or a run that stops at a broken one. Hints are free.';
+
+      // ---------- Pop-outs: short callouts anchored to what they are about ----------
+      function makePop(cls, role) {
+        const pop = el('div', 'cb-pop ' + cls);
+        if (role) pop.setAttribute('role', role);
+        const tip = el('span', 'cb-pop-tip'); tip.setAttribute('aria-hidden', 'true');
+        const body = el('div', 'cb-pop-body');
+        pop.append(tip, body);
+        pop.hidden = true;
+        studio.appendChild(pop);
+        return pop;
+      }
+      const SIDES = ['below', 'above', 'right', 'left'];
+      // The studio's padding box, which an absolutely placed pop-out measures from (inside its border).
+      function hostRect() {
+        const r = studio.getBoundingClientRect(), x = studio.clientLeft, y = studio.clientTop;
+        return { left: r.left + x, top: r.top + y, right: r.left + x + studio.clientWidth, bottom: r.top + y + studio.clientHeight, width: studio.clientWidth, height: studio.clientHeight };
+      }
+      // The cards on the canvas and the parts still to place, in the studio's
+      // coordinates: what a callout must not cover.
+      function cardRects(except) {
+        if (!S?.slots) return [];
+        const host = hostRect();
+        const nodes = [...[...S.slots.values()].map((slot) => slot.firstElementChild), ...$('cbKeys').children, ...$('cbFiles').querySelectorAll('.cb-file')];
+        // Three pixels of air round each, so a callout never touches a card.
+        return nodes.filter((n) => n && n !== except).map((n) => n.getBoundingClientRect()).filter((r) => r.width)
+          .map((r) => ({ l: r.left - host.left - 3, t: r.top - host.top - 3, r: r.right - host.left + 3, b: r.bottom - host.top + 3 }));
+      }
+      // The words at rest, the title and the goal, and the briefing when it is open: no callout covers them.
+      function textRects() {
+        const host = hostRect();
+        // The headers of the open file and the terminal too: no callout hides them.
+        return [$('cbBrief'), $('cbKnow'), $('cbEditor').querySelector('.cb-tabs'), $('cbResponse').querySelector('.cb-pane-head')]
+          .filter((n) => n && !n.hidden).map((n) => n.getBoundingClientRect()).filter((r) => r.width)
+          .map((r) => ({ l: r.left - host.left, t: r.top - host.top, r: r.right - host.left, b: r.bottom - host.top }));
+      }
+      // The fences' borders (as thin strips) and their labels: a callout covers neither.
+      function fenceRects() {
+        const host = hostRect(), out = [];
+        for (const f of grid.querySelectorAll('.cb-fence:not([hidden])')) {
+          const r = f.getBoundingClientRect();
+          if (!r.width) continue;
+          const l = r.left - host.left, t = r.top - host.top, R = r.right - host.left, B = r.bottom - host.top, e = 4;
+          out.push({ l, t: t - e, r: R, b: t + e }, { l, t: B - e, r: R, b: B + e }, { l: l - e, t, r: l + e, b: B }, { l: R - e, t, r: R + e, b: B });
+          const q = f.firstChild.getBoundingClientRect();
+          if (q.width) out.push({ l: q.left - host.left - 2, t: q.top - host.top - 2, r: q.right - host.left + 2, b: q.bottom - host.top + 2 });
+        }
+        return out;
+      }
+      const cover = (a, b) => Math.max(0, Math.min(a.r, b.r) - Math.max(a.l, b.l)) * Math.max(0, Math.min(a.b, b.b) - Math.max(a.t, b.t));
+      // A pop-out sits beside its anchor, never over it, with a notch that points at
+      // it. A callout about the canvas stays on the canvas. With `avoid`, it slides
+      // along its side to clear every card; with `shrink`, a callout that cannot
+      // clear them drops to one line and tries again.
+      function placePop(pop, anchor, sides = SIDES, opts = {}) {
+        if (!pop || pop.hidden) return Infinity;
+        if (!anchor || !anchor.isConnected || !anchor.getClientRects().length) { pop.style.visibility = 'hidden'; return Infinity; }
+        const host = hostRect(), a = anchor.getBoundingClientRect();
+        const onCanvas = board.contains(anchor);
+        const boxOf = (room) => ({ l: room.left - host.left + 8, t: room.top - host.top + 8, r: room.right - host.left - 8, b: room.bottom - host.top - 8 });
+        let box = boxOf(onCanvas ? board.getBoundingClientRect() : host);
+        const A = { l: a.left - host.left, t: a.top - host.top, r: a.right - host.left, b: a.bottom - host.top };
+        if (A.b < box.t - 8 || A.t > box.b + 8 || A.r < box.l - 8 || A.l > box.r + 8) { pop.style.visibility = 'hidden'; return Infinity; }
+        pop.style.visibility = '';
+        const w = pop.offsetWidth, h = pop.offsetHeight, gap = 13, cx = (A.l + A.r) / 2, cy = (A.t + A.b) / 2;
+        if (onCanvas && A.t - gap - h < box.t && A.b + gap + h > box.b && A.l - gap - w < box.l && A.r + gap + w > box.r) box = { ...box, b: host.height - 8 };
+        const clampX = (x) => Math.min(Math.max(box.l, x), Math.max(box.l, box.r - w));
+        const clampY = (y) => Math.min(Math.max(box.t, y), Math.max(box.t, box.b - h));
+        const avoid = opts.avoid ?? [];
+        const hits = (x, y) => avoid.reduce((sum, r) => sum + cover({ l: x, t: y, r: x + w, b: y + h }, r), 0);
+        // Each side, and along it a few slides, so the callout can find the open gutter.
+        const tries = [];
+        for (const side of sides) {
+          const across = side === 'below' || side === 'above';
+          const base = { below: A.b + gap, above: A.t - gap - h, right: A.r + gap, left: A.l - gap - w }[side];
+          const room = { below: box.b - A.b - gap - h, above: A.t - gap - h - box.t, right: box.r - A.r - gap - w, left: A.l - gap - w - box.l }[side];
+          const centre = across ? clampX(cx - w / 2) : clampY(cy - h / 2);
+          const span = across ? w : h;
+          const slides = avoid.length ? [0, -0.35, 0.35, -0.7, 0.7] : [0];
+          for (const k of slides) {
+            const along = across ? clampX(centre + k * span) : clampY(centre + k * span);
+            // The notch must still reach the anchor.
+            if (across ? (cx < along + 10 || cx > along + w - 10) : (cy < along + 10 || cy > along + h - 10)) continue;
+            const x = across ? along : base, y = across ? base : along;
+            tries.push({ side, x, y, room, hit: hits(x, y) });
+          }
+        }
+        let pickd = tries.find((t) => t.room >= 0 && t.hit === 0);
+        if (!pickd && opts.shrink && !pop.classList.contains('is-line')) { pop.classList.add('is-line'); return placePop(pop, anchor, sides, { ...opts, shrink: false }); }
+        pickd ??= tries.filter((t) => t.room >= 0).sort((p, q) => p.hit - q.hit)[0] ?? [...tries].sort((p, q) => q.room - p.room)[0];
+        if (!pickd) { pop.style.visibility = 'hidden'; return Infinity; }
+        const at = { x: pickd.x, y: pickd.y };
+        if (pickd.room < 0) { at.x = clampX(at.x); at.y = clampY(at.y); }
+        pop.style.left = at.x + 'px';
+        pop.style.top = at.y + 'px';
+        pop.dataset.side = pickd.side;
+        const across = pickd.side === 'below' || pickd.side === 'above';
+        const tip = across ? cx - at.x : cy - at.y;
+        pop.style.setProperty('--tip', Math.min(Math.max(14, tip), (across ? w : h) - 14) + 'px');
+        pop.style.setProperty('--pop-dy', pickd.side === 'above' ? '-4px' : '4px');
+        return pickd.room < 0 ? Math.max(1, pickd.hit) : pickd.hit;
+      }
+      function popIn(pop) {
+        if (calm()) return;
+        pop.classList.remove('is-in'); void pop.offsetWidth; pop.classList.add('is-in');
+      }
+      function placePops() {
+        if (!S) return;
+        if (S.bubble && S.bubbleEl) placePop(S.bubbleEl, S.wires.get(S.bubble)?.mark, SIDES, { avoid: cardRects() });
+        if (S.partPop) placePop(partPopEl, S.slots.get(S.partPop)?.firstElementChild);
+        if (!framed()) placePop(linkPopEl, $('cbScore'), ['below', 'left']);
+        if (S.coach) placeCoach();
+        if (!$('cbAfter').hidden && !framed()) placeWon();
+      }
+      const closePops = () => { closeBubble(); closePartPop(); closeLinkPop(); };
+      // The stars of a win sit under the key that leads on when that covers no card and no key;
+      // else in the first corner of the diagram that is clear of every card.
+      function placeWon() {
+        const pop = $('cbAfter');
+        const host = hostRect();
+        const keysRow = [...studio.querySelectorAll('.cb-keyrow .btn, .cb-status .btn')].map((k) => k.getBoundingClientRect())
+          .map((r) => ({ l: r.left - host.left, t: r.top - host.top, r: r.right - host.left, b: r.bottom - host.top }));
+        const avoid = [...cardRects(), ...keysRow.filter((r) => r.l !== S.wonAnchor.getBoundingClientRect().left - host.left)];
+        placePop(pop, S.wonAnchor, ['below'], { avoid });
+        const at = { l: pop.offsetLeft, t: pop.offsetTop, r: pop.offsetLeft + pop.offsetWidth, b: pop.offsetTop + pop.offsetHeight };
+        if (!avoid.some((r) => cover(at, r))) return;
+        const b = board.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+        const L = b.left - host.left + 12, T = b.top - host.top + 30, R = b.right - host.left - w - 12, B = b.bottom - host.top - h - 12;
+        const corners = [[L, T], [R, T], [L, B], [R, B]];
+        const free = corners.find(([x, y]) => !avoid.some((r) => cover({ l: x, t: y, r: x + w, b: y + h }, r))) ?? corners[0];
+        Object.assign(pop.style, { left: free[0] + 'px', top: free[1] + 'px' });
+        pop.dataset.side = 'free';
+      }
+
+      // The reason behind a line, from its mark: a callout on a laptop, the Line view on a phone.
+      function toggleBubble(id) {
+        if (S.bubble === id && !framed()) { closeBubble(true); return; }
+        closePops();
+        S.bubble = id;
+        const mark = S.wires.get(id).mark;
+        mark.setAttribute('aria-expanded', 'true');
+        if (framed()) {
+          mark.setAttribute('aria-controls', 'cbLineView');
+          fillBubble();
+          setTab('line');
+          $('cbLineTitle').focus({ preventScroll: true });
+        } else {
+          const b = makePop('cb-bubble', 'status');
+          b.id = 'cbBubble';
+          S.bubbleEl = b;
+          b.hidden = false;
+          mark.setAttribute('aria-controls', 'cbBubble');
+          fillBubble();
+          placePop(b, mark, SIDES, { avoid: cardRects() });
+          popIn(b);
+        }
+        lightLink(id, true);
+        updateCoach();
+      }
+      function fillBubble() {
+        const link = linkById(S.bubble), st = S.states[link.id];
+        const say = [el('p', 'cb-row-state', word(link, st)), el('p', 'cb-why', whyOf(link, st))];
+        if (S.hint?.link === link.id && st.state !== 'ok') {
+          const h = el('p', 'cb-hint-text');
+          h.append(el('strong', '', 'Hint'), hintText(S.hint));
+          say.push(h);
+        }
+        if (framed()) {
+          const body = $('cbLineBody');
+          body.dataset.state = look(link, st);
+          $('cbLineTitle').textContent = linkName(link);
+          body.replaceChildren($('cbLineTitle'), ...say);
+          return;
+        }
+        const b = S.bubbleEl.querySelector('.cb-pop-body');
+        S.bubbleEl.dataset.state = look(link, st);
+        b.replaceChildren(el('b', '', linkName(link)), ...say);
+      }
+      function closeBubble(refocus) {
+        if (!S || !S.bubble) return;
+        const mark = S.wires.get(S.bubble)?.mark;
+        lightLink(S.bubble, false);
+        S.bubbleEl?.remove();
+        if (mark) { mark.setAttribute('aria-expanded', 'false'); mark.removeAttribute('aria-controls'); mark.classList.remove('is-hint'); if (refocus) mark.focus({ preventScroll: true }); }
+        if (studio.dataset.tab === 'line') setTab('file');
+        S.bubble = null; S.bubbleEl = null; S.hint = null;
+        updateCoach();
+      }
+      $('cbLineBack').addEventListener('click', () => closeBubble(true));
+
+      // What a part is and what it still needs: from the keyboard only, since a press opens its file.
+      const partPopEl = makePop('cb-partpop', 'status');
+      partPopEl.id = 'cbPartPop';
+      function openPartPop(id) {
+        closeBubble(); closeLinkPop();
+        S.partPop = id;
+        partPopEl.hidden = false;
+        fillPartPop();
+        const card = S.slots.get(id).firstElementChild;
+        card.setAttribute('aria-describedby', 'cbPartPop');
+        placePop(partPopEl, card);
+        popIn(partPopEl);
+        updateCoach();
+      }
+      function fillPartPop() {
+        const p = part(S.partPop), box = partPopEl.querySelector('.cb-pop-body');
+        box.innerHTML = '';
+        const zone = zoneOf(S.scen);
+        const where = p.outside && zone ? `, outside ${zone === 'Cluster' ? 'the cluster' : zone}` : '';
+        box.append(el('p', 'cb-pop-kicker', tagOf(p, where)), el('b', '', named(p)));
+        const n = blanksOf(p), fields = fieldsOf(p).filter((f) => !(p.given && f in p.given)).length;
+        const mine = ordered().filter((l) => l.from === p.id || l.to === p.id);
+        box.appendChild(el('p', '', !fields ? 'Nothing to fill in. It is ready as it is.' : n ? `${n} ${n === 1 ? 'blank' : 'blanks'} left to fill in its config.` : 'Every blank is filled.'));
+        if (!mine.length) return;
+        const list = el('ul', 'cb-pp-lines');
+        for (const link of mine) {
+          const st = S.states[link.id], shown = look(link, st), out = link.from === p.id;
+          const li = el('li'); li.dataset.state = shown;
+          const g = el('span', 'cb-glyph'); g.setAttribute('aria-hidden', 'true'); g.appendChild(glyph(shown));
+          li.append(g, el('span', '', `${out ? '\u2192' : '\u2190'} ${named(part(out ? link.to : link.from))}`), el('span', 'unseen', `: ${word(link, st)}`));
+          list.appendChild(li);
+        }
+        box.appendChild(list);
+      }
+      function closePartPop(refocus) {
+        if (!S || !S.partPop) return;
+        const card = S.slots.get(S.partPop)?.firstElementChild;
+        card?.removeAttribute('aria-describedby');
+        partPopEl.hidden = true;
+        S.partPop = null;
+        if (refocus && card?.classList.contains('cb-part')) card.focus({ preventScroll: true });
+        updateCoach();
+      }
+
+      // Every connection and its state, and the star rule, behind the stars and line count.
+      const linkPopEl = $('cbLinkPop');
+      function toggleLinkPop() {
+        if (!linkPopEl.hidden) { closeLinkPop(true); return; }
+        closeBubble(); closePartPop();
+        const m = prog.misses[S.scen.key] ?? 0;
+        $('cbStarRule').replaceChildren(starRow(shownStars()), `${STAR_RULE} ${m ? `So far: ${m} ${m === 1 ? 'mistake' : 'mistakes'}.` : 'No mistakes so far.'}`);
+        linkPopEl.hidden = false;
+        $('cbScore').setAttribute('aria-expanded', 'true');
+        if (!framed()) placePop(linkPopEl, $('cbScore'), ['below', 'left']);
+        popIn(linkPopEl);
+        updateCoach();
+      }
+      function closeLinkPop(refocus) {
+        if (linkPopEl.hidden) return;
+        linkPopEl.hidden = true;
+        $('cbScore').setAttribute('aria-expanded', 'false');
+        if (refocus) $('cbScore').focus();
+        updateCoach();
+      }
+      linkPopEl.prepend(Object.assign(el('span', 'cb-pop-tip'), { ariaHidden: 'true' }));
+
+      // ---------- The next step: one callout that follows the player ----------
+      const coachEl = makePop('cb-coach', 'note');
+      coachEl.id = 'cbCoach';
+      function coachStep() {
+        if (!S || S.won || S.running || drag?.on) return null;
+        if (S.nudge) return S.nudge;
+        const h = hintFor(S.scen, S.placed, S.values, ordered().map((l) => l.id));
+        const around = ['below', 'above', 'right', 'left'];
+        if (!h) return { key: 'send', anchor: send, text: `Every line works. ${PRESS()} ${verbOf(S.scen)}.`, sides: ['below', 'right'] };
+        if (h.state === 'missing') {
+          const p = part(h.part);
+          return { key: `place:${h.part}`, anchor: $('cbKeys').querySelector(`[data-part="${CSS.escape(h.part)}"]`),
+            text: coarse() ? `Tap ${named(p)} to place it.` : `Press ${named(p)} to place it, or drag it onto the diagram.`, sides: narrow() ? ['below', 'above'] : ['right', 'below', 'above'] };
+        }
+        if (h.state === 'unset') {
+          const [owner, field] = h.refs[0].split('.');
+          const sel = S.selected === owner && $('cbYaml').querySelector(`select[data-ref="${CSS.escape(h.refs[0])}"]`);
+          if (sel) return { key: `fill:${owner}:open`, anchor: sel, text: `Pick a value for ${fieldNames(part(owner)).names[field] ?? field}.`, sides: ['right', 'left', 'above', 'below'], line: true };
+          return { key: `fill:${owner}`, anchor: S.slots.get(owner)?.firstElementChild, text: `${PRESS()} ${named(part(owner))} and fill its blanks.`, sides: around };
+        }
+        return { key: `bad:${h.link}`, anchor: S.wires.get(h.link).mark, text: `This line is broken. ${PRESS()} its mark to see why.`, sides: around };
+      }
+      function hideCoach() {
+        S?.coach?.anchor?.removeAttribute('aria-describedby');
+        coachEl.hidden = true;
+        if (S) S.coach = null;
+      }
+      function placeCoach() {
+        coachEl.classList.remove('is-strip', 'is-head');
+        coachEl.removeAttribute('title');
+        if (framed()) { coachEl.style.left = coachEl.style.top = coachEl.style.width = ''; coachEl.style.visibility = ''; coachEl.dataset.side = 'free'; return; }
+        // Beside a blank in the open file the callout is one line, so it hides as little of the file as it can.
+        coachEl.classList.toggle('is-line', Boolean(S.coach.line));
+        coachEl.style.width = '';
+        const covered = placePop(coachEl, S.coach.anchor, S.coach.sides, { avoid: [...cardRects(S.coach.anchor), ...textRects(), ...fenceRects()], shrink: true });
+        if (covered > 0) stripCoach();
+      }
+      // With no clear spot beside its anchor, the callout becomes one line docked along the
+      // bottom edge of the diagram, in the band the board keeps free for it, and covers no card.
+      function stripCoach() {
+        const host = hostRect(), b = board.getBoundingClientRect();
+        coachEl.classList.add('is-line', 'is-strip');
+        coachEl.style.visibility = '';
+        coachEl.dataset.side = 'free';
+        coachEl.style.width = Math.max(200, b.width - 20) + 'px';
+        const h = coachEl.offsetHeight, keep = [...cardRects(), ...fenceRects(), ...textRects()];
+        const at = (top) => ({ l: b.left - host.left + 10, t: top, r: b.right - host.left - 10, b: top + h });
+        // The bottom edge of the board first, then its top edge; else the diagram's own header
+        // row, beside its label, where no card, fence, label or pane header ever sits.
+        const spots = [b.bottom - host.top - h - 6, b.top - host.top + 6];
+        const top = spots.find((t) => !keep.some((r) => cover(at(t), r)));
+        if (top !== undefined) { coachEl.style.left = b.left - host.left + 10 + 'px'; coachEl.style.top = top + 'px'; return; }
+        const head = $('cbCanvasLabel'), word = head.firstChild;
+        const range = document.createRange(); range.selectNodeContents(word);
+        const hr = head.getBoundingClientRect(), wr = range.getBoundingClientRect();
+        coachEl.classList.add('is-head');
+        const left = wr.right - host.left + 12;
+        coachEl.style.width = Math.max(120, hr.right - host.left - 8 - left) + 'px';
+        coachEl.style.left = left + 'px';
+        coachEl.style.top = hr.top - host.top + (hr.height - coachEl.offsetHeight) / 2 + 'px';
+        coachEl.title = coachEl.querySelector('.cb-pop-body p:last-child')?.textContent ?? '';
+      }
+      function updateCoach() {
+        if (!S) return;
+        const step = coachStep();
+        if (step && step.key !== S.coachKey) { S.coachKey = step.key; S.coachOff = false; S.coachFresh = true; }
+        const busy = S.bubble || S.partPop || !linkPopEl.hidden || document.querySelector('dialog[open]');
+        if (!step || !step.anchor || S.coachOff || busy) { hideCoach(); return; }
+        const moved = S.coach?.anchor !== step.anchor;
+        if (moved) S.coach?.anchor?.removeAttribute('aria-describedby');
+        S.coach = step;
+        coachEl.dataset.step = step.key.split(':')[0];
+        const body = coachEl.querySelector('.cb-pop-body');
+        if (body.lastChild?.textContent !== step.text) body.replaceChildren(el('p', 'cb-pop-kicker', 'Next Step'), el('p', '', step.text));
+        step.anchor.setAttribute('aria-describedby', 'cbCoach');
+        if ((S.coachFresh || moved) && step.anchor.matches('select')) reveal(step.anchor);
+        coachEl.hidden = false;
+        placeCoach();
+        if (S.coachFresh) { S.coachFresh = false; popIn(coachEl); }
+      }
+      // Scroll the open file, not the page, so a blank shows inside it.
+      function reveal(node) {
+        for (const box of [$('cbYaml'), $('cbEditor')]) {
+          if (box.scrollHeight <= box.clientHeight + 1) continue;
+          const b = box.getBoundingClientRect(), r = node.getBoundingClientRect();
+          if (r.top < b.top + 44) box.scrollTop -= b.top + 44 - r.top;
+          else if (r.bottom > b.bottom - 8) box.scrollTop += r.bottom - b.bottom + 8;
+        }
+      }
+      function dismissCoach() { if (S) { S.coachOff = true; S.nudge = null; } hideCoach(); }
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+        if (drag && drag.on) { endDrag({ pointerId: drag.pid, clientX: -1, clientY: -1 }, true); return; }
+        if (!linkPopEl.hidden) closeLinkPop(true);
+        else if (!$('cbAfter').hidden && !framed()) $('cbAfter').hidden = true;
+        else if (S?.bubble) closeBubble(true);
+        else if (S?.partPop) closePartPop(true);
+        else if (!coachEl.hidden) dismissCoach();
+      });
+      // A press outside a pop-out closes it, and puts the next-step callout away.
+      document.addEventListener('pointerdown', (e) => {
+        if (!S) return;
+        const t = e.target, shown = !coachEl.hidden;
+        if (S.bubble && !framed() && !t.closest('.cb-bubble, .cb-mark, #cbHint')) closeBubble();
+        if (S.partPop && !t.closest('.cb-part')) closePartPop();
+        if (!linkPopEl.hidden && !t.closest('#cbLinkPop, #cbScore')) closeLinkPop();
+        if (!$('cbAfter').hidden && !framed() && !t.closest('#cbAfter')) $('cbAfter').hidden = true;
+        if (shown && !framed() && !t.closest('#cbSend')) dismissCoach();
+      });
+      studio.addEventListener('scroll', () => requestAnimationFrame(placePops), true);
+
+      // ---------- Hint: where to look next, never the value ----------
+      function hintText(h) {
+        if (h.state === 'missing') return `Place the ${named(part(h.part))}. It waits in Parts to Place.`;
+        if (h.fact) return `From the briefing: ${h.fact}`;
+        if (h.more) return h.more;
+        const byPart = new Map();
+        for (const ref of h.refs) {
+          const [id, field] = ref.split('.');
+          if (!byPart.has(id)) byPart.set(id, []);
+          byPart.get(id).push(fieldNames(part(id)).names[field] ?? field);
+        }
+        const list = [...byPart].map(([id, names]) => `${names.join(' and ')} in the ${named(part(id))}`).join(', and ');
+        return h.state === 'unset' ? `Pick a value for ${list}.` : `Look again at ${list}. The reason above says what goes wrong.`;
+      }
+      // A second press on the same blank shows the briefing's fact that answers it, when one matches.
+      function factFor_(h) {
+        const ref = h.refs[0];
+        if (!ref) return null;
+        const [id, field] = ref.split('.');
+        const p = part(id);
+        const words = wordsOf(fieldNames(p).names[field] ?? field, field);
+        return factFor(S.scen.facts, S.scen.solution?.[ref], words);
+      }
+      // A second press with no fact to quote: what a wrong pick there broke, when the learner
+      // made one; else the part at the other end of the line, which the blank must agree with.
+      function secondHint(h) {
+        const ref = h.refs[0], [id, field] = ref.split('.');
+        const link = linkById(h.link), name = fieldNames(part(id)).names[field] ?? field;
+        const get = getter();
+        const rule = link.rules.find((r) => r.uses.includes(ref));
+        const now = rule && get(ref) && !rule.uses.some((u) => get(u) === '') && !rule.test(get);
+        const why = now ? (typeof rule.why === 'function' ? rule.why(get) : rule.why) : S.lastWhy?.[ref];
+        if (why) return `Your last pick for ${name} broke this: ${why}`;
+        const others = [...new Set([link.from, link.to, ...(rule?.uses ?? []).map((u) => u.split('.')[0])])].filter((x) => x !== id).map((x) => named(part(x))).filter(Boolean);
+        return `${name} in the ${named(part(id))} must agree with the ${others.join(' and the ')}. Open it and compare.`;
+      }
+      function giveHint(e) {
+        const byKey = e.detail === 0;
+        closeBubble();
+        const h = hintFor(S.scen, S.placed, S.values, ordered().map((l) => l.id));
+        if (!h) {
+          announce(S.won ? 'You solved this scenario.' : `Every connection works. Press ${verbOf(S.scen)}.`);
+          shake(send);
+          if (byKey && !S.won) send.focus();
+          return;
+        }
+        // The same blank, in the same state, with the same values: a second press there goes one step further.
+        const at = `${h.state}:${h.link}:${h.part ?? ''}:${h.refs.map((r) => `${r}=${S.values[r] ?? ''}`).join(',')}`;
+        S.hintSeen ??= {};
+        S.hintSeen[at] = (S.hintSeen[at] ?? 0) + 1;
+        if (S.hintSeen[at] > 1 && h.state !== 'missing') {
+          h.fact = factFor_(h);
+          if (h.fact) [...$('cbFacts').children].forEach((li) => li.classList.toggle('is-hint', li.textContent === h.fact));
+          else h.more = secondHint(h);
+        }
+        S.hint = h;
+        toggleBubble(h.link);
+        const mark = S.wires.get(h.link).mark;
+        mark.classList.remove('is-hint'); void mark.offsetWidth; mark.classList.add('is-hint');
+        announce(`Hint: ${linkName(linkById(h.link))}. ${hintText(h)}`);
+        if (h.state === 'missing') {
+          const key = $('cbKeys').querySelector(`[data-part="${CSS.escape(h.part)}"]`);
+          if (key) { key.classList.add('is-hint'); setTimeout(() => key.classList.remove('is-hint'), 2600); if (byKey) key.focus(); }
+          return;
+        }
+        const owner = h.refs[0]?.split('.')[0];
+        if (!owner) return;
+        if (S.selected !== owner) { select(owner, 'auto'); if (!framed()) setTab('file'); }
+        // On a phone the hint stays in the Line view; the file is a tab away.
+        const sels = h.refs.map((ref) => $('cbYaml').querySelector(`select[data-ref="${CSS.escape(ref)}"]`)).filter(Boolean);
+        sels.forEach((s) => s.classList.add('is-hint'));
+        setTimeout(() => sels.forEach((s) => s.classList.remove('is-hint')), 2600);
+        if (sels[0] && !framed()) reveal(sels[0]);
+        if (byKey && sels[0]) sels[0].focus({ preventScroll: true });
+      }
+
+      // ---------- Send along the path ----------
+      // Anything that stops a run part way leaves what it printed and a prompt, never an empty pane.
+      function cancelRun() {
+        if (!S) return;
+        const was = S.running;
+        S.run += 1;
+        S.running = false;
+        term.setAttribute('aria-busy', 'false');
+        S.packetOn = false;
+        if (S.packet) { S.packet.style.opacity = '0'; S.packet.classList.remove('is-dead'); }
+        term.querySelectorAll('.t-cursor:not(.t-live .t-cursor)').forEach((c) => c.remove());
+        if (was) { runState('Stopped', ''); S.lastFailed = false; paintPrompt(); }
+      }
+      const follow = () => { const pane = $('cbResponse'); pane.scrollTop = pane.scrollHeight; };
+      // The packet never sits over another line's mark: it hides while it passes one.
+      function movePacket([x, y]) {
+        S.packet.style.transform = `translate(${x}px, ${y}px)`;
+        const near = (S.hopMarks ?? []).some((m) => Math.hypot(m.x - x, m.y - y) < (coarse() ? 34 : 30));
+        S.packet.style.opacity = S.packetOn && !near ? '1' : '0';
+      }
+      const clearOfMarks = (pt) => !(S.hopMarks ?? []).some((m) => Math.hypot(m.x - pt[0], m.y - pt[1]) < (coarse() ? 34 : 30));
+      function along(pts, d0, d1, ms, token) {
+        return new Promise((done) => {
+          if (calm() || ms <= 0) { movePacket(pointAt(pts, d1)); done(token === S.run); return; }
+          const t0 = performance.now();
+          const step = (now) => {
+            if (token !== S.run) { done(false); return; }
+            const k = Math.min(1, (now - t0) / ms), e = k < .5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+            movePacket(pointAt(pts, d0 + (d1 - d0) * e));
+            if (k < 1) requestAnimationFrame(step); else done(true);
+          };
+          requestAnimationFrame(step);
+        });
+      }
+      // How far along a line it leaves a card's box: the packet travels between cards, never over one.
+      function exitAt(pts, box, back) {
+        const len = polyLength(pts);
+        if (!box) return 0;
+        for (let d = 0; d <= len; d += 2) {
+          const [x, y] = pointAt(pts, back ? len - d : d);
+          if (x < box.l - 6 || x > box.r + 6 || y < box.t - 6 || y > box.b + 6) return d;
+        }
+        return 0;
+      }
+      async function hop(link, works, token) {
+        const g = S.geo[link.id];
+        if (!g) return token === S.run;
+        const ms = Math.min(640, Math.max(300, g.len * 1.5));
+        const d0 = exitAt(g.pts, S.pos[link.from]), d1 = Math.max(d0, g.len - exitAt(g.pts, S.pos[link.to], true));
+        // The marks of every other line: the packet hides while it passes one.
+        S.hopMarks = Object.entries(S.geo).filter(([id]) => id !== link.id).map(([, o]) => o.m);
+        S.packetOn = false;
+        movePacket(pointAt(g.pts, d0));
+        // A broken link: the packet stops short of the mark that says why, at a spot clear of
+        // every mark, or stays off when there is no room.
+        if (!works) {
+          let stop = g.md - 34;
+          while (stop >= d0 + 4 && !clearOfMarks(pointAt(g.pts, stop))) stop -= 4;
+          if (stop < d0 + 4) return token === S.run;
+          S.packetOn = true;
+          return along(g.pts, d0, stop, ms / 2, token);
+        }
+        S.packetOn = true;
+        if (!(await along(g.pts, d0, d1, ms, token))) return false;
+        if (link.kind === 'ref' && !(await along(g.pts, d1, d0, ms * 0.7, token))) return false;
+        S.packetOn = false;
+        S.packet.style.opacity = '0';
+        if (!calm()) { lightLink(link.id, true); setTimeout(() => lightLink(link.id, false), 260); }
+        return token === S.run;
+      }
+      // ---------- The terminal ----------
+      function runState(text, state) {
+        const box = $('cbRunState');
+        box.textContent = text;
+        box.dataset.state = state;
+      }
+      const commandPieces = (line) => fillLine(line.text, S.cmd.part ? part(S.cmd.part) : null, S.values, S.scen.parts);
+      const PIECE = { value: 't-val', blank: 't-blank', text: '' };
+      // The prompt at the end of the terminal. Before a run, and after an edit, it shows
+      // the command it will run in grey, the way a shell suggests one.
+      function paintPrompt() {
+        term.querySelector('.t-live')?.remove();
+        const live = el('div', 't-live');
+        const ghost = S.cmd.lines.length && (!S.ran || S.stale);
+        S.cmd.lines.forEach((line, n) => {
+          if (n && !ghost) return;
+          const row = el('div', 't-cmd');
+          row.appendChild(el('span', 't-ps' + (!n && S.lastFailed && !S.stale ? ' is-bad' : ''), line.cont ? '> ' : '$ '));
+          if (!n) { const c = el('span', 't-cursor'); c.setAttribute('aria-hidden', 'true'); row.appendChild(c); }
+          if (ghost) {
+            const g = el('span', 't-ghost');
+            for (const piece of commandPieces(line)) g.appendChild(el('span', PIECE[piece.type], piece.text));
+            row.appendChild(g);
+          }
+          live.appendChild(row);
+        });
+        if (!S.cmd.lines.length) {
+          const row = el('div', 't-cmd');
+          const c = el('span', 't-cursor'); c.setAttribute('aria-hidden', 'true');
+          row.append(el('span', 't-ps' + (S.lastFailed && !S.stale ? ' is-bad' : ''), '$ '), c);
+          live.appendChild(row);
+        }
+        term.appendChild(live);
+      }
+      async function typeCommand(token) {
+        const lines = S.cmd.lines;
+        const total = lines.reduce((n, l) => n + l.text.length, 0) || 1;
+        const per = Math.max(3, Math.min(16, 700 / total));
+        for (const line of lines) {
+          const row = el('div', 't-cmd');
+          row.appendChild(el('span', 't-ps', line.cont ? '> ' : '$ '));
+          const cursor = el('span', 't-cursor'); cursor.setAttribute('aria-hidden', 'true');
+          row.appendChild(cursor);
+          term.appendChild(row);
+          for (const piece of commandPieces(line)) {
+            const span = el('span', PIECE[piece.type]);
+            row.insertBefore(span, cursor);
+            if (calm()) { span.textContent = piece.text; continue; }
+            for (let i = 0; i < piece.text.length; i += 2) {
+              span.textContent = piece.text.slice(0, i + 2);
+              await sleep(per * 2);
+              if (token !== S.run) return false;
+            }
+          }
+          cursor.remove();
+        }
+        return token === S.run;
+      }
+      const LINE_CLS = { out: 't-out', err: 't-err', note: 't-note' };
+      async function printLines(lines, token) {
+        for (const line of lines) {
+          term.appendChild(el('div', LINE_CLS[line.type], line.text));
+          follow();
+          if (!calm()) { await sleep(110); if (token !== S.run) return false; }
+        }
+        return token === S.run;
+      }
+      // The first thing a send needs that is not there yet: a part to place, or a file with blanks.
+      function firstGap() {
+        for (const link of ordered()) {
+          const st = S.states[link.id];
+          if (st.state === 'missing') return { link, part: st.part, kind: 'missing' };
+          if (st.state === 'unset') {
+            const get = getter();
+            const rule = link.rules.find((r) => r.uses.some((ref) => get(ref) === ''));
+            return { link, part: rule.uses.find((ref) => get(ref) === '').split('.')[0], kind: 'unset' };
+          }
+        }
+        return null;
+      }
+      // A send with a part or a value missing does not run: it points at what is missing.
+      function nudgeGap(gap) {
+        const p = part(gap.part);
+        S.coachOff = false;
+        if (gap.kind === 'missing') {
+          S.nudge = { key: `gap:${p.id}`, anchor: $('cbKeys').querySelector(`[data-part="${CSS.escape(p.id)}"]`), text: `Place the ${named(p)} first.`, sides: narrow() ? ['below', 'above'] : ['right', 'below'] };
+          runState('Part Missing', '');
+        } else {
+          const n = blanksOf(p);
+          if (S.selected !== p.id) select(p.id, 'auto');
+          setTab('file');
+          S.nudge = { key: `gap:${p.id}`, anchor: S.slots.get(p.id)?.firstElementChild, text: `Fill the ${n} ${n === 1 ? 'blank' : 'blanks'} in ${named(p)} first.`, sides: SIDES };
+          const row = $('cbFiles').querySelector(`[data-part="${CSS.escape(p.id)}"]`);
+          if (row) { row.classList.add('is-hint'); setTimeout(() => row.classList.remove('is-hint'), 2400); }
+          runState('Blanks Left', '');
+          const sel = firstBlank();
+          if (sel) { reveal(sel); if (!coarse()) sel.focus({ preventScroll: true }); }
+        }
+        shake(send);
+        announce(S.nudge.text);
+        updateCoach();
+      }
+      async function sendRequest() {
+        if (!S || (S.won && !S.changed)) return;
+        closePops();
+        const gap = firstGap();
+        if (gap) { nudgeGap(gap); return; }
+        cancelRun();
+        const token = S.run;
+        S.running = true;
+        S.stale = false;
+        S.nudge = null;
+        S.notWorking = 0;
+        hideCoach();
+        const scen = S.scen;
+        const run = trace(scen, S.placed, S.values);
+        const states = evaluate(scen, S.placed, S.values);
+        const broken = Object.values(states).some((st) => st.state === 'bad');
+        const won = solved(scen, S.placed, S.values);
+        term.replaceChildren();
+        $('cbAfter').hidden = true;
+        S.ran = true;
+        setTab('term');
+        term.setAttribute('aria-busy', 'true');
+        if (narrow() && !framed() && board.getBoundingClientRect().top < (S.cover ?? 0) - 4) board.scrollIntoView({ block: 'start', behavior: calm() ? 'auto' : 'smooth' });
+        runState('Running', 'run');
+        if (!(await typeCommand(token))) return;
+        const finish = (state, word, failed) => {
+          S.running = false;
+          S.lastFailed = failed;
+          term.setAttribute('aria-busy', 'false');
+          runState(word, state);
+          paintPrompt();
+          follow();
+          if (failed) { shake(term); flagNotWorking(); }
+          updateCoach();
+        };
+        for (const id of run.walked) {
+          const link = linkById(id), st = states[id];
+          const works = st.state === 'ok';
+          if (!(await hop(link, works, token))) return;
+          if (works) continue;
+          S.packet.classList.add('is-dead');
+          shake(S.wires.get(id).mark);
+          lightLink(id, true);
+          setTimeout(() => lightLink(id, false), 1400);
+          if (!(await printLines(transcript(scen, states, run, ordered().map((l) => l.id), false), token))) return;
+          if (broken && !S.won) miss('The run stopped at a broken connection.');
+          finish('bad', 'Failed', true);
+          return;
+        }
+        S.packet.style.opacity = '0';
+        if (!(await printLines(transcript(scen, states, run, ordered().map((l) => l.id), won), token))) return;
+        if (won) {
+          finish('done', 'Done', false);
+          win();
+        } else {
+          if (broken && !S.won) miss('A connection is still broken.');
+          finish(broken ? 'bad' : '', broken ? 'Failed' : 'Stopped', broken);
+        }
+      }
+      // For a few seconds after a run that stopped, the line count says how many lines still do not work.
+      function flagNotWorking() {
+        clearTimeout(S.notWorking);
+        const s = S;
+        S.notWorking = setTimeout(() => { s.notWorking = 0; if (S === s) paintScore(); }, 4000);
+        paintScore();
+      }
+      const progressOf = (key) => (key === PACK_KEY ? prog : readProgress(store, key));
+
+      // ---------- Phone tabs ----------
+      function setTab(tab) {
+        studio.dataset.tab = tab;
+        for (const t of studio.querySelectorAll('.cb-tabkey')) t.setAttribute('aria-selected', String(t.dataset.tab === tab));
+        if (tab === 'brief') markBriefed();
+      }
+      studio.querySelectorAll('.cb-tabkey').forEach((t) => t.addEventListener('click', () => {
+        if (S?.bubble) closeBubble();
+        setTab(t.dataset.tab);
+        if (t.dataset.tab === 'term') follow();
+      }));
+
+      // ---------- The way on ----------
+      // What the slot shows after a win, set when the scenario loads so the key row never changes width.
+      function planNext() {
+        const next = SCENARIOS[S.i + 1];
+        const open = SCENARIOS.find((s, i) => i !== S.i && !prog.solved[s.key]);
+        const np = nextPack(PACKS, PACK_KEY, progressOf);
+        const btn = $('cbNext'), packLink = $('cbNextPack');
+        S.goPack = !next && !open && np ? np : null;
+        if (next) { btn.textContent = 'Next Scenario'; btn.dataset.go = next.key; }
+        else if (open) { btn.textContent = `Open Scenario ${SCENARIOS.indexOf(open) + 1}`; btn.dataset.go = open.key; }
+        else { btn.textContent = 'First Scenario'; btn.dataset.go = SCENARIOS[0].key; }
+        if (np) { packLink.textContent = 'Next Pack'; packLink.href = `/builders/${np.key}/`; packLink.setAttribute('aria-label', `Next Pack: ${np.title}`); }
+        $('cbWonNext').textContent = S.goPack ? 'Next Pack' : btn.textContent;
+      }
+      // One slot, three keys: Send while the scenario is open, the way on once it is solved.
+      function paintSlot() {
+        const won = S.won && !S.changed;
+        const showPack = won && Boolean(S.goPack);
+        send.inert = won;
+        $('cbNext').inert = !won || showPack;
+        $('cbNextPack').inert = !showPack;
+      }
+      function win() {
+        const key = S.scen.key;
+        const wasComplete = packSummary(prog, keys()).complete;
+        const mistakes = prog.misses[key] ?? 0;
+        const res = recordSolve(prog, key);
+        prog.last = key; prog.at = Date.now();
+        save();
+        S.won = true; S.changed = false; S.wonStars = res.stars;
+        send.classList.remove('is-ready');
+        renderLevels();
+        renderBrief();
+        planNext();
+        paintSlot();
+        paintMeter();
+        const starText = mistakes === 0 ? 'Three stars: no mistakes.' : `${res.stars} of 3 stars: ${mistakes} ${mistakes === 1 ? 'mistake' : 'mistakes'} on the way.`;
+        const bestText = res.best > res.stars ? ` Your best stays at ${res.best}.` : '';
+        $('cbWon').replaceChildren(starRow(res.stars, 'is-big'), el('span', 'unseen', `${res.stars} of 3 stars.`));
+        $('cbWonSay').textContent = sentences(S.scen.success)[0] ?? '';
+        const sum = packSummary(prog, keys());
+        const np = nextPack(PACKS, PACK_KEY, progressOf);
+        const focusAfter = S.goPack ? $('cbNextPack') : $('cbNext');
+        $('cbAfter').hidden = false;
+        S.wonAnchor = focusAfter;
+        if (!framed()) placeWon();
+        popIn($('cbAfter'));
+        announce(`${res.first ? 'Scenario solved' : 'Solved again'}: ${S.scen.title}. ${starText}${bestText}`);
+        celebrate();
+        if (framed()) $('cbWonNext').focus({ preventScroll: true }); else focusAfter.focus({ preventScroll: true });
+        updateCoach();
+        if (sum.complete && !wasComplete) {
+          const s = S;
+          setTimeout(() => { if (S === s) finishPack(sum, np); }, calm() ? 0 : 900);
+        }
+      }
+      function celebrate() {
+        if (calm()) return;
+        const svg = S.svg;
+        svg.classList.add('is-cheer');
+        setTimeout(() => svg.classList.remove('is-cheer'), 1500);
+        const layer = el('div', 'cb-burst');
+        layer.setAttribute('aria-hidden', 'true');
+        grid.appendChild(layer);
+        const W = grid.clientWidth, H = grid.clientHeight;
+        const last = S.geo[S.scen.route[S.scen.route.length - 1]]?.b ?? { x: W / 2, y: H / 2 };
+        burst(layer, last.x, last.y, 20, 130);
+        setTimeout(() => layer.remove(), 1500);
+      }
+      function burst(layer, x, y, count, reach) {
+        for (let i = 0; i < count; i++) {
+          const s = icon(STAR, 'cb-star' + (i % 3 === 0 ? ' is-navy' : ''));
+          const size = 9 + Math.random() * 15;
+          Object.assign(s.style, { width: size + 'px', height: size + 'px', left: x - size / 2 + 'px', top: y - size / 2 + 'px' });
+          layer.appendChild(s);
+          const a = Math.random() * Math.PI * 2, d = 50 + Math.random() * reach;
+          const dx = Math.cos(a) * d, dy = Math.sin(a) * d * .75;
+          s.animate([
+            { transform: 'translate(0, 0) scale(.2) rotate(0deg)', opacity: 1 },
+            { transform: `translate(${dx}px, ${dy}px) scale(1) rotate(${(Math.random() - .5) * 180}deg)`, opacity: 1, offset: .6 },
+            { transform: `translate(${dx * 1.15}px, ${dy * 1.15 + 18}px) scale(.8) rotate(${(Math.random() - .5) * 240}deg)`, opacity: 0 },
+          ], { duration: 950 + Math.random() * 350, easing: 'cubic-bezier(.2,.7,.2,1)', fill: 'forwards' });
+        }
+      }
+      // The whole pack, solved for the first time: the Solved pop-out gives way to the pack's end.
+      function finishPack(sum, np) {
+        const dlg = $('cbDone');
+        $('cbAfter').hidden = true;
+        $('cbDoneText').textContent = `You solved all ${sum.total} scenarios in ${PACK.title}.`;
+        const mark = el('span', 'cb-stars');
+        mark.setAttribute('aria-hidden', 'true');
+        mark.appendChild(icon(STAR, 'cb-st is-on'));
+        $('cbDoneScore').replaceChildren(mark, `${sum.stars} of ${sum.max} stars`);
+        const nextLink = $('cbDoneNext');
+        nextLink.hidden = !np;
+        if (np) { nextLink.textContent = 'Next Pack'; nextLink.setAttribute('aria-label', `Next Pack: ${np.title}`); nextLink.href = `/builders/${np.key}/`; }
+        hideCoach();
+        dlg.showModal();
+        if (!calm()) {
+          const layer = $('cbDoneBurst');
+          layer.innerHTML = '';
+          burst(layer, dlg.clientWidth / 2, 60, 28, 170);
+          setTimeout(() => { layer.innerHTML = ''; }, 1600);
+        }
+      }
+
+      // ---------- Load a scenario ----------
+      function load(i) {
+        if (S) { cancelRun(); clearTimeout(S.notWorking); if (S.retry) cancelAnimationFrame(S.retry); }
+        if (drag?.ghost) drag.ghost.remove();
+        drag = null;
+        const scen = SCENARIOS[i];
+        const back = restoreDraft(scen, prog.drafts[scen.key]);
+        if (S) { closePops(); hideCoach(); }
+        studio.style.removeProperty('--dock-h');
+        S = { i, scen, parts: new Map(scen.parts.map((p) => [p.id, p])), placed: back.placed, values: back.values,
+          selected: null, preview: null, states: null, run: 0, quiet: 0, won: false, changed: false, bubble: null, hint: null, geo: {},
+          partPop: null, coach: null, coachKey: null, coachOff: false, ran: false, stale: false, lastFailed: false, nudge: null, notWorking: 0,
+          cmd: commandOf(scen) };
+        prog.last = scen.key; prog.at = Date.now(); save();
+        const verb = verbOf(scen);
+        $('cbVerb').textContent = verb;
+        document.querySelectorAll('.cb-verb').forEach((v) => { v.textContent = verb; });
+        // The terminal's title is the program the command runs, or the scenario's own name for its result.
+        $('cbRespTitle').textContent = programOf(S.cmd.lines) ?? (scen.output || 'output');
+        $('cbAfter').hidden = true;
+        $('cbFacts').querySelectorAll('.is-hint').forEach((li) => li.classList.remove('is-hint'));
+        runState('Ready', '');
+        setBriefing(false, true);
+        renderLevels();
+        renderBrief();
+        buildBoard();
+        renderTray();
+        buildRows();
+        planNext();
+        paintSlot();
+        refresh(true);
+        paintMeter();
+        term.replaceChildren();
+        paintPrompt();
+        setTab('file');
+        autoOpen();
+        $('cbEditor').scrollTop = 0; $('cbResponse').scrollTop = 0; $('cbKnow').scrollTop = 0;
+        if (back.any) announce('Your board is as you left it.');
+        document.title = `${scen.title} | ${PACK.title} | Platform Field Manual`;
+        layout();
+        updateCoach();
+        if (!calm()) {
+          S.svg.querySelectorAll('.cb-link').forEach((g, n) => g.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 380, delay: 120 + n * 90, fill: 'backwards' }));
+        }
+      }
+      function fromHash() {
+        const key = decodeURIComponent(location.hash.slice(1));
+        const at = SCENARIOS.findIndex((s) => s.key === key);
+        if (at >= 0) return at;
+        const left = SCENARIOS.findIndex((s) => s.key === prog.last && !prog.solved[s.key] && prog.drafts[s.key]);
+        if (left >= 0) return left;
+        const open = SCENARIOS.findIndex((s) => !prog.solved[s.key]);
+        return open >= 0 ? open : 0;
+      }
+
+      send.addEventListener('click', sendRequest);
+      $('cbHint').addEventListener('click', giveHint);
+      // Reset asks twice. The first press lights its red backlight for two seconds; the label stays.
+      let armed = 0;
+      function resetPress(b) {
+        if (armed) {
+          clearTimeout(armed); armed = 0;
+          document.querySelectorAll('.cb-reset').forEach((k) => { k.classList.remove('is-armed'); k.removeAttribute('aria-describedby'); });
+          delete prog.drafts[S.scen.key];
+          save();
+          load(S.i);
+          announce('The scenario starts over.');
+          if (b.isConnected && !b.closest('dialog')) b.focus();
+          return true;
+        }
+        document.querySelectorAll('.cb-reset').forEach((k) => k.classList.add('is-armed'));
+        announce('Press Reset again to start this scenario over.');
+        armed = setTimeout(() => { armed = 0; document.querySelectorAll('.cb-reset').forEach((k) => k.classList.remove('is-armed')); }, 2000);
+        return false;
+      }
+      $('cbReset').addEventListener('click', () => resetPress($('cbReset')));
+      $('cbReset2').addEventListener('click', () => { if (resetPress($('cbReset2'))) $('cbMoreSheet').close(); });
+      $('cbRemove').addEventListener('click', () => { if (S.selected) remove(S.selected, 'key'); });
+      $('cbRemove2').addEventListener('click', () => { $('cbMoreSheet').close(); if (S.selected) remove(S.selected, 'key'); });
+      $('cbScore').addEventListener('click', toggleLinkPop);
+      $('cbStageKey').addEventListener('click', () => { hideCoach(); $('cbStages').showModal(); });
+      $('cbMore').addEventListener('click', () => { hideCoach(); renderEditor(); paintTheme(); $('cbMoreSheet').showModal(); });
+      // The theme keys in the More sheet press the site bar's own theme keys, which a phone does not show:
+      // one mechanism, one stored choice.
+      const themeKey = (mode) => document.querySelector(`#themeSeg button[data-mode="${mode}"]`);
+      function paintTheme() {
+        for (const b of document.querySelectorAll('.cb-theme-keys [data-mode]')) b.setAttribute('aria-pressed', themeKey(b.dataset.mode)?.getAttribute('aria-pressed') ?? 'false');
+      }
+      for (const b of document.querySelectorAll('.cb-theme-keys [data-mode]')) b.addEventListener('click', () => { themeKey(b.dataset.mode)?.click(); paintTheme(); });
+      $('cbHelp2').addEventListener('click', () => { $('cbMoreSheet').close(); openHelp(); });
+
+      // The briefing opens on request. Its key glows until it is opened once for a scenario.
+      const BRIEFED = 'pfm-builder-briefed';
+      const briefed = () => { try { return new Set(JSON.parse(store.getItem(BRIEFED) || '[]')); } catch { return new Set(); } };
+      function markBriefed() {
+        const seen = briefed(); seen.add(`${PACK_KEY}/${S.scen.key}`);
+        try { store.setItem(BRIEFED, JSON.stringify([...seen])); } catch { /* the game plays without it */ }
+        paintBriefKey();
+      }
+      function paintBriefKey() {
+        const open = !$('cbKnow').hidden;
+        const fresh = !open && !briefed().has(`${PACK_KEY}/${S.scen.key}`);
+        $('cbBriefKey').classList.toggle('is-new', fresh);
+        $('cbBriefKey').setAttribute('aria-expanded', String(open));
+        $('cbBriefKey').setAttribute('aria-label', fresh ? 'Briefing, not read yet' : 'Briefing');
+        studio.querySelector('.cb-side').classList.toggle('is-open', open);
+      }
+      function setBriefing(open, quietly) {
+        $('cbKnow').hidden = !open;
+        if (open) markBriefed(); else paintBriefKey();
+        if (!quietly) requestAnimationFrame(layout);
+      }
+      $('cbBriefKey').addEventListener('click', () => {
+        const open = $('cbKnow').hidden;
+        setBriefing(open);
+        if (open && narrow()) $('cbKnow').scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' });
+      });
+      function goNext() {
+        if (S.goPack) { location.href = $('cbNextPack').href; return; }
+        go($('cbNext').dataset.go || SCENARIOS[0].key);
+        $('cbTitle').focus({ preventScroll: true });
+        if (narrow() && !framed()) studio.scrollIntoView({ block: 'start', behavior: calm() ? 'auto' : 'smooth' });
+      }
+      $('cbNext').addEventListener('click', goNext);
+      $('cbWonNext').addEventListener('click', goNext);
+      function openHelp() { hideCoach(); $('cbHow').showModal(); $('cbHow').scrollTop = 0; }
+      $('cbHelp').addEventListener('click', openHelp);
+      for (const id of ['cbHow', 'cbDone', 'cbStages', 'cbMoreSheet']) {
+        $(id).addEventListener('click', (e) => { if (e.target === $(id)) $(id).close(); });
+        $(id).addEventListener('close', () => updateCoach());
+      }
+      // The site's own sheet for Builders: the briefing on a phone is a tab, so the tab marks it read.
+      window.addEventListener('hashchange', () => { if (PACK) load(fromHash()); });
+
+      async function boot() {
+        const loader = LOAD[`../../data/builders/${PACK_KEY}.mjs`];
+        PACK = (await loader()).PACK;
+        SCENARIOS = PACK.scenarios;
+        prog = readProgress(store, PACK_KEY);
+        new ResizeObserver(() => requestAnimationFrame(layout)).observe(board);
+        // A card that loses or gains a line (its last blank filled, a name) changes the board's height: fit it again.
+        new ResizeObserver(() => requestAnimationFrame(layout)).observe(grid);
+        window.addEventListener('resize', () => { studio.style.removeProperty('--dock-h'); requestAnimationFrame(layout); });
+        document.fonts?.ready.then(() => layout());
+        load(fromHash());
+        if (location.hash.slice(1) !== S.scen.key) history.replaceState(null, '', '#' + S.scen.key);
+        root.dataset.ready = 'true';
+      }
+      boot();
+    </script>
+  </body>
+</html>

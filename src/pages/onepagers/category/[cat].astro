@@ -1,0 +1,53 @@
+---
+import GamesLogo from '../../../components/GamesLogo.astro';
+import HeadStars from '../../../components/HeadStars.astro';
+// One category of one-pagers: the sheets for the manuals on that category's shelf.
+import '../../../styles/fonts.css';
+import '../../../styles/pro.css';
+import PageHead from '../../../components/PageHead.astro';
+import SiteNav from '../../../components/SiteNav.astro';
+import SiteFooter from '../../../components/SiteFooter.astro';
+import CategoryIcon from '../../../components/CategoryIcon.astro';
+import OnePagerShelf from '../../../components/OnePagerShelf.astro';
+import { SHEETS } from '../../../lib/onepagers.mjs';
+import { CATEGORIES } from '../../../lib/categories.mjs';
+
+const byKey = new Map(SHEETS.map((s) => [s.key, s]));
+const sheetsIn = (c) => c.slugs.map((slug) => byKey.get(slug)).filter(Boolean);
+export function getStaticPaths() {
+  const have = new Set(SHEETS.map((s) => s.key));
+  return CATEGORIES.filter((c) => c.slugs.some((slug) => have.has(slug))).map((c) => ({ params: { cat: c.key }, props: { category: c } }));
+}
+const { category } = Astro.props;
+const sheets = sheetsIn(category);
+// Start Here keeps its reading order; every other shelf is A to Z.
+if (!category.featured) sheets.sort((a, b) => a.title.toLowerCase().localeCompare(b.title.toLowerCase()));
+---
+<!doctype html>
+<html lang="en" class="pfm" data-theme="light">
+  <head>
+    <PageHead title={`${category.title} One-Pagers | Platform Field Manual`} description={`One-page briefs for ${category.title}: ${sheets.length} subjects, each on a single page.`} />
+  </head>
+  <body class="pfm">
+    <SiteNav />
+    <main id="main">
+      <div class="page">
+        <GamesLogo word="ONE-PAGERS" />
+        <nav class="crumb" aria-label="Breadcrumb"><a href="/">Home</a> <span>/</span> <a href="/onepagers/">One-Pagers</a> <span>/</span> {category.title}</nav>
+        <section class="band" aria-labelledby="opCatHeading" style="padding-top: 8px">
+          <div class="band-head">
+            <CategoryIcon name={category.key} />
+            <h1 id="opCatHeading">{category.title}</h1>
+            <span class="rule" aria-hidden="true"></span>
+            <HeadStars />
+          </div>
+          <OnePagerShelf sheets={sheets} />
+        </section>
+      </div>
+    </main>
+    <SiteFooter />
+    <style>
+      .band-head :global(.tile-icon) { margin-bottom: 0; }
+    </style>
+  </body>
+</html>
