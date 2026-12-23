@@ -199,7 +199,8 @@ git tag -s "v$version" -m "Edition $version" && git push origin "v$version"
 ## Sources, security and licenses
 
 See the [sources policy](https://platformfieldmanual.com/about/#sources-policy)
-for how the manuals are checked. [Report an error](https://github.com/joshkor1982/platformfieldmanual/issues/new)
+for how the manuals are checked. [Report an error](https://github.com/joshkor1982/platformfieldmanual/issues/new),
+read [how to contribute](CONTRIBUTING.md),
 or follow the [security policy](SECURITY.md) to report a vulnerability privately.
 
 The code uses the [Apache License 2.0](LICENSE). The manuals use
