@@ -8,9 +8,9 @@
 // blinks. Where masks are not supported both copies show and nothing blinks.
 // Still for readers who ask for reduced motion.
 const ORBITS = [
-  { rx: 470, ry: 118, turn: -11, time: 30, start: 0 },
-  { rx: 430, ry: 168, turn: 13, time: 42, start: -17 },
-  { rx: 380, ry: 76, turn: 3, time: 24, start: -9 },
+  { rx: 470, ry: 118, turn: -11, time: 30, start: 0, kind: 'twin' },
+  { rx: 430, ry: 168, turn: 13, time: 42, start: -17, kind: 'ticks' },
+  { rx: 380, ry: 76, turn: 3, time: 24, start: -9, kind: 'line' },
 ];
 const path = ({ rx, ry }) => `M${-rx},0 a${rx},${ry} 0 1,0 ${2 * rx},0 a${rx},${ry} 0 1,0 ${-2 * rx},0`;
 // Four-point stars: [x, y, size, delay in seconds].
@@ -19,9 +19,20 @@ const star = (s) => `M0,${-s} Q0,0 ${s},0 Q0,0 0,${s} Q0,0 ${-s},0 Q0,0 0,${-s} 
 ---
 <div class="logo-stage" role="img" aria-label="PFM: Platform Field Manual">
   <svg class="orbits" viewBox="-500 -260 1000 520" aria-hidden="true">
+    <defs>
+      <!-- A ring is faint at the back and strong at the front, so it reads as tilted in space. -->
+      <linearGradient id="pfmRing" gradientUnits="userSpaceOnUse" x1="0" y1="-190" x2="0" y2="190">
+        <stop offset="0" stop-color="currentColor" stop-opacity=".12" />
+        <stop offset=".55" stop-color="currentColor" stop-opacity=".45" />
+        <stop offset="1" stop-color="currentColor" stop-opacity=".85" />
+      </linearGradient>
+    </defs>
     {ORBITS.map((o) => (
       <g transform={`rotate(${o.turn})`}>
-        <ellipse rx={o.rx} ry={o.ry} />
+        <ellipse class:list={['ring', o.kind]} rx={o.rx} ry={o.ry} />
+        {o.kind === 'twin' && <ellipse class="ring inner" rx={o.rx - 12} ry={o.ry - 9} />}
+        <path class="tail" d={path(o)} pathLength="100" style={`animation-duration: ${o.time}s; animation-delay: ${o.start}s`} />
+        <circle class="halo" r="13" style={`offset-path: path('${path(o)}'); animation-duration: ${o.time}s; animation-delay: ${o.start}s`} />
         <circle r="6.5" style={`offset-path: path('${path(o)}'); animation-duration: ${o.time}s; animation-delay: ${o.start}s`} />
       </g>
     ))}
@@ -40,8 +51,16 @@ const star = (s) => `M0,${-s} Q0,0 ${s},0 Q0,0 0,${s} Q0,0 ${-s},0 Q0,0 0,${-s} 
 <style>
   .logo-stage { position: relative; width: min(680px, 86%); margin: 72px auto 136px; }
   .orbits { position: absolute; left: -22%; top: -62%; width: 144%; height: 224%; overflow: visible; pointer-events: none; }
-  .orbits ellipse { fill: none; stroke: color-mix(in srgb, var(--fg-muted) 55%, transparent); stroke-width: 1.5; }
+  .orbits { color: var(--fg-strong); }
+  .orbits .ring { fill: none; stroke: url(#pfmRing); stroke-width: 1.6; }
+  .orbits .ring.twin { stroke-width: 2.2; }
+  .orbits .ring.inner { stroke-width: 1; }
+  /* The middle ring is a row of fine ticks, like the scale on an instrument. */
+  .orbits .ring.ticks { stroke-width: 5; stroke-dasharray: 1.5 9; }
+  /* Each moving point draws a short red trail behind it. */
+  .orbits .tail { fill: none; stroke: var(--accent); stroke-width: 2.6; stroke-linecap: round; stroke-dasharray: 15 85; opacity: .75; animation: pfm-tail linear infinite; }
   .orbits circle { fill: var(--accent); offset-rotate: 0deg; animation: pfm-orbit linear infinite; }
+  .orbits circle.halo { fill: none; stroke: var(--accent); stroke-width: 1.2; opacity: .45; }
   .orbits .star { fill: var(--accent); transform-box: fill-box; transform-origin: center; animation: pfm-twinkle 4.6s ease-in-out infinite; }
 
   .big-logo {
@@ -61,12 +80,14 @@ const star = (s) => `M0,${-s} Q0,0 ${s},0 Q0,0 0,${s} Q0,0 ${-s},0 Q0,0 0,${-s} 
   .big-logo .cur { clip-path: inset(56.35% 0.25% 34.54% 85.71%); animation: pfm-blink 1.15s steps(1) infinite; }
 
   @keyframes pfm-orbit { from { offset-distance: 0%; } to { offset-distance: 100%; } }
+  @keyframes pfm-tail { from { stroke-dashoffset: 15; } to { stroke-dashoffset: -85; } }
   @keyframes pfm-twinkle { 0%, 100% { opacity: .2; scale: .6; } 50% { opacity: .9; scale: 1; } }
   @keyframes pfm-blink { 0%, 55% { opacity: 1; } 56%, 100% { opacity: 0; } }
   @keyframes pfm-arrive { from { opacity: 0; translate: 0 14px; } }
 
   @media (prefers-reduced-motion: reduce) {
-    .orbits circle, .orbits .star, .big-logo, .big-logo .cur { animation: none; }
+    .orbits circle, .orbits .tail, .orbits .star, .big-logo, .big-logo .cur { animation: none; }
+    .orbits .tail { stroke-dashoffset: 15; }
     .orbits .star { opacity: .6; }
   }
   /* The rings are 144% of the logo's width, so on a narrow screen the logo shrinks until they clear both edges. */
