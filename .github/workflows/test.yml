@@ -36,6 +36,10 @@ jobs:
           python-version: '3.12'
       - name: Install the site's packages
         run: npm ci
+      # The deploy runs this same check. Running it here catches a stale
+      # Command Bible, such as one that names the last edition, before merge.
+      - name: Check the Command Bible against its manuals
+        run: python3 scripts/build_command_bible.py && git diff --exit-code -- 'src/content/docs/docs/command_bible*.md' src/editions/command_bible.md
       - name: Unit tests
         run: npm run test:unit
       - name: Checker tests
