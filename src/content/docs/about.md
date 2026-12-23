@@ -44,6 +44,24 @@ limit points to the page that states it.
   Every change is visible in the
   [repository history](https://github.com/joshkor1982/platformfieldmanual/commits/main).
 
+## Get It, Report a Problem, Contribute
+
+- **Get it.** Read every manual on this site, or download its PDF or EPUB from
+  the manual's page. [`pfm`](/cli/) puts the whole library in your terminal,
+  offline. Every download is also attached to a
+  [release on GitHub](https://github.com/joshkor1982/platformfieldmanual/releases/latest).
+- **Report a problem or ask for something.**
+  [Open an issue](https://github.com/joshkor1982/platformfieldmanual/issues/new)
+  for an error, a broken command or a manual you want. Past reports and their
+  answers stay
+  [public and searchable](https://github.com/joshkor1982/platformfieldmanual/issues?q=is%3Aissue).
+- **Report a vulnerability.** Do not use a public issue. The
+  [security policy](https://github.com/joshkor1982/platformfieldmanual/blob/main/SECURITY.md)
+  explains how to report it privately.
+- **Contribute.** Changes arrive as pull requests. The
+  [contributing guide](https://github.com/joshkor1982/platformfieldmanual/blob/main/CONTRIBUTING.md)
+  explains the process, what a change must meet and the checks to run first.
+
 ## License
 
 You may copy, share, translate and adapt the manuals, for any purpose, under
