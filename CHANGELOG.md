@@ -12,6 +12,14 @@ Editions use semantic versioning, applied to a library:
 - **Patch** (1.0.1): corrections, version updates inside a manual, and figure
   or layout fixes.
 
+## [2.1.1] - 2026-12-23
+
+This edition publishes 2.1.0. The site did not deploy from 2.1.0 because the Command Bible pages still named edition 2.0.0.
+
+### Fixed
+
+- The Command Bible and its five volumes name the current edition.
+
 ## [2.1.0] - 2026-12-23
 
 This edition adds Builder Labs: 26 labs where you build a working system on a diagram, with a file editor and a terminal beside it. No manual moved. One address changed and still works: the Flash Cards list at `/flashcards/` now forwards to Games.
