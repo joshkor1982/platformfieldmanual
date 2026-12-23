@@ -69,5 +69,7 @@ const star = (s) => `M0,${-s} Q0,0 ${s},0 Q0,0 0,${s} Q0,0 ${-s},0 Q0,0 0,${-s} 
     .orbits circle, .orbits .star, .big-logo, .big-logo .cur { animation: none; }
     .orbits .star { opacity: .6; }
   }
-  @media (max-width: 640px) { .logo-stage { margin: 48px auto 84px; } }
+  /* The rings are 144% of the logo's width, so on a narrow screen the logo shrinks until they clear both edges. */
+  @media (max-width: 860px) { .logo-stage { width: min(680px, 62%); } }
+  @media (max-width: 640px) { .logo-stage { margin: 40px auto 64px; } }
 </style>

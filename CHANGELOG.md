@@ -40,6 +40,7 @@ This edition adds Builder Labs: 26 labs where you build a working system on a di
 
 ### Fixed
 
+- Home page on a phone: the rings around the logo no longer run off both edges of the screen.
 - Manuals: corrections in Secrets, Helm, Kyverno, cert-manager, Kubernetes and Flux found while building the labs.
 
 ## [2.0.0] - 2026-12-22
