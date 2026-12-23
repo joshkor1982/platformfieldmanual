@@ -37,7 +37,7 @@ This edition adds Builder Labs: 26 labs where you build a working system on a di
 - GitHub and About sit at the right end of the menu, beside the language menu and the theme switch.
 - The red tag under the logo is one width on every page, and Games and the CLI page open with the same title line as the other pages.
 - The red keys under a cover no longer glow red.
-- The home page logo keeps its pulsing stars and drops the rings that turned behind it.
+- The home page logo drops the rings that turned behind it. Its stars pulse in the same places as the stars on the logo at the top of the other pages.
 
 ### Fixed
 

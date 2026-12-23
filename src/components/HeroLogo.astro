@@ -7,11 +7,12 @@
 // blinks. Where masks are not supported both copies show and nothing blinks.
 // Still for readers who ask for reduced motion.
 // Four-point stars: [x, y, size, delay in seconds].
-const STARS = [[-455, -150, 15, 0], [418, -178, 11, 1.4], [470, 120, 17, 2.6], [-390, 165, 10, 0.8], [-140, -212, 8, 3.3], [205, 208, 9, 1.9]];
+// The same six places as the logo at the top of the other pages.
+const STARS = [[22, 44, 15, 0], [44, 8, 7, 1.4], [8, 108, 6, 2.6], [380, 30, 13, 0.8], [344, 8, 6, 3.3], [392, 96, 6, 1.9]];
 const star = (s) => `M0,${-s} Q0,0 ${s},0 Q0,0 0,${s} Q0,0 ${-s},0 Q0,0 0,${-s} Z`;
 ---
 <div class="logo-stage" role="img" aria-label="PFM: Platform Field Manual">
-  <svg class="orbits" viewBox="-500 -260 1000 520" aria-hidden="true">
+  <svg class="orbits" viewBox="0 0 400 150" aria-hidden="true">
     {STARS.map(([x, y, s, delay]) => (
       <g transform={`translate(${x} ${y})`}><path class="star" d={star(s)} style={`animation-delay: ${delay}s`} /></g>
     ))}
@@ -25,8 +26,8 @@ const star = (s) => `M0,${-s} Q0,0 ${s},0 Q0,0 0,${s} Q0,0 ${-s},0 Q0,0 0,${-s} 
 </div>
 
 <style>
-  .logo-stage { position: relative; width: min(680px, 86%); margin: 72px auto 136px; }
-  .orbits { position: absolute; left: -22%; top: -62%; width: 144%; height: 224%; overflow: visible; pointer-events: none; }
+  .logo-stage { position: relative; width: min(680px, 86%); margin: 72px auto 96px; }
+  .orbits { position: absolute; left: -17%; top: 0; width: 134%; aspect-ratio: 400 / 150; overflow: visible; pointer-events: none; }
   .orbits .star { fill: var(--accent); transform-box: fill-box; transform-origin: center; animation: pfm-twinkle 4.6s ease-in-out infinite; }
 
   .big-logo {
@@ -54,6 +55,6 @@ const star = (s) => `M0,${-s} Q0,0 ${s},0 Q0,0 0,${s} Q0,0 ${-s},0 Q0,0 0,${-s} 
     .orbits .star { opacity: .6; }
   }
   /* The stars sit outside the logo's box, so on a narrow screen the logo shrinks until they clear both edges. */
-  @media (max-width: 860px) { .logo-stage { width: min(680px, 62%); } }
+  @media (max-width: 860px) { .logo-stage { width: min(680px, 68%); } }
   @media (max-width: 640px) { .logo-stage { margin: 40px auto 64px; } }
 </style>
