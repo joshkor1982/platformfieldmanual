@@ -36,7 +36,8 @@ Never edit a generated file such as `complete.md` by hand.
 must be stated in the manual it belongs to.
 
 **Code.** A change to behavior comes with a test. New code in `src/lib/` keeps the
-coverage thresholds in `package.json`.
+coverage thresholds in `package.json`. Go code in `cli/` is formatted with `gofmt` and
+passes the pinned `golangci-lint`, both of which `make -C cli check` runs.
 
 **Translations.** People translate the manuals. Do not send machine translation.
 
