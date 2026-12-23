@@ -60,7 +60,7 @@ const { lang, core, t: tr, link, count } = pageLanguage(Astro.url);
     <main id="main">
       <div class="page">
         <GamesLogo word="MANUALS" />
-        <nav class="crumb" aria-label={tr('Breadcrumb')}><a href={link('/library/')}>{tr('Library')}</a> <span>/</span> {tr('All Manuals')}</nav>
+        <nav class="crumb" aria-label={tr('Breadcrumb')}><a href={link('/')}>Home</a> <span>/</span> <a href={link('/library/')}>{tr('Library')}</a> <span>/</span> {tr('All Manuals')}</nav>
         <section class="band" aria-labelledby="allHeading" style="padding-top: 8px">
           <div class="band-head">
             <h1 id="allHeading">{tr('All Manuals')}</h1>

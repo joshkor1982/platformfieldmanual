@@ -129,8 +129,11 @@ test('a learner reloads in the middle of a deck, carries on, starts over, ends t
 });
 
 test('a learner plays the logo flash cards and sees each project logo', async ({ page }) => {
+  // The old deck list address leads to Games, where each topic holds its flash cards.
   await page.goto('/flashcards/');
-  await page.locator('a.tile[href="/flashcards/cncf_projects/"]').click();
+  await expect(page).toHaveURL(/\/games\/$/);
+  await page.goto('/games/#cncf_projects');
+  await page.locator('.gm-set[data-topic="cncf_projects"] a.tile').click();
   await expect(page).toHaveURL(/\/flashcards\/cncf_projects\/$/);
   const deck = await readJson(page, 'fcData');
   expect(deck.logos).toBe(true);

@@ -3,6 +3,7 @@
 // the cards for its games show below. Every field manual is its own topic.
 import '../../styles/fonts.css';
 import GamesLogo from '../../components/GamesLogo.astro';
+import HeadStars from '../../components/HeadStars.astro';
 import '../../styles/pro.css';
 import PageHead from '../../components/PageHead.astro';
 import SiteNav from '../../components/SiteNav.astro';
@@ -12,7 +13,9 @@ import GameIcon from '../../components/GameIcon.astro';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { TOPICS } from '../../lib/topic_games.mjs';
-import { DECKS } from '../../lib/flashcards.mjs';
+import { DECKS, DECK_HOME } from '../../lib/flashcards.mjs';
+import { collectPacks, packInfo } from '../../lib/builder_progress.mjs';
+import { packIcon } from '../../lib/builder_icons.mjs';
 
 // Games run easy to hard: cards first, then ordering steps, spotting a fault,
 // building a command, and last working an incident.
@@ -21,8 +24,18 @@ const topics = [...TOPICS].sort((a, b) => a.title.toLowerCase().localeCompare(b.
   .map((t) => ({ ...t, games: [...t.games].sort((a, b) => (RANK[a.kind] ?? 9) - (RANK[b.kind] ?? 9)) }));
 // The logo game stands alone: see a project's logo and name, pick what it does.
 const cncf = DECKS.find((d) => d.key === 'cncf_projects');
+// Decks with no manual of their own show under the topic they belong to, beside its own flash cards.
+const extraDecks = (topic: string) => DECKS.filter((d) => DECK_HOME[d.key] === topic);
 const hasSheet = (key) => existsSync(join(process.cwd(), 'src', 'data', 'onepagers', `${key}.json`));
 const UNIT = { fault: 'files', triage: 'incidents', builder: 'commands', sort: 'tasks', order: 'flows' };
+// The Builder packs in src/data/builders live in their own section at /builders/;
+// each one also shows here under every topic it names, so a topic finds it.
+const modules: Record<string, unknown> = {};
+for (const [path, load] of Object.entries(import.meta.glob('../../data/builders/*.mjs'))) {
+  try { modules[path] = await load(); } catch (error) { console.warn(`Builder pack ${path} did not load: ${(error as Error).message}`); }
+}
+const packs = collectPacks(modules).map((pack) => ({ ...packInfo(pack), icon: packIcon(pack) }));
+const packsFor = (topic: string) => packs.filter((p) => p.topics.includes(topic));
 ---
 <!doctype html>
 <html lang="en" class="pfm" data-theme="light">
@@ -34,8 +47,13 @@ const UNIT = { fault: 'files', triage: 'incidents', builder: 'commands', sort: '
     <main id="main">
       <div class="page">
         <GamesLogo />
+        <nav class="crumb" aria-label="Breadcrumb"><a href="/">Home</a> <span>/</span> Games</nav>
         <section class="band gm-stage" aria-labelledby="gmHeading" style="padding-top: 0">
-          <div class="gm-line" aria-hidden="true"></div>
+          <div class="band-head gm-head">
+            <p class="band-title">Games</p>
+            <span class="rule" aria-hidden="true"></span>
+            <HeadStars />
+          </div>
           <p class="gm-kicker" id="gmKicker" hidden>Games</p>
           <h1 id="gmHeading" tabindex="-1">Pick a Topic to Play</h1>
           <button type="button" class="btn gm-pick" id="gmPick" aria-haspopup="dialog"><span id="gmPickText">Select Topic</span></button>
@@ -72,6 +90,22 @@ const UNIT = { fault: 'files', triage: 'incidents', builder: 'commands', sort: '
                   <h3>Flash Cards</h3>
                   <p class="gm-best" data-best={`pfm-flashcards-${t.key}`}></p>
                 </a>
+                {extraDecks(t.key).map((d) => (
+                  <a class="tile" data-kind="deck" href={`/flashcards/${d.key}/`}>
+                    <svg class="tile-stars" viewBox="0 0 46 20" aria-hidden="true"><path d="M33,1 Q33,10 42,10 Q33,10 33,19 Q33,10 24,10 Q33,10 33,1 Z"/><path d="M14,3 Q14,7.5 18.5,7.5 Q14,7.5 14,12 Q14,7.5 9.5,7.5 Q14,7.5 14,3 Z"/><path d="M4,12 Q4,14.5 6.5,14.5 Q4,14.5 4,17 Q4,14.5 1.5,14.5 Q4,14.5 4,12 Z"/></svg>
+                    <CategoryIcon name="games" />
+                    <h3>Flash Cards: {d.title}</h3>
+                    <p class="gm-best" data-best={`pfm-flashcards-${d.key}`}></p>
+                  </a>
+                ))}
+                {packsFor(t.key).map((p) => (
+                  <a class="tile" data-kind="pack" data-pack={p.key} href={`/builders/${p.key}/`}>
+                    <svg class="tile-stars" viewBox="0 0 46 20" aria-hidden="true"><path d="M33,1 Q33,10 42,10 Q33,10 33,19 Q33,10 24,10 Q33,10 33,1 Z"/><path d="M14,3 Q14,7.5 18.5,7.5 Q14,7.5 14,12 Q14,7.5 9.5,7.5 Q14,7.5 14,3 Z"/><path d="M4,12 Q4,14.5 6.5,14.5 Q4,14.5 4,17 Q4,14.5 1.5,14.5 Q4,14.5 4,12 Z"/></svg>
+                    <span class="tile-icon" aria-hidden="true"><svg viewBox="0 0 24 24" set:html={p.icon} /></span>
+                    <h3>{p.title}</h3>
+                    <p class="gm-best" data-pack-progress={JSON.stringify({ key: p.key, scenarios: p.scenarios })}></p>
+                  </a>
+                ))}
                 {cncf && t.key === 'cncf_landscape' && (
                   <a class="tile" data-kind="logos" href={`/flashcards/${cncf.key}/`}>
                     <svg class="tile-stars" viewBox="0 0 46 20" aria-hidden="true"><path d="M33,1 Q33,10 42,10 Q33,10 33,19 Q33,10 24,10 Q33,10 33,1 Z"/><path d="M14,3 Q14,7.5 18.5,7.5 Q14,7.5 14,12 Q14,7.5 9.5,7.5 Q14,7.5 14,3 Z"/><path d="M4,12 Q4,14.5 6.5,14.5 Q4,14.5 4,17 Q4,14.5 1.5,14.5 Q4,14.5 4,12 Z"/></svg>
@@ -115,7 +149,7 @@ const UNIT = { fault: 'files', triage: 'incidents', builder: 'commands', sort: '
             <a class="gm-row" href={`#${t.key}`} data-key={t.key}>
               <span class="gm-box" aria-hidden="true"></span>
               <span class="gm-name">{t.title}</span>
-              <span class="gm-n">{t.games.length + 1} {t.games.length === 0 ? 'game' : 'games'}</span>
+              <span class="gm-n">{t.games.length + packsFor(t.key).length + extraDecks(t.key).length + 1} {t.games.length + packsFor(t.key).length + extraDecks(t.key).length === 0 ? 'game' : 'games'}</span>
             </a>
           </li>
         ))}
@@ -126,7 +160,8 @@ const UNIT = { fault: 'files', triage: 'incidents', builder: 'commands', sort: '
     <style is:global>
       .pfm .gm-set[hidden], #gmList li[hidden] { display: none; }
       .gm-stage { text-align: center; padding-top: 0; overflow-x: clip; }
-      .gm-line { height: 1px; margin: .6rem calc(50% - 50vw) 2.6rem; background: var(--line-soft); }
+      .pfm .gm-head { margin: 0 0 2.2rem; text-align: left; }
+      .pfm .gm-stage ~ .crumb, .pfm .page > .crumb { text-align: left; }
       .gm-stage h1 { margin: 0 0 1.1rem; font-family: var(--font-display); font-size: clamp(1.9rem, 4.5vw, 2.9rem); line-height: 1.1; color: var(--fg-strong); }
       .pfm .gm-pick { height: 48px; padding: 0 30px; font-size: 16px; }
       .pfm .gm-stage .tiles { margin-top: 1.6rem; justify-content: center; text-align: left; grid-template-columns: repeat(auto-fit, minmax(210px, 250px)); }
@@ -150,6 +185,10 @@ const UNIT = { fault: 'files', triage: 'incidents', builder: 'commands', sort: '
       @keyframes gm-deal { from { opacity: 0; transform: translateY(14px) scale(.96); } to { opacity: 1; transform: none; } }
       @media (prefers-reduced-motion: reduce) { .pfm .gm-set .tile { animation: none !important; } }
       .pfm .gm-set .tile { padding-right: 70px; }
+      /* Every game card is the same height, whichever row it lands in and however its name wraps. */
+      .pfm .gm-set .tiles { grid-auto-rows: 1fr; }
+      .pfm .gm-set .tile { align-content: center; }
+      .pfm .gm-set .tile .gm-best:empty { display: none; }
       .pfm .gm-set .tile .tile-stars { top: 50%; margin-top: -10px; }
       .gm-dialog {
         width: min(34rem, calc(100vw - 2rem)); max-height: min(80vh, 44rem); padding: 0; overflow: hidden;
@@ -308,6 +347,18 @@ const UNIT = { fault: 'files', triage: 'incidents', builder: 'commands', sort: '
           } catch (e) { /* no stored score */ }
         });
       })();
+    </script>
+    <script>
+      // A Builder tile says how far you are through its pack.
+      import { readProgress, packSummary } from '../../lib/builder_progress.mjs';
+      try {
+        const store = window.localStorage;
+        document.querySelectorAll('[data-pack-progress]').forEach((el) => {
+          const { key, scenarios } = JSON.parse(el.dataset.packProgress);
+          const sum = packSummary(readProgress(store, key), scenarios);
+          if (sum.started) el.textContent = `${sum.solved} of ${sum.total} solved, ${sum.stars} of ${sum.max} stars`;
+        });
+      } catch { /* storage unavailable: the tiles show no progress */ }
     </script>
   </body>
 </html>

@@ -38,13 +38,16 @@ const { lang, t: tr, link } = pageLanguage(Astro.url);
     <main id="main">
       <section class="hero hero-home">
         <HeroLogo />
+        <div class="vol-actions hero-star"><a href="https://github.com/joshkor1982/platformfieldmanual" rel="noopener"><svg class="btn-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l2.7 5.5 6 .9-4.35 4.25 1 6L12 17l-5.35 2.85 1-6L3.3 9.6l6-.9z"/></svg>{tr('Star on GitHub')}</a></div>
         <h1>{tr('Built first for platform engineers at the edge.')}</h1>
-        <p class="hero-what">{tr('Free field manuals for platform engineering. Every subject has a manual, a one-page brief, flash cards and practice games. New here? Press Start Here.')}</p>
+        <p class="hero-what">{lang === 'en' ? 'Free field manuals, guides and training resources for online and offline use. Add them to your toolkit today.' : tr('Free field manuals for platform engineering. Every subject has a manual, a one-page brief, flash cards and practice games. New here? Press Start Here.')}</p>
         <div class="cta">
           <a class="btn" href={link('/category/start/')}>{tr('Start Here')}</a>
           <a class="btn" href={link('/library/')}>{tr('Open the Library')}</a>
+          <a class="btn" href={link('/onepagers/')}>One-Pagers</a>
+          <a class="btn" href={link('/games/')}>Games</a>
+          <a class="btn" href={link('/builders/')}>Builder Labs</a>
           <a class="btn" href={link('/cli/')}>{tr('Download the CLI')}</a>
-          <a class="btn" href="https://github.com/joshkor1982/platformfieldmanual" rel="noopener"><svg class="btn-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l2.7 5.5 6 .9-4.35 4.25 1 6L12 17l-5.35 2.85 1-6L3.3 9.6l6-.9z"/></svg>{tr('Star on GitHub')}</a>
         </div>
       </section>
     </main>

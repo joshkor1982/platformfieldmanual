@@ -8,7 +8,6 @@ const PAGES = [
   { path: '/manuals/', name: 'All Manuals', tag: 'MANUALS' },
   { path: '/onepagers/', name: 'One-Pagers', tag: 'ONE-PAGERS' },
   { path: '/games/', name: 'Games', tag: 'GAMES' },
-  { path: '/flashcards/', name: 'Flash Cards', tag: 'FLASH CARDS' },
   { path: '/cli/', name: 'CLI', tag: 'CLI' },
   { path: '/resources/', name: 'Cool Resources', tag: 'COOL RESOURCES' },
   { path: '/about/', name: 'About', tag: null },
@@ -37,3 +36,17 @@ for (const { path, name, tag } of PAGES) {
     expect(problems).toEqual([]);
   });
 }
+
+test('a reader searches the manuals from a page outside the manuals and opens a result', async ({ page }) => {
+  await page.goto('/library/');
+  await page.locator('#siteSearchKey').click();
+  await expect(page.locator('#siteSearch')).toBeVisible();
+  await page.locator('#siteSearchInput').fill('kubectl');
+  const first = page.locator('#siteSearchList a').first();
+  await expect(first).toBeVisible();
+  await expect(first).toHaveAttribute('href', /\/docs\//);
+  // The page is no wider than the screen with the box open.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await page.locator('#siteSearchList a').first().click();
+  await expect(page).toHaveURL(/\/docs\//);
+});

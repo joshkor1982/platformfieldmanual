@@ -44,8 +44,13 @@ const { lang, core, t: tr, link } = pageLanguage(Astro.url);
     <main id="main">
       <div class="page">
         <GamesLogo word="CLI" />
+        <nav class="crumb" aria-label={tr('Breadcrumb')}><a href={link('/')}>Home</a> <span>/</span> CLI</nav>
         <section class="band" aria-labelledby="cliHeading">
-          <h1 id="cliHeading" class="unseen">{tr('The Library in Your Terminal')}</h1>
+          <div class="band-head">
+            <h1 id="cliHeading">{tr('The Library in Your Terminal')}</h1>
+            <span class="rule" aria-hidden="true"></span>
+            <HeadStars />
+          </div>
           <CliVideo small />
         </section>
 

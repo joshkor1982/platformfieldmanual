@@ -1,0 +1,51 @@
+---
+// A shelf of one-pagers: each card shows a small live preview of the sheet in
+// place of a book cover, with Read, PDF and Manual keys under it.
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { book } from '../lib/downloads.mjs';
+import OnePagerSheet from './OnePagerSheet.astro';
+const { sheets } = Astro.props;
+// The PDFs are made by scripts/print_onepagers.py --save.
+const hasPdf = (key) => existsSync(join(process.cwd(), 'onepagers-pdf', `${key}.pdf`));
+---
+<div class="shelf-grid op-shelf">
+  {sheets.map((d) => (
+    <article class="vol">
+      <a class="vol-cover op-prev" href={`/onepagers/${d.key}/`} tabindex="-1" aria-hidden="true">
+        <div class="op-prev-in" inert><OnePagerSheet sheet={d} preview /></div>
+      </a>
+      <h3>{d.title}</h3>
+      <div class="vol-actions">
+        <a href={`/onepagers/${d.key}/`} aria-label={`Read the ${d.title} one-pager`} title="Read">Read</a>
+        {hasPdf(d.key) && <a href={book(`/field-manuals/onepagers/${d.key}.pdf`)} download aria-label={`Download the ${d.title} one-pager PDF`} title="PDF">PDF</a>}
+        <a href={`/docs/${d.key}/`} aria-label={`Read the full ${d.title} manual`} title="Manual">Manual</a>
+      </div>
+    </article>
+  ))}
+</div>
+<script>
+  // How far to shrink a full-size sheet so it fills its card.
+  const card = document.querySelector<HTMLElement>('.op-prev');
+  if (card) {
+    const measure = () => document.documentElement.style.setProperty('--op-scale', String(card.clientWidth / 1000));
+    measure();
+    new ResizeObserver(measure).observe(card);
+  }
+</script>
+<style is:global>
+/* The preview: the real sheet, drawn at full size and shrunk to the card. */
+.pfm .op-shelf { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+/* Each preview is a sheet of paper: square, no outline, and a shadow that
+   deepens as the sheet lifts under the pointer. */
+.pfm .op-prev { position: relative; aspect-ratio: 210 / 297; background: #f7f2e7; border: 0; border-radius: 0; overflow: hidden; box-shadow: 0 1px 2px rgba(24, 18, 8, .35), 0 6px 14px rgba(24, 18, 8, .22); transition: transform .18s ease, box-shadow .18s ease; }
+.pfm .op-prev:hover { transform: translateY(-5px); border: 0; box-shadow: 0 2px 3px rgba(24, 18, 8, .4), 0 20px 34px rgba(24, 18, 8, .42); }
+:root[data-theme='dark'] .pfm .op-prev { box-shadow: 0 1px 2px rgba(0, 0, 0, .7), 0 8px 18px rgba(0, 0, 0, .55); }
+:root[data-theme='dark'] .pfm .op-prev:hover { box-shadow: 0 2px 4px rgba(0, 0, 0, .8), 0 24px 40px rgba(0, 0, 0, .8); }
+/* The preview's own frame is the paper, so the sheet inside draws no second one. */
+.op-prev-in .op-sheet.op-visual::before { filter: none; }
+.op-prev-in { content-visibility: auto; contain-intrinsic-size: 1000px 1414px; position: absolute; top: 0; left: 0; width: 1000px; transform-origin: 0 0; transform: scale(var(--op-scale, .2)); pointer-events: none; }
+.op-prev-in .op-sheet { margin: 0; border: 0; border-radius: 0; box-shadow: none; }
+.pfm .op-prev .op-mark img { width: auto; height: 30px; aspect-ratio: auto; object-fit: contain; }
+  @media (max-width: 760px) { .pfm .op-shelf { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 12px; } }
+</style>

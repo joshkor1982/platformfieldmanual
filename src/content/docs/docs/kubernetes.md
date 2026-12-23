@@ -1631,7 +1631,7 @@ Test raw reachability to a Service port from a temporary pod:
 $ kubectl run nettest --rm -it --restart=Never --image=busybox:1.37 -- wget -qO- --timeout=3 http://<service>.<namespace>:<port>
 ```
 
-An Ingress routes outside HTTP and HTTPS traffic to Services by host name and path, through an Ingress controller such as ingress-nginx. List the Ingresses with their hosts and the address of the controller that serves them:
+An Ingress routes outside HTTP and HTTPS traffic to Services by host name and path, through an Ingress controller that runs in the cluster. List the Ingresses with their hosts and the address of the controller that serves them:
 
 ```console
 $ kubectl get ingress -A

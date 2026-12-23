@@ -3,7 +3,11 @@ import { readFileSync } from 'node:fs';
 import { test, expect } from './support/fixtures.mjs';
 
 test('a learner filters the one-pager shelf, opens Helm, takes its PDF and opens its manual', async ({ page }) => {
+  // The One-Pagers page lists categories; its View All key opens the shelf, A to Z.
   await page.goto('/onepagers/');
+  await expect(page.locator('.tile').first()).toBeVisible();
+  await page.getByRole('link', { name: /^View All \d+ One-Pagers$/ }).click();
+  await expect(page).toHaveURL(/\/onepagers\/all\/$/);
   const sheets = page.locator('.az-group .vol');
   const total = await sheets.count();
   expect(total, 'the shelf lists the sheets').toBeGreaterThan(1);
@@ -51,6 +55,6 @@ test('a learner goes from a one-pager to its games and back to its letter on the
 
   await page.goBack();
   await page.locator('.op-tools').first().getByRole('link', { name: 'All One-Pagers', exact: true }).click();
-  await expect(page).toHaveURL(/\/onepagers\/#letter-H$/);
+  await expect(page).toHaveURL(/\/onepagers\/all\/#letter-H$/);
   await expect(page.locator('#letter-H')).toBeInViewport();
 });
