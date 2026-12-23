@@ -14,6 +14,12 @@ updates:
     cooldown: { default-days: 7 }
     groups:
       go: { patterns: ['*'] }
+  - package-ecosystem: pip
+    directory: /.github/requirements
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      books: { patterns: ['*'] }
   - package-ecosystem: npm
     directory: /
     schedule: { interval: weekly }

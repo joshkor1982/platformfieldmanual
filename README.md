@@ -17,6 +17,19 @@
   <a href="https://platformfieldmanual.com/changelog/">Changelog</a>
 </p>
 
+<p>
+  <a href="https://github.com/joshkor1982/platformfieldmanual/actions/workflows/test.yml?query=branch%3Amain"><img src="https://github.com/joshkor1982/platformfieldmanual/actions/workflows/test.yml/badge.svg?branch=main" alt="Test status on main"/></a>
+  <a href="https://github.com/joshkor1982/platformfieldmanual/actions/workflows/security.yml?query=branch%3Amain"><img src="https://github.com/joshkor1982/platformfieldmanual/actions/workflows/security.yml/badge.svg?branch=main" alt="Security checks status on main"/></a>
+  <a href="https://github.com/joshkor1982/platformfieldmanual/actions/workflows/deploy.yml?query=branch%3Amain"><img src="https://github.com/joshkor1982/platformfieldmanual/actions/workflows/deploy.yml/badge.svg?branch=main" alt="Site deploy status on main"/></a>
+  <a href="https://github.com/joshkor1982/platformfieldmanual/actions/workflows/cli.yml?query=branch%3Amain"><img src="https://github.com/joshkor1982/platformfieldmanual/actions/workflows/cli.yml/badge.svg?branch=main" alt="pfm CLI build status on main"/></a>
+</p>
+
+<p>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/joshkor1982/platformfieldmanual"><img src="https://api.scorecard.dev/projects/github.com/joshkor1982/platformfieldmanual/badge" alt="OpenSSF Scorecard"/></a>
+  <a href="https://github.com/joshkor1982/platformfieldmanual/releases/latest"><img src="https://img.shields.io/github/v/release/joshkor1982/platformfieldmanual?label=edition" alt="Latest edition"/></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/joshkor1982/platformfieldmanual" alt="License"/></a>
+</p>
+
 </div>
 
 [Platform Field Manual](https://platformfieldmanual.com/) is a free library for platform
