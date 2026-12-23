@@ -264,7 +264,9 @@ const star = (r) => `M0,${-r} Q0,0 ${r},0 Q0,0 0,${r} Q0,0 ${-r},0 Q0,0 0,${-r} 
   .op-visual > .op-wide + .op-nuggets, .op-visual > .op-panels + .op-nuggets { margin-top: auto; }
   @media screen and (max-width: 760px) { .op-sheet p.op-sign { flex-wrap: wrap; justify-content: center; white-space: normal; text-align: center; } .op-sign i { display: none; }
     .op-sheet.op-visual { aspect-ratio: auto; zoom: 1; width: auto; }
-    .op-panels { grid-template-columns: 1fr; } .op-cmds, .op-corewide, .op-nuggets ul { columns: 1; } .op-nuggets { flex-direction: column; } }
+    .op-panels { grid-template-columns: 1fr; } .op-cmds, .op-corewide, .op-nuggets ul { columns: 1; } .op-nuggets { flex-direction: column; gap: .9rem; padding-bottom: 1.1rem; }
+    /* On a phone the closing note sits straight and full width, with room under it. */
+    .op-sheet p.op-sticky { flex: none; align-self: stretch; margin: 0; transform: none; } }
   @page { size: letter; margin: 0.4in; }
   @media print {
     .topnav, .skip-link, .op-tools, footer.site, astro-dev-toolbar { display: none !important; }
