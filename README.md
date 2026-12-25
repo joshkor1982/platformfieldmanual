@@ -8,14 +8,12 @@
 &nbsp;
 <a href="https://platformfieldmanual.com/cli/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/button-cli-dark.svg"/><img src=".github/readme/button-cli-light.svg" alt="Download the CLI"/></picture></a>
 
-<p>
-  <a href="https://platformfieldmanual.com/onepagers/">One-Pagers</a> ·
-  <a href="https://platformfieldmanual.com/games/">Games</a> ·
-  <a href="https://platformfieldmanual.com/builders/">Builder Labs</a> ·
-  <a href="https://platformfieldmanual.com/resources/">Cool Resources</a> ·
-  <a href="https://platformfieldmanual.com/about/">About</a> ·
-  <a href="https://platformfieldmanual.com/changelog/">Changelog</a>
-</p>
+<a href="https://platformfieldmanual.com/onepagers/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/link-onepagers-dark.svg"/><img src=".github/readme/link-onepagers-light.svg" alt="One-Pagers"/></picture></a>
+<a href="https://platformfieldmanual.com/games/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/link-games-dark.svg"/><img src=".github/readme/link-games-light.svg" alt="Games"/></picture></a>
+<a href="https://platformfieldmanual.com/builders/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/link-builders-dark.svg"/><img src=".github/readme/link-builders-light.svg" alt="Builder Labs"/></picture></a>
+<a href="https://platformfieldmanual.com/resources/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/link-resources-dark.svg"/><img src=".github/readme/link-resources-light.svg" alt="Cool Resources"/></picture></a>
+<a href="https://platformfieldmanual.com/about/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/link-about-dark.svg"/><img src=".github/readme/link-about-light.svg" alt="About"/></picture></a>
+<a href="https://platformfieldmanual.com/changelog/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/link-changelog-dark.svg"/><img src=".github/readme/link-changelog-light.svg" alt="Changelog"/></picture></a>
 
 <p>
   <a href="https://github.com/joshkor1982/platformfieldmanual/actions/workflows/test.yml?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/joshkor1982/platformfieldmanual/test.yml?branch=main&amp;label=tests&amp;style=flat-square&amp;labelColor=27457a&amp;color=f3ead8" alt="Test status on main"/></a>
