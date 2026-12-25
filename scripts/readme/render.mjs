@@ -58,3 +58,17 @@ for (const [name, label] of BUTTONS) {
   ${text(label, { x: (w + 1) / 2, y: 26, size, family: "sairaSemi", fill: t.keyInk, anchor: "middle" })}`));
   }
 }
+
+// The second row: the rest of the site, as smaller buttons with the same shape
+// and outline and no red copy, so the three above stay the main actions.
+const LINKS = [["link-onepagers", "One-Pagers"], ["link-games", "Games"], ["link-builders", "Builder Labs"],
+  ["link-resources", "Cool Resources"], ["link-about", "About"], ["link-changelog", "Changelog"]];
+for (const [name, label] of LINKS) {
+  const size = 13, w = Math.round(advance(label, { size, family: "sairaSemi" }) + 32), h = 32;
+  for (const theme of ["light", "dark"]) {
+    const t = T[theme];
+    write(name, theme, doc(w + 2, h + 2, label, `
+  <path d="${box(1, 1, w - 1, h - 1)}" fill="${t.page}" stroke="${t.keyInk}" stroke-width="1.5"/>
+  ${text(label, { x: (w + 1) / 2, y: 21.5, size, family: "sairaSemi", fill: t.keyInk, anchor: "middle" })}`));
+  }
+}
